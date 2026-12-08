@@ -7,3 +7,6 @@
 
 mod pq;
 pub use pq::*;
+
+mod encoding;
+pub use encoding::*;
