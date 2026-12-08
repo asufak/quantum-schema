@@ -30,6 +30,34 @@ pub enum Origin {
     /// A field of a named type: `self.pubkey` inside `impl Event`, or
     /// `e.pubkey` where the parameter is written `e: &Event`.
     Field { owner: String, name: String },
+    /// A field read through a value whose type is not known: only its
+    /// name is. `settings.limits.max_event_bytes` gives
+    /// `max_event_bytes`. Given only for call arguments and for the limit
+    /// a length is checked against.
+    Named(String),
+}
+
+/// A length compared with a limit: `msg.len() > max_size`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LengthChecked {
+    pub line: u32,
+    /// What `.len()` is called on.
+    pub subject: Origin,
+    pub limit: Origin,
+    /// Read with the length on the left: `>`, `>=`, `<` or `<=`.
+    pub operator: String,
+    /// Enum variants matched by the `if let` and `match` arms the check
+    /// is inside, outermost first: `["NostrMessage::EventMsg"]`.
+    pub within: Vec<String>,
+}
+
+/// Text parsed into one of the system's types by `serde_json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedAs {
+    pub line: u32,
+    /// The text that is parsed.
+    pub subject: Origin,
+    pub type_name: String,
 }
 
 /// Two values compared with each other.
@@ -103,6 +131,8 @@ pub struct Function {
     /// Where the value of the function's last expression comes from:
     /// `Event.pubkey` for `fn author(&self) -> &str { &self.pubkey }`.
     pub returns: Option<Origin>,
+    pub length_checks: Vec<LengthChecked>,
+    pub parsed_as: Vec<ParsedAs>,
 }
 
 /// Methods that hand out a field of their own type: (type, method) to
@@ -184,6 +214,76 @@ struct State {
     /// Local names that hold a value after it went through something:
     /// `blob` after `let blob = hex::decode(&e.pubkey).ok();`.
     derived: BTreeMap<String, (Origin, Vec<String>)>,
+    /// Enum variants matched around the place being read.
+    guards: Vec<String>,
+}
+
+/// `Enum::Variant` when a pattern matches one variant of an enum.
+fn variant_of(pat: &Pat) -> Option<String> {
+    let path = match pat {
+        Pat::TupleStruct(tuple) => &tuple.path,
+        Pat::Struct(fields) => &fields.path,
+        Pat::Path(path) => &path.path,
+        Pat::Reference(reference) => return variant_of(&reference.pat),
+        Pat::Paren(inner) => return variant_of(&inner.pat),
+        _ => return None,
+    };
+    let names: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+    match names.as_slice() {
+        [.., owner, variant] => Some(format!("{owner}::{variant}")),
+        _ => None,
+    }
+}
+
+/// The type a value is declared as, looking through `Result`.
+fn declared_type(ty: &syn::Type) -> Option<String> {
+    if let syn::Type::Path(path) = ty {
+        let last = path.path.segments.last()?;
+        if last.ident == "Result" {
+            let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else {
+                return None;
+            };
+            let first = arguments.args.iter().find_map(|a| match a {
+                syn::GenericArgument::Type(ty) => Some(ty),
+                _ => None,
+            })?;
+            return innermost(first).map(|(name, _)| name);
+        }
+    }
+    innermost(ty).map(|(name, _)| name)
+}
+
+/// A call to one of `serde_json`'s parse functions, under `?`, `.await`
+/// and result-handling methods, with the type named by a turbofish if
+/// there is one.
+fn json_parse(expr: &Expr) -> Option<(&Expr, Option<String>)> {
+    match unwrapped(expr) {
+        Expr::MethodCall(call) => json_parse(&call.receiver),
+        Expr::Await(inner) => json_parse(&inner.base),
+        Expr::Call(call) if call.args.len() == 1 => {
+            let Expr::Path(path) = &*call.func else {
+                return None;
+            };
+            let segments = &path.path.segments;
+            let last = segments.last()?;
+            let parses = ["from_str", "from_slice", "from_value", "from_reader"]
+                .contains(&last.ident.to_string().as_str());
+            if !parses || !segments.iter().any(|s| s.ident == "serde_json") {
+                return None;
+            }
+            let named = match &last.arguments {
+                syn::PathArguments::AngleBracketed(arguments) => {
+                    arguments.args.iter().find_map(|a| match a {
+                        syn::GenericArgument::Type(ty) => declared_type(ty),
+                        _ => None,
+                    })
+                }
+                _ => None,
+            };
+            Some((&call.args[0], named))
+        }
+        _ => None,
+    }
 }
 
 #[derive(Default)]
@@ -384,10 +484,92 @@ impl FlowCollector {
         }
     }
 
+    /// As [`Self::origin`]; failing that, the last name of a field chain.
+    fn origin_or_named(&self, expr: &Expr) -> Option<Origin> {
+        self.origin(expr).or_else(|| match unwrapped(expr) {
+            Expr::Field(field) => match &field.member {
+                syn::Member::Named(name) => Some(Origin::Named(name.to_string())),
+                syn::Member::Unnamed(_) => None,
+            },
+            Expr::MethodCall(call) if SAME_VALUE.contains(&call.method.to_string().as_str()) => {
+                self.origin_or_named(&call.receiver)
+            }
+            _ => None,
+        })
+    }
+
+    fn length_check(&mut self, binary: &syn::ExprBinary) {
+        // The operator as written, and as read with the sides swapped.
+        let (as_written, swapped) = match binary.op {
+            BinOp::Lt(_) => ("<", ">"),
+            BinOp::Le(_) => ("<=", ">="),
+            BinOp::Gt(_) => (">", "<"),
+            BinOp::Ge(_) => (">=", "<="),
+            _ => return,
+        };
+        let length_of = |expr: &Expr| match unwrapped(expr) {
+            Expr::MethodCall(call) if call.method == "len" && call.args.is_empty() => {
+                self.origin(&call.receiver)
+            }
+            _ => None,
+        };
+        let found = match (length_of(&binary.left), length_of(&binary.right)) {
+            (Some(subject), None) => self
+                .origin_or_named(&binary.right)
+                .map(|limit| (subject, limit, as_written)),
+            (None, Some(subject)) => self
+                .origin_or_named(&binary.left)
+                .map(|limit| (subject, limit, swapped)),
+            _ => None,
+        };
+        if let (Some((subject, limit, operator)), Some(state)) = (found, self.open.last_mut()) {
+            state.function.length_checks.push(LengthChecked {
+                line: binary.span().start().line as u32,
+                subject,
+                limit,
+                operator: operator.to_string(),
+                within: state.guards.clone(),
+            });
+        }
+    }
+
+    fn parse_target(&mut self, value: &Expr, declared: Option<String>) {
+        let Some((text, named)) = json_parse(value) else {
+            return;
+        };
+        let (Some(type_name), Some(subject)) = (named.or(declared), self.origin(text)) else {
+            return;
+        };
+        if let Some(state) = self.open.last_mut() {
+            let parsed = ParsedAs {
+                line: text.span().start().line as u32,
+                subject,
+                type_name,
+            };
+            if !state.function.parsed_as.contains(&parsed) {
+                state.function.parsed_as.push(parsed);
+            }
+        }
+    }
+
+    fn guarded(&mut self, guard: Option<String>, visit: impl FnOnce(&mut Self)) {
+        let pushed = match (guard, self.open.last_mut()) {
+            (Some(guard), Some(state)) => {
+                state.guards.push(guard);
+                true
+            }
+            _ => false,
+        };
+        visit(self);
+        if let (true, Some(state)) = (pushed, self.open.last_mut()) {
+            state.guards.pop();
+        }
+    }
+
     fn pass<'a>(&mut self, arguments: impl Iterator<Item = &'a Expr>) -> Vec<Option<Origin>> {
         let mut origins = Vec::new();
         for argument in arguments {
-            let origin = self.origin(argument);
+            let origin = self.origin_or_named(argument);
             if let (Some(origin), Some(state)) = (&origin, self.open.last_mut()) {
                 state.function.passed.push(Passed {
                     line: argument.span().start().line as u32,
@@ -430,10 +612,13 @@ impl FlowCollector {
                 passed: Vec::new(),
                 used: Vec::new(),
                 returns: None,
+                length_checks: Vec::new(),
+                parsed_as: Vec::new(),
             },
             names,
             types,
             derived: BTreeMap::new(),
+            guards: Vec::new(),
         });
     }
 
@@ -480,6 +665,13 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_local(&mut self, local: &'ast syn::Local) {
         // The value first: it is read before the name exists.
         visit::visit_local(self, local);
+        if let Some(init) = &local.init {
+            let declared = match &local.pat {
+                Pat::Type(typed) => declared_type(&typed.ty),
+                _ => None,
+            };
+            self.parse_target(&init.expr, declared);
+        }
         match &local.init {
             Some(init) => self.bind_value(&local.pat, &init.expr),
             None => self.bind(&local.pat, None),
@@ -512,7 +704,24 @@ impl<'ast> Visit<'ast> for FlowCollector {
                 binary.span().start().line as u32,
             );
         }
+        self.length_check(binary);
         visit::visit_expr_binary(self, binary);
+    }
+
+    fn visit_expr_if(&mut self, expr: &'ast syn::ExprIf) {
+        let guard = match &*expr.cond {
+            Expr::Let(condition) => variant_of(&condition.pat),
+            _ => None,
+        };
+        self.visit_expr(&expr.cond);
+        self.guarded(guard, |this| this.visit_block(&expr.then_branch));
+        if let Some((_, otherwise)) = &expr.else_branch {
+            self.visit_expr(otherwise);
+        }
+    }
+
+    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        self.guarded(variant_of(&arm.pat), |this| visit::visit_arm(this, arm));
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -549,6 +758,12 @@ impl<'ast> Visit<'ast> for FlowCollector {
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        // `serde_json::from_str::<T>(text)` names its type by itself.
+        let json = matches!(&*call.func, Expr::Path(path)
+            if path.path.segments.iter().any(|s| s.ident == "serde_json"));
+        if json {
+            self.parse_target(&Expr::Call(call.clone()), None);
+        }
         let arguments = self.pass(call.args.iter());
         if let Expr::Path(path) = &*call.func {
             let segments: Vec<String> = path
@@ -870,5 +1085,94 @@ impl ReqFilter {
             .unwrap()
             .compared
             .is_empty());
+    }
+
+    const CONVERT: &str = r#"fn convert_to_msg(msg: &str, max_bytes: Option<usize>) -> Result<NostrMessage> {
+    let parsed_res: Result<NostrMessage> =
+        serde_json::from_str(msg).map_err(std::convert::Into::into);
+    match parsed_res {
+        Ok(m) => {
+            if let NostrMessage::EventMsg(_) = m {
+                if let Some(max_size) = max_bytes {
+                    if msg.len() > max_size && max_size > 0 {
+                        return Err(Error::EventMaxLengthError(msg.len()));
+                    }
+                }
+            }
+            Ok(m)
+        }
+        Err(e) => Err(Error::ProtoParseError),
+    }
+}
+
+fn handle(m: String, settings: &Settings) {
+    let _ = convert_to_msg(&m, settings.limits.max_event_bytes);
+}
+"#;
+
+    #[test]
+    fn a_length_checked_against_a_parameter_inside_a_variant() {
+        let functions = ParsedFile::parse(CONVERT).unwrap().functions();
+        assert_eq!(
+            functions[0].length_checks,
+            [LengthChecked {
+                line: 8,
+                subject: Origin::Param(0),
+                limit: Origin::Param(1),
+                operator: ">".to_string(),
+                within: vec!["NostrMessage::EventMsg".to_string()],
+            }]
+        );
+    }
+
+    #[test]
+    fn the_type_a_text_is_parsed_into_from_the_declaration_or_a_turbofish() {
+        let functions = ParsedFile::parse(CONVERT).unwrap().functions();
+        assert_eq!(
+            functions[0].parsed_as,
+            [ParsedAs {
+                line: 3,
+                subject: Origin::Param(0),
+                type_name: "NostrMessage".to_string()
+            }]
+        );
+        let source = "fn f(body: &str) {\n    let doc = serde_json::from_str::<Document>(body)?;\n    let n: u64 = other::from_str(body);\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.parsed_as,
+            [ParsedAs {
+                line: 2,
+                subject: Origin::Param(0),
+                type_name: "Document".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_limit_passed_as_a_field_of_something_keeps_its_name() {
+        let functions = ParsedFile::parse(CONVERT).unwrap().functions();
+        assert_eq!(
+            functions[1].calls[0].arguments,
+            [
+                Some(Origin::Param(0)),
+                Some(Origin::Named("max_event_bytes".to_string()))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_length_on_the_right_and_a_comparison_of_two_lengths() {
+        let source = "fn f(a: &str, b: &str, cap: usize) -> bool {\n    cap < a.len() || a.len() < b.len()\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.length_checks.len(), 1);
+        assert_eq!(
+            (
+                &f.length_checks[0].subject,
+                &f.length_checks[0].limit,
+                f.length_checks[0].operator.as_str()
+            ),
+            (&Origin::Param(0), &Origin::Param(2), ">")
+        );
+        assert!(f.length_checks[0].within.is_empty());
     }
 }
