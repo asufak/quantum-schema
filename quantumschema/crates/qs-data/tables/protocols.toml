@@ -9,7 +9,7 @@
 # verified = true means the row was read in the source named, by the
 # assistant that wrote the engine. No second person has checked it.
 
-version = "draft-1-2026-12-08"
+version = "draft-2-2026-12-08"
 
 [[protocol]]
 id = "nostr/event"
@@ -33,3 +33,34 @@ before = "[\"p\",\""
 after = "\"],"
 verified = true
 source = "NIP-01, same commit, 01.md line 79: [\"p\", <32-bytes lowercase hex of a pubkey>, <recommended relay URL, optional>]. NIP-02, 02.md lines 9 to 23: a follow list is a kind 3 event with one p tag per followed key"
+
+# What stands at one position of an entry. The relay stores the value of a
+# tag (position 1) without looking at which tag it is, so every row for
+# that position applies wherever the value is written.
+[[protocol.value]]
+id = "nostr/event/tag-p/value"
+list_field = "tags"
+position = 1
+what = "value of a p tag"
+object = "public_key"
+encoding = "hex"
+# The value is the key and nothing else, so it can be decoded from hex.
+before = ""
+after = ""
+verified = true
+source = "NIP-01, same commit, 01.md line 79"
+
+[[protocol.value]]
+id = "nostr/event/tag-a/value"
+list_field = "tags"
+position = 1
+what = "value of an a tag"
+object = "public_key"
+encoding = "hex"
+# The shortest value: a one-digit kind, the key, and the trailing colon of
+# a replaceable event, as in "0:<key>:". Kind 0 is replaceable.
+before = "0:"
+after = ":"
+longer = "An addressable event has a five-digit kind (30000 to 39999) and its d tag value after the last colon: \"30023:<key>:<d>\" is at least four characters longer"
+verified = true
+source = "NIP-01, same commit, 01.md lines 80 to 82 (the two forms of the a tag) and lines 97 and 99 (which kinds are replaceable and addressable)"

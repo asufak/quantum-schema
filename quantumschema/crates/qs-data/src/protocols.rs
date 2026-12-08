@@ -30,6 +30,40 @@ impl ProtocolEntry {
     }
 }
 
+/// What stands at one position of an entry of a list field, where the
+/// entries are themselves lists: the value of a tag.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProtocolValue {
+    pub id: String,
+    pub list_field: String,
+    /// Position inside an entry, counted from 0.
+    pub position: usize,
+    pub what: String,
+    pub object: Object,
+    pub encoding: Encoding,
+    /// Text of the shortest value before and after the object.
+    pub before: String,
+    pub after: String,
+    /// How the value can be longer than its shortest form, in words.
+    #[serde(default)]
+    pub longer: Option<String>,
+    pub verified: bool,
+    pub source: String,
+}
+
+impl ProtocolValue {
+    /// Characters of the shortest value besides the object.
+    pub fn extra(&self) -> u64 {
+        (self.before.chars().count() + self.after.chars().count()) as u64
+    }
+
+    /// Whether the value is the object and nothing else.
+    pub fn is_whole(&self) -> bool {
+        self.extra() == 0
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Protocol {
@@ -41,6 +75,8 @@ pub struct Protocol {
     pub source: String,
     #[serde(rename = "entry", default)]
     pub entries: Vec<ProtocolEntry>,
+    #[serde(rename = "value", default)]
+    pub values: Vec<ProtocolValue>,
 }
 
 impl Protocol {
@@ -126,5 +162,25 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(before, ids.len());
+    }
+
+    #[test]
+    fn the_value_of_a_tag_is_a_key_alone_or_a_key_inside_a_longer_text() {
+        let values = &event().values;
+        let p = values
+            .iter()
+            .find(|v| v.id == "nostr/event/tag-p/value")
+            .unwrap();
+        assert!(p.is_whole());
+        assert_eq!((p.position, p.encoding), (1, Encoding::Hex));
+        let a = values
+            .iter()
+            .find(|v| v.id == "nostr/event/tag-a/value")
+            .unwrap();
+        // "0:" before the key and ":" after it.
+        assert_eq!(a.extra(), 3);
+        assert!(!a.is_whole());
+        assert!(a.longer.as_deref().unwrap().contains("30023:<key>:<d>"));
+        assert!(values.iter().all(|v| v.verified && !v.source.is_empty()));
     }
 }
