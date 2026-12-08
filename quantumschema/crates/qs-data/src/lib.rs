@@ -22,3 +22,6 @@ pub use packages::*;
 
 mod gates;
 pub use gates::*;
+
+mod types;
+pub use types::*;

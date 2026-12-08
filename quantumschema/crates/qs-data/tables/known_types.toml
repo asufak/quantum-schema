@@ -1,0 +1,105 @@
+# Library types that accept exactly one size.
+#
+# STATUS: written from general knowledge of these crates. No row has been
+# checked against the crate's source at any version. A constraint taken
+# from an unverified row makes its finding Conditional. To verify a row,
+# read the function in the crate at the locked version, set verified = true
+# and record the version and file in `source`.
+#
+# crate     the crate, as written in Rust source
+# types     paths under the crate by which the type is reached
+# function  the associated function that parses it
+# bytes     the size of the object the function accepts
+# encoding  how the input carries those bytes: raw (a byte slice) or hex (text)
+
+version = "draft-1-unverified-2026-12-08"
+
+[[type]]
+crate = "secp256k1"
+types = ["schnorr::Signature", "schnorrsig::Signature"]
+function = "from_str"
+object = "signature"
+algorithm = "Schnorr over secp256k1 (BIP-340)"
+encoding = "hex"
+bytes = 64
+verified = false
+
+[[type]]
+crate = "secp256k1"
+types = ["schnorr::Signature", "schnorrsig::Signature"]
+function = "from_slice"
+object = "signature"
+algorithm = "Schnorr over secp256k1 (BIP-340)"
+encoding = "raw"
+bytes = 64
+verified = false
+
+[[type]]
+crate = "secp256k1"
+types = ["XOnlyPublicKey", "key::XOnlyPublicKey", "schnorrsig::PublicKey"]
+function = "from_str"
+object = "public_key"
+algorithm = "secp256k1 x-only public key (BIP-340)"
+encoding = "hex"
+bytes = 32
+verified = false
+
+[[type]]
+crate = "secp256k1"
+types = ["XOnlyPublicKey", "key::XOnlyPublicKey", "schnorrsig::PublicKey"]
+function = "from_slice"
+object = "public_key"
+algorithm = "secp256k1 x-only public key (BIP-340)"
+encoding = "raw"
+bytes = 32
+verified = false
+
+[[type]]
+crate = "secp256k1"
+types = ["SecretKey", "key::SecretKey"]
+function = "from_str"
+object = "private_key"
+algorithm = "secp256k1 private key"
+encoding = "hex"
+bytes = 32
+verified = false
+
+[[type]]
+crate = "secp256k1"
+types = ["SecretKey", "key::SecretKey"]
+function = "from_slice"
+object = "private_key"
+algorithm = "secp256k1 private key"
+encoding = "raw"
+bytes = 32
+verified = false
+
+[[type]]
+crate = "secp256k1"
+types = ["ecdsa::Signature", "Signature"]
+function = "from_compact"
+object = "signature"
+algorithm = "ECDSA over secp256k1, compact form"
+encoding = "raw"
+bytes = 64
+verified = false
+
+[[type]]
+crate = "ed25519_dalek"
+types = ["Signature"]
+function = "from_bytes"
+object = "signature"
+algorithm = "Ed25519"
+encoding = "raw"
+bytes = 64
+verified = false
+
+[[type]]
+crate = "ed25519_dalek"
+types = ["VerifyingKey", "PublicKey"]
+function = "from_bytes"
+object = "public_key"
+algorithm = "Ed25519"
+encoding = "raw"
+bytes = 32
+verified = false
