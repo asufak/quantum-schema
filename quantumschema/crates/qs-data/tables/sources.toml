@@ -1,0 +1,105 @@
+# Calls that make a cryptographic object: a key, a key pair, a signature.
+#
+# The engine starts following a value at each of these. A row says what
+# the call returns and, where the algorithm fixes it, how many bytes that
+# is today.
+#
+# STATUS: a row is verified only for the crate versions listed in
+# `verified_versions`: the function was read in the crate's source at that
+# version, as published on crates.io, never built. Read on 2026-12-08 by
+# the assistant that wrote the engine, not by a second person.
+#
+# crate      the crate, as written in Rust source
+# on         the type the function belongs to
+# name       the function or method
+# kind       function: called by path (`KeyPair::generate()`)
+#            method: called on a value (`key.sign(message, noise)`)
+# arguments  for a method, how many arguments it takes besides the value it
+#            is called on. A method is matched by its name and this number
+#            in a file that imports the crate; the type of the value it is
+#            called on is not worked out.
+# object     what it returns
+# bytes      its size today, raw
+#
+# [[part]] rows say what a named field of a returned type is, so that
+# `pair.pk` is known to be the public key and not the pair.
+
+version = "draft-1-2026-12-08"
+
+[[source]]
+crate = "ed25519_compact"
+on = "KeyPair"
+name = "generate"
+kind = "function"
+object = "private_key"
+bytes = 64
+algorithm = "Ed25519"
+note = "A key pair: the 64 bytes of the secret key, which end with the public key"
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1 (crates.io checksums 1454db4f...9aa8 and 95478794...be80): src/ed25519.rs:418-420 calls from_seed; KeyPair at 155-160; SecretKey::BYTES = 64 at line 84"
+
+[[source]]
+crate = "ed25519_compact"
+on = "KeyPair"
+name = "from_seed"
+kind = "function"
+object = "private_key"
+bytes = 64
+algorithm = "Ed25519"
+note = "A key pair made from a 32-byte seed"
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1: src/ed25519.rs:427-429 and try_from_seed at 434-451, which builds the 64-byte secret key from the seed and the public key"
+
+[[source]]
+crate = "ed25519_compact"
+on = "KeyPair"
+name = "try_from_seed"
+kind = "function"
+object = "private_key"
+bytes = 64
+algorithm = "Ed25519"
+note = "A key pair made from a 32-byte seed"
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1: src/ed25519.rs:434-451"
+
+[[source]]
+crate = "ed25519_compact"
+on = "SecretKey"
+name = "sign"
+kind = "method"
+arguments = 2
+object = "signature"
+bytes = 64
+algorithm = "Ed25519"
+note = ""
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1: src/ed25519.rs:372, sign(&self, message, noise) -> Signature; Signature::BYTES = 64 at line 188"
+
+[[source]]
+crate = "ed25519_compact"
+on = "SecretKey"
+name = "public_key"
+kind = "method"
+arguments = 0
+object = "public_key"
+bytes = 32
+algorithm = "Ed25519"
+note = ""
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1: src/ed25519.rs:102-106; PublicKey::BYTES = 32 at line 20"
+
+[[part]]
+crate = "ed25519_compact"
+of = "KeyPair"
+field = "pk"
+object = "public_key"
+bytes = 32
+source = "ed25519-compact 2.6.0 and 2.6.1: src/ed25519.rs:155-160"
+
+[[part]]
+crate = "ed25519_compact"
+of = "KeyPair"
+field = "sk"
+object = "private_key"
+bytes = 64
+source = "ed25519-compact 2.6.0 and 2.6.1: src/ed25519.rs:155-160"
