@@ -455,3 +455,34 @@ fn the_filter_words_are_the_models_words() {
         )
     );
 }
+
+#[test]
+fn the_inventory_lists_each_use_with_its_package() {
+    let server = server();
+    let record = server.record();
+    let inventory = call(&server, "inventory", json!({})).unwrap();
+    assert_eq!(inventory["matched"], record.uses.len());
+    let first = &inventory["uses"][0];
+    let recorded = &record.uses[0];
+    assert_eq!(first["algorithm"], recorded.algorithm.as_str());
+    assert_eq!(first["package"]["name"], recorded.package.name.as_str());
+    assert_eq!(
+        first["package"]["version"],
+        recorded.package.version.as_str()
+    );
+    assert_eq!(
+        first["locations"].as_array().unwrap().len(),
+        recorded.locations.len()
+    );
+    assert_eq!(
+        inventory["asset_sources"],
+        serde_json::to_value(&record.coverage.asset_sources).unwrap()
+    );
+    let by = |arguments: Value| call(&server, "inventory", arguments).unwrap()["matched"].clone();
+    assert_eq!(
+        by(json!({"algorithm": recorded.algorithm.to_uppercase()})),
+        1
+    );
+    assert_eq!(by(json!({"package": recorded.package.name})), 1);
+    assert_eq!(by(json!({"package": "no-such-package"})), 0);
+}

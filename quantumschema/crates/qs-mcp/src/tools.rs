@@ -237,7 +237,6 @@ pub(crate) fn all() -> Vec<Tool> {
             required: &[],
             run: list_stops,
         },
-        
 Tool {
             name: "list_sites",
             description: "The places where a key, signature or other cryptographic object is created, parsed, stored, indexed, sent or logged, or where a limit on one is set. Each has its object, action, encoding, location and the basis on which it was found: by a library call, by tracing a value, by the protocol table, or by a name alone. Filter by file, object or action.",
@@ -252,8 +251,20 @@ Tool {
             required: &[],
             run: list_sites,
         },
-        
-// More tools go above this line.
+Tool {
+            name: "inventory",
+            description: "Where the system performs cryptography: one entry per operation and side, with the algorithm, its role, the package that provides it with its version and whether that package is part of the built system, and the lines where it is called. This is the list the rest of the record is traced from: a use that is missing here was not followed anywhere.",
+            properties: || {
+                json!({
+                    "algorithm": { "type": "string", "description": "Only uses of this algorithm, as the record names it. Letter case is ignored." },
+                    "package": { "type": "string", "description": "Only uses provided by the package of this name." },
+                    "limit": LIMIT.clone(),
+                })
+            },
+            required: &[],
+            run: inventory,
+        },
+        // More tools go above this line.
     ]
 }
 
@@ -467,4 +478,35 @@ fn list_sites(record: &Record, arguments: &Map<String, Value>) -> Outcome {
         })
         .collect();
     Ok(cut("sites", entries, limit))
+}
+
+fn inventory(record: &Record, arguments: &Map<String, Value>) -> Outcome {
+    let algorithm = text(arguments, "algorithm")?;
+    let package = text(arguments, "package")?;
+    let limit = limit(arguments)?;
+    let entries = record
+        .uses
+        .iter()
+        .filter(|u| algorithm.is_none_or(|a| u.algorithm.eq_ignore_ascii_case(a)))
+        .filter(|u| package.is_none_or(|p| u.package.name == p))
+        .map(|u| {
+            json!({
+                "id": u.id,
+                "operation": u.operation,
+                "side": u.side,
+                "algorithm": u.algorithm,
+                "role": u.role,
+                "negotiated": u.negotiated,
+                "package": u.package,
+                "locations": u.locations.iter().map(|l| l.display()).collect::<Vec<_>>(),
+                "sites": record.sites.iter().filter(|s| s.use_id.as_ref() == Some(&u.id)).count(),
+                "findings": record.findings.iter().filter(|f| f.use_id.as_ref() == Some(&u.id)).count(),
+                "stops": record.stops.iter().filter(|s| s.use_id.as_ref() == Some(&u.id)).count(),
+            })
+        })
+        .collect();
+    let mut result = cut("uses", entries, limit);
+    // What the inventory was drawn from, and what it could not see.
+    result["asset_sources"] = json!(record.coverage.asset_sources);
+    Ok(result)
 }
