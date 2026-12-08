@@ -91,6 +91,7 @@ mod tests {
             use_id: Some("U-1".into()),
             basis: None,
             object,
+            subject: None,
             location: Location {
                 file: "f.rs".into(),
                 line_start: 1,

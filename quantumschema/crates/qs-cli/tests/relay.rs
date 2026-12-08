@@ -511,3 +511,19 @@ fn the_self_test_on_the_relay_counts_its_misses() {
     // The checkout is only read: nothing planted is left in it.
     assert!(!path.join(qs_cli::PLANT_DIR).exists());
 }
+
+#[test]
+fn the_event_parses_say_which_fields_they_read() {
+    // First step of tracing: the key and the signature the relay verifies
+    // are the event's own `pubkey` and `sig` fields.
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    assert_eq!(
+        site_at(&record, "src/event.rs", 360).subject.as_deref(),
+        Some("self.sig")
+    );
+    assert_eq!(
+        site_at(&record, "src/event.rs", 362).subject.as_deref(),
+        Some("self.pubkey")
+    );
+}

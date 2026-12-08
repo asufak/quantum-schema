@@ -28,6 +28,7 @@ pub(crate) fn container_site(location: Location, basis: String) -> Site {
         use_id: None,
         basis: Some(basis),
         object: Object::Container,
+        subject: None,
         location,
         action: Action::Validate,
         encoding: Encoding::Unknown,

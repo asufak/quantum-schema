@@ -103,6 +103,10 @@ pub struct Site {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basis: Option<String>,
     pub object: Object,
+    /// What the action is applied to, as written in the source: the
+    /// expression parsed, for a parse. Absent where the engine has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
     pub location: Location,
     pub action: Action,
     pub encoding: Encoding,

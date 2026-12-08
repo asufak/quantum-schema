@@ -686,6 +686,43 @@ mod findings {
     }
 }
 
+mod subjects {
+    use super::*;
+
+    #[test]
+    fn a_parse_site_says_what_it_parses() {
+        let record = record();
+        let line = line_of("src/verify.rs", "PLANT:sig-parse");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/verify.rs" && s.location.line_start == line)
+            .unwrap();
+        let subject = site.subject.as_deref().expect("a parse has a subject");
+        let text = fs::read_to_string(root().join("src/verify.rs")).unwrap();
+        let source_line: String = text
+            .lines()
+            .nth(line as usize - 1)
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        assert!(
+            source_line.contains(subject),
+            "{subject} is not on line {line}"
+        );
+    }
+
+    #[test]
+    fn sites_found_by_name_have_no_subject() {
+        let record = record();
+        assert!(record
+            .sites
+            .iter()
+            .filter(|s| s.use_id.is_none())
+            .all(|s| s.subject.is_none()));
+    }
+}
+
 mod unexplained_indexes {
     use super::*;
     use qs_model::StopReason;

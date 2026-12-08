@@ -22,6 +22,7 @@ fn site(id: &str, object: Object, action: Action, encoding: Encoding) -> Site {
         use_id: Some("U-1".into()),
         basis: None,
         object,
+        subject: None,
         location: at("src/a.rs", 10),
         action,
         encoding,

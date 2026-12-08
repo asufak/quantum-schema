@@ -27,7 +27,10 @@ fn site_rows(record: &Record, site: &Site) -> Vec<Vec<String>> {
         let [limit, kind, source] = constraint;
         vec![
             site.id.clone(),
-            word(&site.object),
+            match &site.subject {
+                Some(subject) => format!("{} (`{}`)", word(&site.object), cell(subject)),
+                None => word(&site.object),
+            },
             word(&site.action),
             format!("`{}`", site.location.display()),
             word(&site.encoding),

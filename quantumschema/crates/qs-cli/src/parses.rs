@@ -44,6 +44,9 @@ pub fn detect_fixed_size_parses(sources: &Sources, inventory: &mut Inventory) ->
                 basis: use_id.is_none().then(|| format!("Call to {}", call.path)),
                 use_id,
                 object: row.object,
+                // What is parsed, as written. Where the result goes is
+                // not followed here.
+                subject: call.argument.clone(),
                 location: location.clone(),
                 action: Action::Parse,
                 encoding: row.encoding,
