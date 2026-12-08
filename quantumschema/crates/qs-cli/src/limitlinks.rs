@@ -131,7 +131,7 @@ pub fn link_limits_to_lists(sources: &Sources, inventory: &mut Inventory) -> u64
     for check in checks.iter().flatten() {
         let name = match &check.limit {
             Origin::Named(name) | Origin::Field { name, .. } => name,
-            Origin::Param(_) => continue,
+            _ => continue,
         };
         // Limit sites defined under that name.
         let limits: Vec<String> = inventory

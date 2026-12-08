@@ -35,6 +35,20 @@ pub enum Origin {
     /// `max_event_bytes`. Given only for call arguments and for the limit
     /// a length is checked against.
     Named(String),
+    /// A name bound inside a pattern that matches one variant of an
+    /// enum: `m` in `Some(Ok(Message::Text(m)))` gives `Message::Text`.
+    /// Given only where nothing better is known about the name.
+    Variant(String),
+}
+
+/// A field of a struct literal given a value: `WebSocketConfig {
+/// max_message_size: settings.limits.max_ws_message_bytes, .. }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Configured {
+    pub line: u32,
+    pub struct_name: String,
+    pub field: String,
+    pub value: Origin,
 }
 
 /// A length compared with a limit: `msg.len() > max_size`.
@@ -133,6 +147,7 @@ pub struct Function {
     pub returns: Option<Origin>,
     pub length_checks: Vec<LengthChecked>,
     pub parsed_as: Vec<ParsedAs>,
+    pub configured: Vec<Configured>,
 }
 
 /// Methods that hand out a field of their own type: (type, method) to
@@ -232,6 +247,34 @@ fn variant_of(pat: &Pat) -> Option<String> {
     match names.as_slice() {
         [.., owner, variant] => Some(format!("{owner}::{variant}")),
         _ => None,
+    }
+}
+
+/// Every name a pattern binds inside a variant of an enum, with that
+/// variant. `Some` and `Ok` are looked through.
+fn variant_bindings(pat: &Pat, inside: Option<&str>, found: &mut Vec<(String, String)>) {
+    match pat {
+        Pat::Ident(ident) => {
+            if let Some(variant) = inside {
+                found.push((ident.ident.to_string(), variant.to_string()));
+            }
+        }
+        Pat::TupleStruct(tuple) => {
+            let own = variant_of(pat);
+            let inside = own.as_deref().or(inside);
+            for element in &tuple.elems {
+                variant_bindings(element, inside, found);
+            }
+        }
+        Pat::Tuple(tuple) => {
+            for element in &tuple.elems {
+                variant_bindings(element, inside, found);
+            }
+        }
+        Pat::Reference(reference) => variant_bindings(&reference.pat, inside, found),
+        Pat::Paren(inner) => variant_bindings(&inner.pat, inside, found),
+        Pat::Type(typed) => variant_bindings(&typed.pat, inside, found),
+        _ => {}
     }
 }
 
@@ -552,6 +595,23 @@ impl FlowCollector {
         }
     }
 
+    /// Names bound inside an enum variant, where nothing else is known
+    /// about them, stand for that variant's payload.
+    fn bind_variants(&mut self, pat: &Pat) {
+        let mut found = Vec::new();
+        variant_bindings(pat, None, &mut found);
+        let Some(state) = self.open.last_mut() else {
+            return;
+        };
+        for (name, variant) in found {
+            if !state.names.contains_key(&name) || state.types.contains_key(&name) {
+                state.types.remove(&name);
+                state.derived.remove(&name);
+                state.names.insert(name, Origin::Variant(variant));
+            }
+        }
+    }
+
     fn guarded(&mut self, guard: Option<String>, visit: impl FnOnce(&mut Self)) {
         let pushed = match (guard, self.open.last_mut()) {
             (Some(guard), Some(state)) => {
@@ -614,6 +674,7 @@ impl FlowCollector {
                 returns: None,
                 length_checks: Vec::new(),
                 parsed_as: Vec::new(),
+                configured: Vec::new(),
             },
             names,
             types,
@@ -681,6 +742,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_expr_let(&mut self, expr: &'ast syn::ExprLet) {
         self.visit_expr(&expr.expr);
         self.bind_value(&expr.pat, &expr.expr);
+        self.bind_variants(&expr.pat);
     }
 
     fn visit_expr_for_loop(&mut self, expr: &'ast syn::ExprForLoop) {
@@ -721,7 +783,28 @@ impl<'ast> Visit<'ast> for FlowCollector {
     }
 
     fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        self.bind_variants(&arm.pat);
         self.guarded(variant_of(&arm.pat), |this| visit::visit_arm(this, arm));
+    }
+
+    fn visit_expr_struct(&mut self, literal: &'ast syn::ExprStruct) {
+        if let Some(struct_name) = literal.path.segments.last().map(|s| s.ident.to_string()) {
+            for field in &literal.fields {
+                let syn::Member::Named(name) = &field.member else {
+                    continue;
+                };
+                let value = self.origin_or_named(&field.expr);
+                if let (Some(value), Some(state)) = (value, self.open.last_mut()) {
+                    state.function.configured.push(Configured {
+                        line: name.span().start().line as u32,
+                        struct_name: struct_name.clone(),
+                        field: name.to_string(),
+                        value,
+                    });
+                }
+            }
+        }
+        visit::visit_expr_struct(self, literal);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -1194,6 +1277,39 @@ fn handle(m: String, settings: &Settings) {
         assert_eq!(
             f.calls[0].arguments[1],
             Some(Origin::Named("max_event_bytes".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_name_bound_inside_a_variant_stands_for_its_payload() {
+        let source = "fn serve(next: Option<Result<Message, Error>>, settings: &Settings) {\n    match next {\n        Some(Ok(Message::Text(m))) => {\n            convert(&m, settings.limits.max_event_bytes);\n        }\n        Some(Ok(Message::Binary(_))) => {}\n        _ => {}\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.calls[0].arguments[0],
+            Some(Origin::Variant("Message::Text".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_name_that_already_stands_for_something_keeps_it() {
+        // `if let Wrapper::Key(k) = &note.signer` : k is the field.
+        let source = "fn f(note: &Note, other: &Reply) -> bool {\n    if let Wrapper::Key(k) = &note.signer {\n        return *k == other.signer;\n    }\n    false\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.compared[0].left, field("Note", "signer"));
+    }
+
+    #[test]
+    fn a_struct_literal_field_given_a_named_value() {
+        let source = "fn open(settings: &Settings) {\n    let config = WebSocketConfig {\n        max_send_queue: Some(1024),\n        max_message_size: settings.limits.max_ws_message_bytes,\n        ..Default::default()\n    };\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.configured,
+            [Configured {
+                line: 4,
+                struct_name: "WebSocketConfig".to_string(),
+                field: "max_message_size".to_string(),
+                value: Origin::Named("max_ws_message_bytes".to_string()),
+            }]
         );
     }
 }
