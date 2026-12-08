@@ -75,6 +75,13 @@ pub(crate) fn all() -> Vec<Tool> {
         properties: || json!({}),
         required: &[],
         run: record_summary,
+    },
+    Tool {
+        name: "coverage",
+        description: "How far the record can be trusted to be complete: how many files were read, searched, skipped or not examined; which sources of cryptographic assets were examined; each detector's blind spots; the measured miss rate and whether it was self-graded; and the completeness estimate with its basis. Read this before saying that something is absent from the system.",
+        properties: || json!({}),
+        required: &[],
+        run: coverage,
     }]
 }
 
@@ -96,5 +103,25 @@ fn record_summary(record: &Record, _: &Map<String, Value>) -> Outcome {
             "incidental": record.incidental.len(),
         },
         "files": record.ledger.totals,
+    }))
+}
+
+fn coverage(record: &Record, _: &Map<String, Value>) -> Outcome {
+    // Files that were not read in full, by the reason the ledger gives.
+    let mut reasons: std::collections::BTreeMap<&str, u64> = Default::default();
+    for file in &record.ledger.files {
+        if let Some(reason) = &file.reason {
+            *reasons.entry(reason.as_str()).or_default() += 1;
+        }
+    }
+    Ok(json!({
+        "static_only": record.static_only,
+        "files": record.ledger.totals,
+        "files_not_read_in_full_by_reason": reasons,
+        "asset_sources": record.coverage.asset_sources,
+        "tools": record.coverage.tools,
+        "completeness": record.coverage.completeness,
+        "findings_by_status": record.coverage.findings_by_status,
+        "stops": record.stops.len(),
     }))
 }

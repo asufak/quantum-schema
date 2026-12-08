@@ -175,3 +175,35 @@ fn a_call_that_cannot_be_made() {
     );
     assert_eq!(answer["result"]["isError"], false);
 }
+
+#[test]
+fn coverage_gives_the_blind_spots_and_the_miss_rate_as_recorded() {
+    let server = server();
+    let record = server.record();
+    let coverage = call(&server, "coverage", json!({})).unwrap();
+    assert_eq!(
+        coverage["tools"],
+        serde_json::to_value(&record.coverage.tools).unwrap()
+    );
+    assert_eq!(
+        coverage["completeness"]["basis"],
+        record.coverage.completeness.basis.as_str()
+    );
+    assert_eq!(
+        coverage["files"]["not_examined"],
+        record.ledger.totals.not_examined
+    );
+    let counted: u64 = coverage["files_not_read_in_full_by_reason"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|n| n.as_u64().unwrap())
+        .sum();
+    let with_reason = record
+        .ledger
+        .files
+        .iter()
+        .filter(|f| f.reason.is_some())
+        .count();
+    assert_eq!(counted, with_reason as u64);
+}
