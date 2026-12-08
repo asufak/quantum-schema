@@ -130,8 +130,13 @@ pub fn list_cost<'a>(
 ) -> Option<ListCost<'a>> {
     let collection = site.multiplicity.collection.as_deref()?;
     let overhead = site.multiplicity.overhead_per_entry?;
-    let reference = refs.iter().find(|r| r.object == site.object)?;
-    let object_today = encoded_size(reference.bytes, site.encoding)?.value;
+    // The call that makes the object, if it was followed here, says what
+    // it is today; otherwise a parse elsewhere in the system does.
+    let bytes_today = match &site.today {
+        Some(today) => today.bytes,
+        None => refs.iter().find(|r| r.object == site.object)?.bytes,
+    };
+    let object_today = encoded_size(bytes_today, site.encoding)?.value;
     // Targets that have this object at all, in the order given.
     let usable: Vec<&PqAlgorithm> = targets
         .iter()

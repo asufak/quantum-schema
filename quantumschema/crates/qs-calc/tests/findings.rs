@@ -875,3 +875,86 @@ mod part_of_a_limited_value {
         assert!(!f.assumptions.iter().any(|a| a.contains("taken to be")));
     }
 }
+
+/// A signature followed from the call that makes it to a header.
+fn followed(id: &str, extra: Option<u64>) -> Site {
+    Site {
+        use_id: None,
+        basis: Some("Followed from the signing call at src/keys.rs:17".into()),
+        today: Some(qs_model::Today {
+            bytes: 64,
+            algorithm: "Ed25519".into(),
+        }),
+        multiplicity: Multiplicity {
+            overhead_per_entry: extra,
+            ..Multiplicity::single()
+        },
+        ..site(id, Object::Signature, Action::Transport, Encoding::Base64)
+    }
+}
+
+#[test]
+fn a_followed_signature_in_a_header_is_measured_from_the_call_that_makes_it() {
+    // No parse anywhere in the system: the size today is the site's own.
+    let sites = vec![followed("S-1", Some(4))];
+    let constraints = vec![table(
+        "C-1",
+        "S-1",
+        "http/header",
+        Operator::AtMost,
+        8192,
+        Unit::Bytes,
+    )];
+    let out = build_findings(&sites, &constraints, &target());
+    assert_eq!(out.findings.len(), 1, "{:#?}", out.stops);
+    let finding = &out.findings[0];
+    // 64 bytes are 88 characters of Base64, 2,420 are 3,228; `v1a,` adds 4.
+    assert_eq!(
+        rows(finding),
+        [
+            (92, 3232, 4960, Some(false)),
+            (92, 4416, 3776, Some(false)),
+            (92, 6176, 2016, Some(false)),
+        ]
+    );
+    assert_eq!(finding.impact_class, "I4");
+    assert_eq!(finding.status, Status::Conditional);
+    assert!(finding
+        .assumptions
+        .iter()
+        .any(|a| a.starts_with("The limit is not this system's")));
+    assert!(finding
+        .assumptions
+        .iter()
+        .any(|a| a.starts_with("Only the text written around the object")));
+}
+
+#[test]
+fn a_followed_object_with_no_limit_is_a_finding_about_growth() {
+    let mut logged = followed("S-1", None);
+    logged.action = Action::Log;
+    let out = build_findings(&[logged], &[], &target());
+    assert_eq!(out.findings.len(), 1);
+    let finding = &out.findings[0];
+    assert_eq!(finding.impact_class, "I7");
+    assert_eq!(finding.status, Status::Conditional);
+    assert!(finding.sizes.is_empty() && finding.constraints.is_empty());
+    assert_eq!(
+        finding.arithmetic,
+        "Today (Ed25519): 88 characters. ML-DSA-44: 3,228 characters, 36.7 times; ML-DSA-65: 4,412 characters, 50.1 times; ML-DSA-87: 6,172 characters, 70.1 times."
+    );
+    assert!(finding
+        .assumptions
+        .iter()
+        .any(|a| a.starts_with("No limit was found at this place")));
+}
+
+#[test]
+fn a_site_with_no_limit_and_no_size_of_its_own_still_says_nothing() {
+    let out = build_findings(
+        &[site("S-1", Object::Signature, Action::Log, Encoding::Hex)],
+        &[],
+        &target(),
+    );
+    assert!(out.findings.is_empty());
+}

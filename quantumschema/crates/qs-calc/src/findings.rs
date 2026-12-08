@@ -46,6 +46,9 @@ enum Mode {
     /// counted, and the size today is not given: which algorithm signs
     /// such a value is chosen when the system runs.
     Part(u64),
+    /// The object, followed from the call that makes it, sits inside a
+    /// longer text: this many characters are written around it.
+    Inside(u64),
 }
 
 fn object_word(object: Object) -> &'static str {
@@ -81,6 +84,15 @@ fn mode_of(site: &Site, constraint: &Constraint) -> Mode {
         _ if site.action == Action::Embed => {
             Mode::Url(site.multiplicity.overhead_per_entry.unwrap_or(0))
         }
+        _ if site.today.is_some()
+            && site.multiplicity.collection.is_none()
+            && site
+                .multiplicity
+                .overhead_per_entry
+                .is_some_and(|extra| extra > 0) =>
+        {
+            Mode::Inside(site.multiplicity.overhead_per_entry.unwrap_or(0))
+        }
         _ if site.action == Action::Validate
             && site.object != Object::Container
             && site.multiplicity.collection.is_none() =>
@@ -98,7 +110,7 @@ fn apply(mode: Mode, data: u64) -> u64 {
     match mode {
         Mode::Direct | Mode::MySqlKey => data,
         Mode::PostgresEntry(extra) => postgres_btree_entry(extra + data),
-        Mode::Url(prefix) | Mode::Part(prefix) => prefix + data,
+        Mode::Url(prefix) | Mode::Part(prefix) | Mode::Inside(prefix) => prefix + data,
     }
 }
 
@@ -160,8 +172,16 @@ fn object_finding(
     };
     let part = matches!(mode_of(site, constraint), Mode::Part(_));
     let reference = if part { None } else { reference };
+    // The call that makes the object says what it is today; a parse
+    // elsewhere in the system is not consulted then.
+    let reference = if site.today.is_some() {
+        None
+    } else {
+        reference
+    };
     let before_bytes = match (own_row, reference) {
         _ if part => Some((0, false)),
+        (None, _) if site.today.is_some() => site.today.as_ref().map(|t| (t.bytes, false)),
         (Some(row), _) => Some((row.bytes, false)),
         (None, Some(r)) => Some((r.bytes, true)),
         (None, None) => None,
@@ -203,7 +223,7 @@ fn object_finding(
     if let Some(basis) = &site.basis {
         // A site tied to a use was reached by tracing, and so was a part
         // of a checked value; its basis says how.
-        if site.use_id.is_some() || part {
+        if site.use_id.is_some() || part || site.today.is_some() {
             assumptions.push(format!("How the site was found. {basis}"));
         } else {
             assumptions.push(format!("Found by name and not traced. {basis}"));
@@ -265,7 +285,15 @@ fn object_finding(
                 object_word(site.object)
             ));
         }
+        Mode::Inside(_) => assumptions.push(
+            "Only the text written around the object in the code is counted; values put next to it at run time are not".to_string(),
+        ),
         Mode::Direct => {}
+    }
+    if constraint.source == ConstraintSource::DefaultLimitsTable && site.today.is_some() {
+        assumptions.push(
+            "The limit is not this system's: it is a common default of the servers and proxies the value is sent through or to. No limit on it was found in the system".to_string(),
+        );
     }
 
     let before = match mode {
@@ -289,6 +317,7 @@ fn object_finding(
             "The {} is one part of the value; the separators between the parts take {separators} characters. ",
             object_word(site.object)
         ),
+        Mode::Inside(extra) => format!("Text written around the {}: {extra} characters. ", object_word(site.object)),
     };
     let mut unverified_targets = Vec::new();
     for (index, target) in targets.iter().enumerate() {
@@ -337,7 +366,7 @@ fn object_finding(
                     grouped((data.value + extra) as i64),
                     postgres_btree_entry_text(data.value + extra)
                 ),
-                Mode::Url(prefix) | Mode::Part(prefix) => format!(
+                Mode::Url(prefix) | Mode::Part(prefix) | Mode::Inside(prefix) => format!(
                     ": {prefix} + {} = {}",
                     grouped(data.value as i64),
                     grouped(after as i64)
@@ -393,6 +422,7 @@ fn object_finding(
             "The {} is one part of a value whose whole length is limited ({where_}); a larger one leaves less room for the rest, or does not fit.",
             object_word(site.object)
         ),
+        Mode::Inside(_) => format!("The {} is sent inside a longer text ({where_}).", object_word(site.object)),
     };
 
     Some(Finding {
@@ -400,7 +430,9 @@ fn object_finding(
         use_id: site.use_id.clone(),
         site: site.id.clone(),
         constraints: vec![constraint.id.clone()],
-        impact_class: if matches!(mode, Mode::Url(_) | Mode::Part(_)) {
+        impact_class: if matches!(mode, Mode::Url(_) | Mode::Part(_) | Mode::Inside(_))
+            || site.action == Action::Transport && site.today.is_some()
+        {
             "I4"
         } else {
             "I1"
@@ -418,6 +450,85 @@ fn object_finding(
         assumptions,
         remediating_party: RemediatingParty::OwnSystem,
     })
+}
+
+/// A place an object was followed to where nothing bounds it: what it
+/// is today and what it becomes. Not a margin, since there is no limit;
+/// the method wants the growth on record (stage 6).
+fn growth_finding(id: String, site: &Site, targets: &[&PqAlgorithm]) -> Option<Finding> {
+    let today = site.today.as_ref()?;
+    let extra = site.multiplicity.overhead_per_entry.unwrap_or(0);
+    let before = encoded_size(today.bytes, site.encoding)?.value + extra;
+    let unit = if site.encoding == Encoding::Raw {
+        "bytes"
+    } else {
+        "characters"
+    };
+    let mut parts = Vec::new();
+    for target in targets {
+        let Some(bytes) = target.size_of(site.object) else {
+            continue;
+        };
+        let after = encoded_size(bytes, site.encoding)?.value + extra;
+        parts.push(format!(
+            "{}: {} {unit}, {} times",
+            target.name,
+            grouped(after as i64),
+            // One decimal is enough to say how much larger.
+            format_factor(after, before)
+        ));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let each = if site.multiplicity.collection.is_some() {
+        " each; how many there are at once was not bounded"
+    } else {
+        ""
+    };
+    let mut assumptions = Vec::new();
+    if let Some(basis) = &site.basis {
+        assumptions.push(format!("How the site was found. {basis}"));
+    }
+    assumptions.push(
+        "No limit was found at this place in the system. One outside the code that was read (a receiver, a database, a log pipeline) may apply and is not known".to_string(),
+    );
+    Some(Finding {
+        id,
+        use_id: site.use_id.clone(),
+        site: site.id.clone(),
+        constraints: Vec::new(),
+        impact_class: "I7".to_string(),
+        summary: Some(format!(
+            "The {} grows here and nothing in the system bounds it.",
+            object_word(site.object)
+        )),
+        sizes: Vec::new(),
+        arithmetic: format!(
+            "Today ({}): {} {unit}{}. {}{each}.",
+            today.algorithm,
+            grouped(before as i64),
+            if extra > 0 {
+                format!(", with {extra} characters written around it")
+            } else {
+                String::new()
+            },
+            parts.join("; ")
+        ),
+        status: Status::Conditional,
+        lines_to_read: vec![site.location.clone()],
+        assumptions,
+        remediating_party: RemediatingParty::OwnSystem,
+    })
+}
+
+/// `after / before` to one decimal: `37.8`.
+fn format_factor(after: u64, before: u64) -> String {
+    if before == 0 {
+        return "many".to_string();
+    }
+    let tenths = (after * 10 + before / 2) / before;
+    format!("{}.{}", tenths / 10, tenths % 10)
 }
 
 /// Two different upper bounds on one container, if there are any.
@@ -539,6 +650,14 @@ pub fn build_findings_given(
                         ),
                     });
                 }
+            }
+            continue;
+        }
+        if own.is_empty() {
+            if let Some(finding) =
+                growth_finding(format!("F-{}", outcome.findings.len() + 1), site, &targets)
+            {
+                outcome.findings.push(finding);
             }
             continue;
         }
