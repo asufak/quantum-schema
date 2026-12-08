@@ -1,0 +1,57 @@
+# Classical object sizes in bytes, as search leads. PQ-Trace Annex B.
+# A match is a lead to investigate, never a finding on its own.
+
+version = "annex-b-2026-12-08"
+
+[[size]]
+bytes = 32
+may_be = "X25519 or Ed25519 public key; x-only secp256k1 public key; one P-256 coordinate; a 256-bit hash or symmetric key"
+
+[[size]]
+bytes = 33
+may_be = "Compressed P-256 or secp256k1 point"
+
+[[size]]
+bytes = 48
+may_be = "One P-384 coordinate"
+
+[[size]]
+bytes = 64
+may_be = "Ed25519 signature; raw P-256 signature; secp256k1 Schnorr signature"
+
+[[size]]
+bytes = 65
+may_be = "Uncompressed P-256 point"
+
+[[size]]
+bytes = 70
+bytes_to = 72
+may_be = "DER-encoded P-256 ECDSA signature"
+
+[[size]]
+bytes = 91
+may_be = "P-256 public key in its standard DER wrapper"
+
+[[size]]
+bytes = 96
+may_be = "Raw P-384 signature"
+
+[[size]]
+bytes = 97
+may_be = "Uncompressed P-384 point"
+
+[[size]]
+bytes = 256
+may_be = "RSA-2048 signature or modulus"
+
+[[size]]
+bytes = 294
+may_be = "RSA-2048 public key in its standard DER wrapper"
+
+[[size]]
+bytes = 384
+may_be = "RSA-3072 signature or modulus"
+
+[[size]]
+bytes = 512
+may_be = "RSA-4096 signature or modulus"

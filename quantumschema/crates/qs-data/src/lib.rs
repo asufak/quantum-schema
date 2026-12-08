@@ -10,3 +10,6 @@ pub use pq::*;
 
 mod encoding;
 pub use encoding::*;
+
+mod classical;
+pub use classical::*;
