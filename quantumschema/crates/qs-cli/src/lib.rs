@@ -4,6 +4,9 @@
 mod check;
 pub use check::*;
 
+mod render;
+pub use render::*;
+
 mod target;
 pub use target::*;
 
