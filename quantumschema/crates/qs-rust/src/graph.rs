@@ -707,13 +707,21 @@ impl ParsedFile {
 
     /// Names the file imports, each with the path it stands for
     /// (`KeyPair` to `ed25519_compact::KeyPair`), and the paths imported
-    /// whole (`ed25519_compact` for `use ed25519_compact::*`).
+    /// whole (`ed25519_compact` for `use ed25519_compact::*`). Imports
+    /// inside test functions and test modules are left out: they say
+    /// nothing about the code outside them.
     pub fn import_map(&self) -> (BTreeMap<String, String>, Vec<String>) {
         let mut imports = ImportCollector {
             watched: None,
             imports: Vec::new(),
         };
         imports.visit_file(&self.file);
+        let tests = self.test_ranges();
+        imports.imports.retain(|i| {
+            !tests
+                .iter()
+                .any(|(start, end)| (*start..=*end).contains(&i.line))
+        });
         let globs = imports
             .imports
             .iter()
@@ -917,6 +925,17 @@ mod tests {
             Some("base64::engine::general_purpose::STANDARD")
         );
         assert_eq!(names.get("c").map(String::as_str), Some("a::b"));
+    }
+
+    #[test]
+    fn an_import_inside_a_test_module_is_not_an_import_of_the_file() {
+        let file = ParsedFile::parse(
+            "use a::B;\n\n#[cfg(test)]\nmod tests {\n    use ed25519_compact::Signature;\n    use other::*;\n}\n",
+        )
+        .unwrap();
+        let (names, whole) = file.import_map();
+        assert_eq!(names.keys().collect::<Vec<_>>(), ["B"]);
+        assert!(whole.is_empty());
     }
 
     #[test]
