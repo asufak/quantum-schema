@@ -97,3 +97,81 @@ fn a_whole_session_over_the_streams() {
     assert_eq!(lines[1]["error"]["code"], -32700);
     assert_eq!(lines[2]["id"], 2);
 }
+
+/// Calls a tool and reads the JSON it returned.
+fn call(server: &Server, name: &str, arguments: Value) -> Result<Value, String> {
+    let answer = ask(
+        server,
+        json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": name, "arguments": arguments}}),
+    );
+    let result = &answer["result"];
+    let text = result["content"][0]["text"].as_str().expect("text content");
+    if result["isError"] == true {
+        Err(text.to_string())
+    } else {
+        Ok(serde_json::from_str(text).expect("a tool returns JSON"))
+    }
+}
+
+fn listed(server: &Server) -> Vec<Value> {
+    let answer = ask(
+        server,
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}),
+    );
+    answer["result"]["tools"].as_array().unwrap().clone()
+}
+
+#[test]
+fn every_listed_tool_is_read_only_and_closed_to_unknown_arguments() {
+    let server = server();
+    let tools = listed(&server);
+    assert!(!tools.is_empty());
+    for tool in &tools {
+        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+        assert_eq!(tool["inputSchema"]["type"], "object");
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        assert!(tool["description"].as_str().unwrap().len() > 40);
+    }
+}
+
+#[test]
+fn the_summary_counts_what_the_record_holds() {
+    let server = server();
+    let record = server.record();
+    let summary = call(&server, "record_summary", json!({})).unwrap();
+    assert_eq!(summary["system"]["name"], record.system.name.as_str());
+    assert_eq!(
+        summary["target"]["algorithm"],
+        record.target.algorithm.as_str()
+    );
+    assert_eq!(summary["counts"]["findings"], record.findings.len());
+    assert_eq!(summary["counts"]["stops"], record.stops.len());
+    assert_eq!(summary["counts"]["findings_by_status"]["established"], 0);
+    assert_eq!(summary["files"]["in_scope"], record.ledger.totals.in_scope);
+}
+
+#[test]
+fn a_call_that_cannot_be_made() {
+    let server = server();
+    // An unknown tool and arguments of the wrong shape: protocol errors.
+    for params in [
+        json!({"name": "delete_everything"}),
+        json!({"arguments": {}}),
+        json!({"name": "record_summary", "arguments": [1]}),
+    ] {
+        let answer = ask(
+            &server,
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": params}),
+        );
+        assert_eq!(answer["error"]["code"], -32602, "{answer}");
+    }
+    // An argument the tool does not have: the tool says so.
+    let refused = call(&server, "record_summary", json!({"verbose": true})).unwrap_err();
+    assert!(refused.contains("takes no arguments"), "{refused}");
+    // No arguments at all is the same as none given.
+    let answer = ask(
+        &server,
+        json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "record_summary"}}),
+    );
+    assert_eq!(answer["result"]["isError"], false);
+}
