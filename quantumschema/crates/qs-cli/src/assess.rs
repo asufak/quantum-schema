@@ -247,7 +247,7 @@ struct Detected {
 
 fn source_note(source: &SourceSummary, detected: &Detected) -> String {
     format!(
-        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name). Nothing else was read from them",
+        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}). Nothing else was read from them",
         source.files_searched,
         source.files_not_parsed,
         source.references,
@@ -262,7 +262,8 @@ fn source_note(source: &SourceSummary, detected: &Detected) -> String {
         detected.urls,
         detected.fields.parsed,
         detected.fields.compared,
-        detected.fields.ambiguous_calls
+        detected.fields.ambiguous_calls,
+        detected.fields.used
     )
 }
 
@@ -271,7 +272,7 @@ fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
     let mut spots = vec![
         "Reads the manifest and lock file at the root only; other manifests, and dependencies of other languages, are not read".to_string(),
         "What a package does, and the size a library type accepts, come from built-in tables; the package's own source is not read".to_string(),
-        "Tracing goes one step: from a library parse to the field it reads, and from that field to a field it is compared with, through direct calls between the system's own functions. An object is not followed to where it is stored, sent, logged or embedded; types are not inferred; calls through traits, closures stored in variables and function pointers are not followed".to_string(),
+        "Tracing goes one step: from a library parse to the field it reads, and from that field to a field it is compared with, through direct calls between the system's own functions. Such a field is followed to query parameters, log lines and formatted text in functions that name its type, and no further: not to the column it is stored in, not into other functions, not through a local variable of unwritten type. Query parameters are recognised at .bind and .push_bind only; other ways of passing them, such as a params! list, are not seen. Types are not inferred; calls through traits, closures stored in variables and function pointers are not followed".to_string(),
         "Finds names, not values: a method called on a value whose type came from a cryptographic package is not seen".to_string(),
         "A local name that shadows an import is taken for the import".to_string(),
         "Packages renamed in the manifest, and cryptography reached through another package's re-export, are not recognised in source".to_string(),

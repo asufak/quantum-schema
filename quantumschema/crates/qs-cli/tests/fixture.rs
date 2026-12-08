@@ -810,15 +810,47 @@ mod fields {
     }
 
     #[test]
+    fn a_traced_field_is_followed_to_a_query_parameter_and_a_log_line() {
+        let record = record();
+        let bound = field_site(&record, "src/filter.rs", "PLANT:used-in-query");
+        assert_eq!(
+            (bound.object, bound.action),
+            (Object::PublicKey, Action::Transport)
+        );
+        // Hex was decoded on the way: the parameter is the raw key.
+        assert_eq!(bound.encoding, Encoding::Raw);
+        assert_eq!(bound.subject.as_deref(), Some("Event.pubkey"));
+        assert_eq!(
+            bound.enclosing.as_deref(),
+            Some("parameter of a database query")
+        );
+        let basis = bound.basis.as_deref().unwrap();
+        assert!(basis.contains("after hex::decode, then ok"), "{basis}");
+        assert!(basis.contains("Which column the parameter goes to was not worked out"));
+
+        let sig = field_site(&record, "src/filter.rs", "PLANT:used-sig");
+        assert_eq!(
+            (sig.object, sig.encoding),
+            (Object::Signature, Encoding::Hex)
+        );
+        let logged = field_site(&record, "src/filter.rs", "PLANT:used-logged");
+        assert_eq!(
+            (logged.action, logged.encoding),
+            (Action::Log, Encoding::Hex)
+        );
+        no_site_at(&record, "src/filter.rs", "NEAR:used-field-nothing-parses");
+    }
+
+    #[test]
     fn field_sites_make_no_findings_by_themselves() {
         let record = record();
         let ids: Vec<&str> = record
             .sites
             .iter()
-            .filter(|s| s.action == Action::Transport)
+            .filter(|s| matches!(s.action, Action::Transport | Action::Log))
             .map(|s| s.id.as_str())
             .collect();
-        assert_eq!(ids.len(), 4);
+        assert_eq!(ids.len(), 7);
         assert!(!record
             .findings
             .iter()

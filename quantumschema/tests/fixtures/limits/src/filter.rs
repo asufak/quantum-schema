@@ -33,3 +33,14 @@ impl Filter {
         self.label == event.id
     }
 }
+
+pub async fn store(event: &Event, db: &Db) {
+    let blob = hex::decode(&event.pubkey).ok();
+    sqlx::query("INSERT INTO event (pub_key, sig, id) VALUES ($1, $2, $3)")
+        .bind(&blob) // PLANT:used-in-query
+        .bind(&event.sig) // PLANT:used-sig
+        .bind(&event.id) // NEAR:used-field-nothing-parses
+        .execute(db)
+        .await;
+    info!("stored event from {}", event.pubkey); // PLANT:used-logged
+}

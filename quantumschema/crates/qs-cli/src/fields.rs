@@ -11,14 +11,19 @@
 //!    authors that is matched against `Event.pubkey` holds public keys, or
 //!    parts of them.
 //!
+//! A field tied to an object is then followed to where the same function
+//! text puts it to use: as a parameter of a database query, in a log
+//! line, or in formatted text. Which column a query parameter goes to is
+//! not worked out.
+//!
 //! The second is one step only: a field compared with a field that was
 //! itself found by comparison is not taken further. Calls are resolved by
 //! name; a name that two functions share is not followed. See
 //! `qs_rust::Function` for what is and is not read inside a function.
 
 use crate::{Inventory, Sources};
-use qs_model::{Action, BoundedBy, Evidence, Multiplicity, Object, Site};
-use qs_rust::{Function, Origin, StructDef};
+use qs_model::{Action, BoundedBy, Encoding, Evidence, Multiplicity, Object, Site};
+use qs_rust::{Function, Origin, StructDef, UseKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Counts for the coverage statement.
@@ -30,6 +35,8 @@ pub struct FieldSummary {
     pub compared: u64,
     /// Calls not followed because two functions share the name.
     pub ambiguous_calls: u64,
+    /// Places where such a field is bound to a query, logged or formatted.
+    pub used: u64,
 }
 
 /// A type's name and a field's name.
@@ -300,6 +307,12 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
         )
     };
 
+    // Every field tied to an object, with the parse site it rests on.
+    let mut carriers: BTreeMap<FieldName, usize> = parsed.clone();
+    for (field, (_, known)) in &compared {
+        carriers.insert(field.clone(), parsed[known]);
+    }
+
     for ((owner, name), site_index) in &parsed {
         let Some((path, line, list_depth)) = definition(owner, name) else {
             continue;
@@ -364,6 +377,67 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
             enclosing: Some(format!("field of {owner}")),
             evidence: Evidence::located(),
         });
+    }
+
+    // Where those fields are put to use.
+    let mut seen: BTreeSet<(String, u32, UseKind, FieldName)> = BTreeSet::new();
+    for (path, function) in &functions {
+        for used in &function.used {
+            let Origin::Field { owner, name } = &used.origin else {
+                continue;
+            };
+            let field = (owner.clone(), name.clone());
+            let Some(parse_index) = carriers.get(&field) else {
+                continue;
+            };
+            if !seen.insert((path.to_string(), used.line, used.kind, field)) {
+                continue;
+            }
+            let Some(location) = sources.locate(path, used.line, used.line) else {
+                continue;
+            };
+            let parse = inventory.sites[*parse_index].clone();
+            let (action, what) = match used.kind {
+                UseKind::QueryParameter => (Action::Transport, "parameter of a database query"),
+                UseKind::Logged => (Action::Log, "log line"),
+                UseKind::Formatted => (Action::Embed, "formatted text"),
+            };
+            // Decoding hex gives the raw bytes; anything else the value
+            // went through is named, and the encoding is left as it was.
+            let decoded = used.through.iter().any(|t| t == "hex::decode");
+            let encoding = match (parse.encoding, decoded) {
+                (Encoding::Hex, true) => Encoding::Raw,
+                (encoding, _) => encoding,
+            };
+            let through = if used.through.is_empty() {
+                String::new()
+            } else {
+                format!(", after {}", used.through.join(", then "))
+            };
+            summary.used += 1;
+            inventory.add_site(Site {
+                id: String::new(),
+                use_id: parse.use_id.clone(),
+                basis: Some(format!(
+                    "Field {name} of {owner}, tied to {} by {}, is used here{through}.{}",
+                    object_word(parse.object),
+                    parse.id,
+                    if used.kind == UseKind::QueryParameter {
+                        " Which column the parameter goes to was not worked out."
+                    } else {
+                        ""
+                    }
+                )),
+                object: parse.object,
+                subject: Some(format!("{owner}.{name}")),
+                location,
+                action,
+                encoding,
+                multiplicity: Multiplicity::single(),
+                enclosing: Some(what.to_string()),
+                evidence: Evidence::located(),
+            });
+        }
     }
     summary
 }

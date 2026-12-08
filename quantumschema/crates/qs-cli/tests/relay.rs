@@ -550,3 +550,27 @@ fn the_authors_of_a_filter_are_traced_to_the_event_key() {
     assert!(basis
         .contains("starts_with at src/subscription.rs:293, called from src/subscription.rs:311"));
 }
+
+#[test]
+fn the_event_key_is_followed_to_the_postgres_queries_and_a_log_line() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    // `pubkey_blob`, decoded from hex on line 100, is bound on line 110.
+    let bound = site_at(&record, "src/repo/postgres.rs", 110);
+    assert_eq!(bound.subject.as_deref(), Some("Event.pubkey"));
+    assert_eq!(bound.encoding, qs_model::Encoding::Raw);
+    let logged = site_at(&record, "src/conn.rs", 221);
+    assert_eq!(logged.action, qs_model::Action::Log);
+    // The log line takes part of the key; the site says what it went through.
+    assert!(logged
+        .basis
+        .as_deref()
+        .unwrap()
+        .contains("after chars, then take"));
+    let traced = record
+        .sites
+        .iter()
+        .filter(|s| s.subject.as_deref() == Some("Event.pubkey"))
+        .count();
+    assert_eq!(traced, 10);
+}
