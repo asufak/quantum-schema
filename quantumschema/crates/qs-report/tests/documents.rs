@@ -56,3 +56,41 @@ mod scope {
         }
     }
 }
+
+mod inventory {
+    use super::*;
+    use qs_report::inventory;
+
+    #[test]
+    fn every_use_has_one_row() {
+        let record = example();
+        let text = inventory(&record, &blank());
+        for u in &record.uses {
+            let rows = text
+                .lines()
+                .filter(|l| l.starts_with(&format!("| {} |", u.id)))
+                .count();
+            assert_eq!(rows, 1, "{}", u.id);
+        }
+        assert!(text.contains("Every use is **capable**; none is observed."));
+    }
+
+    #[test]
+    fn lifetime_and_class_come_from_the_decisions() {
+        let text = inventory(&example(), &filled());
+        assert!(
+            text.contains("| Events are stored indefinitely: high | B |"),
+            "{text}"
+        );
+        let text = inventory(&example(), &blank());
+        assert!(text.contains("| **not decided**: **not decided** | **not decided** |"));
+        assert!(text.contains("- Every use has a lifetime and a class: no:"));
+    }
+
+    #[test]
+    fn a_tool_without_a_measured_miss_rate_says_so() {
+        let mut record = example();
+        record.coverage.tools[0].miss_rate = None;
+        assert!(inventory(&record, &blank()).contains("| not measured | - | - |"));
+    }
+}

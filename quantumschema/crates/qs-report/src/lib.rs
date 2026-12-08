@@ -21,3 +21,6 @@ pub use impact::*;
 
 mod scope;
 pub use scope::*;
+
+mod inventory;
+pub use inventory::*;
