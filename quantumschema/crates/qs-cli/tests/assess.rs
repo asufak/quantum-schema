@@ -108,3 +108,58 @@ fn output_inside_the_system_is_refused() {
         "a refused run must not write into the system"
     );
 }
+
+mod naming {
+    use qs_cli::{assess, assess_named, resolve_target};
+    use std::path::PathBuf;
+
+    /// A system in a directory with a name that says nothing.
+    fn system(tag: &str, manifest: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("qs-naming-{tag}-{}", std::process::id()))
+            .join("target");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
+        std::fs::write(dir.join("Cargo.lock"), "version = 3\n").unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "pub fn nothing() {}\n").unwrap();
+        dir
+    }
+
+    fn target() -> qs_model::Target {
+        resolve_target("ML-DSA-44", &[]).unwrap()
+    }
+
+    #[test]
+    fn the_system_is_named_after_its_root_package() {
+        let dir = system(
+            "package",
+            "[package]\nname = \"ledger-service\"\nversion = \"0.1.0\"\n",
+        );
+        assert_eq!(
+            assess(&dir, target()).unwrap().system.name,
+            "ledger-service"
+        );
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_workspace_without_a_root_package_falls_back_to_its_directory() {
+        let dir = system("workspace", "[workspace]\nmembers = []\n");
+        assert_eq!(assess(&dir, target()).unwrap().system.name, "target");
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_name_given_comes_first_and_a_blank_one_is_no_name() {
+        let dir = system(
+            "given",
+            "[package]\nname = \"ledger-service\"\nversion = \"0.1.0\"\n",
+        );
+        let named = assess_named(&dir, target(), Some(" billing ")).unwrap();
+        assert_eq!(named.system.name, "billing");
+        let blank = assess_named(&dir, target(), Some("  ")).unwrap();
+        assert_eq!(blank.system.name, "ledger-service");
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+}

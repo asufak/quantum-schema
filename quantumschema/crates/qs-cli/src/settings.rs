@@ -5,7 +5,7 @@
 //! are attached to one site so that the disagreement can be seen.
 
 use crate::{container_site, setting_key, upper_bound, Inventory};
-use qs_data::size_limit_unit;
+use qs_data::{size_limit_unit, size_multiple};
 use qs_ledger::{locate, LedgerBuilder};
 use qs_model::{ConstraintSource, Examined};
 use qs_schema::{read_settings, read_yaml_settings};
@@ -76,6 +76,13 @@ pub fn detect_config_limits(
             if value == 0 {
                 continue;
             }
+            let (value, scaled) = match size_multiple(&setting.key) {
+                None => (value, String::new()),
+                Some(multiple) => match multiple.bytes(value) {
+                    Some((bytes, note)) => (bytes, format!(". {note}")),
+                    None => continue,
+                },
+            };
             summary.limits_found += 1;
             let site = match code_limits.get(&setting_key(&setting.key)) {
                 Some(site) => site.clone(),
@@ -83,7 +90,7 @@ pub fn detect_config_limits(
                     location.clone(),
                     &setting.key,
                     format!(
-                        "Setting named {}: taken to be a size limit by its name",
+                        "Setting named {}: taken to be a size limit by its name{scaled}",
                         setting.key
                     ),
                 )),

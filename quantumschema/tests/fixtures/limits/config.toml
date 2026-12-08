@@ -9,6 +9,10 @@
 max_upload_bytes = 4096
 # PLANT:config-only is the line above.
 
+# A limit whose name states its unit:
+media_limit_mb = 2
+# PLANT:config-megabytes is the line above.
+
 messages_per_sec = 5
 # NEAR:config-not-a-size is the line above.
 

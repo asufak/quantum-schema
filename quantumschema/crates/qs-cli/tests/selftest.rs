@@ -146,3 +146,40 @@ fn the_result_goes_into_the_coverage_statement_and_the_record_stays_valid() {
     let text = serde_json::to_string(&record).unwrap();
     assert!(!text.contains("qs-planted") && !text.contains("qs_planted"));
 }
+
+/// A system that uses no cryptographic library the engine knows: the
+/// cases that plant a protocol's messages are still found, because the
+/// protocol table says what a key is today.
+#[test]
+fn protocol_cases_are_found_in_a_system_with_no_known_library() {
+    let dir = std::env::temp_dir().join(format!("qs-bare-system-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"bare\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Cargo.lock"),
+        "version = 3\n\n[[package]]\nname = \"bare\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn nothing() {}\n").unwrap();
+
+    let target = resolve_target("ML-DSA-44", &[]).unwrap();
+    let record = assess(&dir, target.clone()).unwrap();
+    let test = selftest(&dir, &record, target).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // The cases that need a library parse cannot be planted here.
+    assert!(!test.not_planted.is_empty());
+    for name in [
+        "protocol-list-limited",
+        "protocol-list-limited-turbofish",
+        "protocol-list-limited-returned",
+        "document-names",
+    ] {
+        assert!(found(&test, name), "{name}");
+    }
+}

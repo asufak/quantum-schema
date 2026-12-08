@@ -131,4 +131,31 @@ mod tests {
         assert!(!t.get("sha2").unwrap().class.quantum_vulnerable());
         assert!(!t.get("pkcs8").unwrap().class.is_use());
     }
+
+    /// Packages the second system uses, which the table first lacked.
+    #[test]
+    fn packages_met_on_the_second_system_have_rows() {
+        let table = crypto_packages();
+        for name in [
+            "ed25519-compact",
+            "webauthn-rs",
+            "webauthn-rs-core",
+            "cryptr",
+        ] {
+            let row = table.get(name).unwrap_or_else(|| panic!("{name}"));
+            assert!(row.class.is_use(), "{name}");
+            assert!(!row.algorithm.is_empty(), "{name}");
+        }
+        assert!(table
+            .get("ed25519-compact")
+            .unwrap()
+            .class
+            .quantum_vulnerable());
+        // Structures and traits are recognised and are not uses.
+        for name in ["jose-jwk", "jose-jwa", "password-hash"] {
+            assert!(!table.get(name).unwrap().class.is_use(), "{name}");
+        }
+        // A name is matched in source by its Rust spelling.
+        assert!(table.by_rust_ident("ed25519_compact").is_some());
+    }
 }

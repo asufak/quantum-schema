@@ -6,7 +6,7 @@
 
 use crate::{
     compare, comparison_text, encoded_size, encoding_word, grouped, parsed_bytes,
-    postgres_btree_entry, postgres_btree_entry_text, references, signed, unit_word, Reference,
+    postgres_btree_entry, postgres_btree_entry_text, signed, unit_word, Reference,
     POSTGRES_ENTRY_ASSUMPTIONS,
 };
 use qs_data::{pq_sizes, PqAlgorithm};
@@ -404,13 +404,24 @@ fn side(constraint: &Constraint) -> String {
 
 /// Builds every finding the sites and constraints support.
 pub fn build_findings(sites: &[Site], constraints: &[Constraint], target: &Target) -> Outcome {
+    build_findings_given(sites, constraints, target, &[])
+}
+
+/// As [`build_findings`], with sizes of today that a protocol defines,
+/// for kinds of object the system's parse sites say nothing about.
+pub fn build_findings_given(
+    sites: &[Site],
+    constraints: &[Constraint],
+    target: &Target,
+    given: &[Reference],
+) -> Outcome {
     let mut outcome = Outcome::default();
     let table = pq_sizes();
     let targets: Vec<&PqAlgorithm> = std::iter::once(&target.algorithm)
         .chain(target.also.iter())
         .filter_map(|name| table.find(name))
         .collect();
-    let refs = references(sites, constraints);
+    let refs = crate::references_with(sites, constraints, given);
 
     for site in sites {
         let own: Vec<&Constraint> = constraints.iter().filter(|c| c.site == site.id).collect();

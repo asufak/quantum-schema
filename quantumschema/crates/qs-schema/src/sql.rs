@@ -264,6 +264,26 @@ fn column(part: &[Token], keys: &mut Vec<Key>) -> Option<Column> {
     })
 }
 
+/// True for `CREATE TABLE name AS SELECT …`: a table made from a query.
+/// It lists no columns and can declare no key, so the statement defines
+/// nothing that this reader keeps. An index made on it afterwards is a
+/// statement of its own.
+pub(crate) fn table_from_query(statement: &[Token]) -> bool {
+    let mut cursor = Cursor {
+        tokens: statement,
+        at: 0,
+    };
+    if !cursor.word("create") {
+        return false;
+    }
+    while cursor.word("temp") || cursor.word("temporary") || cursor.word("unlogged") {}
+    if !cursor.word("table") {
+        return false;
+    }
+    cursor.if_not_exists();
+    cursor.name().is_some() && cursor.word("as")
+}
+
 /// Reads one statement as `CREATE TABLE`, if it is one.
 pub(crate) fn create_table(statement: &[Token]) -> Option<Table> {
     let mut cursor = Cursor {

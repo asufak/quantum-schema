@@ -196,3 +196,85 @@ fn nothing_is_established_and_macros_it_cannot_read_are_declared() {
         "{spots:#?}"
     );
 }
+
+/// The same packages in a workspace: the root manifest declares nothing
+/// to build, and the members say what is.
+mod workspace {
+    use super::*;
+
+    const ROOT: &str = "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"crates/left-out\"]\n\n[workspace.dependencies]\nsecp256k1 = \"0.21\"\nsqlx = { version = \"0.8\", features = [\"postgres\"] }\n";
+    const APP: &str = "[package]\nname = \"demo\"\n\n[dependencies]\nsecp256k1 = { workspace = true }\nserde = \"1\"\nsqlx = { workspace = true }\n";
+
+    fn scratch(name: &str, root: &str) -> Scratch {
+        let scratch = Scratch::new(name);
+        fs::write(scratch.0.join("Cargo.toml"), root).unwrap();
+        for (member, manifest) in [
+            ("crates/app", APP),
+            (
+                "crates/left-out",
+                "[package]\nname = \"left-out\"\n\n[dependencies]\nrsa = \"0.9\"\n",
+            ),
+        ] {
+            fs::create_dir_all(scratch.0.join(member)).unwrap();
+            fs::write(scratch.0.join(member).join("Cargo.toml"), manifest).unwrap();
+        }
+        scratch
+    }
+
+    #[test]
+    fn a_members_dependencies_decide_what_is_built() {
+        let record = scratch("ws", ROOT).assess();
+        let built = |name: &str| {
+            let package = &record
+                .uses
+                .iter()
+                .find(|u| u.package.name == name)
+                .unwrap()
+                .package;
+            (package.built, package.built_reason.clone().unwrap())
+        };
+        let (status, reason) = built("secp256k1");
+        assert_eq!(status, Built::Built);
+        assert_eq!(reason, "Listed in [dependencies] of crates/app/Cargo.toml");
+        // The feature gate is decided from the workspace's features.
+        let (status, reason) = built("rsa");
+        assert_eq!(status, Built::NotBuilt, "{reason}");
+
+        // The member's manifest was read; the excluded one was not.
+        let examined = |path: &str| {
+            record
+                .ledger
+                .files
+                .iter()
+                .find(|f| f.path == path)
+                .unwrap()
+                .examined
+        };
+        assert_eq!(examined("crates/app/Cargo.toml"), Examined::ReadFull);
+        assert_ne!(examined("crates/left-out/Cargo.toml"), Examined::ReadFull);
+        let note = &record.coverage.asset_sources[0].note;
+        assert!(
+            note.contains("with the manifest of 1 workspace member"),
+            "{note}"
+        );
+    }
+
+    #[test]
+    fn members_named_by_a_pattern_that_is_not_read_are_a_stop() {
+        let record = scratch("ws-glob", &ROOT.replace("crates/*", "crates/**")).assess();
+        assert!(record
+            .stops
+            .iter()
+            .any(|s| s.reason == StopReason::UnsupportedForm
+                && s.note.contains(
+                    "names its members with a pattern this version does not read (crates/**)"
+                )));
+        // Nothing is concluded from manifests that were not read.
+        let secp = record
+            .uses
+            .iter()
+            .find(|u| u.package.name == "secp256k1")
+            .unwrap();
+        assert_eq!(secp.package.built, Built::Unknown);
+    }
+}

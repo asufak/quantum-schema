@@ -14,7 +14,7 @@
 #   tls_adapter    glue between a runtime and a TLS implementation
 #   support        traits, encodings and helpers; recognised but not a use
 
-version = "draft-1-unverified-2026-12-08"
+version = "draft-2-unverified-2026-12-08"
 
 [[package]]
 name = "secp256k1"
@@ -617,3 +617,97 @@ class = "protocol_auth"
 role = "other"
 algorithm = "MySQL login: RSA-encrypted password exchange, SHA-1, SHA-256"
 note = "Database driver"
+
+# Added in sprint 8 from the second system's lock file. Like the rows
+# above, written from general knowledge and not checked.
+
+[[package]]
+name = "ed25519-compact"
+class = "public_key"
+role = "signature"
+algorithm = "Ed25519 signatures; X25519 key exchange"
+note = ""
+
+[[package]]
+name = "webauthn-rs"
+class = "public_key"
+role = "signature"
+algorithm = "WebAuthn relying party: verifies ECDSA, RSA and Ed25519 signatures of authenticators"
+note = ""
+
+[[package]]
+name = "webauthn-rs-core"
+class = "public_key"
+role = "signature"
+algorithm = "WebAuthn relying party: verifies ECDSA, RSA and Ed25519 signatures of authenticators"
+note = "The implementation behind webauthn-rs"
+
+[[package]]
+name = "rustls-platform-verifier"
+class = "pki"
+role = "signature"
+algorithm = "X.509 certificate verification by the operating system's verifier"
+note = ""
+
+[[package]]
+name = "cryptr"
+class = "symmetric"
+role = "encryption"
+algorithm = "ChaCha20-Poly1305 encryption of stored values and streams"
+note = "As recalled; what it uses was not read in the crate"
+
+[[package]]
+name = "salsa20"
+class = "symmetric"
+role = "encryption"
+algorithm = "Salsa20"
+note = ""
+
+[[package]]
+name = "poly1305"
+class = "mac_kdf"
+role = "other"
+algorithm = "Poly1305"
+note = ""
+
+[[package]]
+name = "ghash"
+class = "mac_kdf"
+role = "other"
+algorithm = "GHASH"
+note = "The authenticator of AES-GCM"
+
+[[package]]
+name = "hmac-sha256"
+class = "mac_kdf"
+role = "hashing"
+algorithm = "SHA-256, HMAC-SHA-256, HKDF-SHA-256"
+note = ""
+
+[[package]]
+name = "pkcs5"
+class = "symmetric"
+role = "encryption"
+algorithm = "PKCS #5 password-based encryption"
+note = ""
+
+[[package]]
+name = "password-hash"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Traits and the PHC string format for password hashes"
+
+[[package]]
+name = "jose-jwk"
+class = "support"
+role = "other"
+algorithm = ""
+note = "JSON Web Key structures"
+
+[[package]]
+name = "jose-jwa"
+class = "support"
+role = "other"
+algorithm = ""
+note = "JSON Web Algorithm names"

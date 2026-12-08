@@ -41,12 +41,66 @@ pub fn size_limit_unit(name: &str) -> Option<Unit> {
     if !has(&["max", "maximum", "limit", "cap"]) {
         return None;
     }
-    if has(&["bytes", "byte", "size", "kb", "mb"]) {
+    if has(&["bytes", "byte", "size"]) || size_multiple(name).is_some() {
         Some(Unit::Bytes)
     } else if has(&["len", "length", "chars", "characters"]) {
         Some(Unit::Characters)
     } else {
         None
+    }
+}
+
+/// A multiple of bytes that a name states: `upload_limit_mb` is in
+/// megabytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeMultiple {
+    /// The unit as a word, for the report.
+    pub word: &'static str,
+    /// Bytes to the unit, by the reading used.
+    pub factor: u64,
+    /// The other reading of the same abbreviation, if there is one: `mb`
+    /// is 1,000,000 bytes to some and 1,048,576 to others.
+    pub other_reading: Option<u64>,
+}
+
+/// The multiple a name states, if any. Where an abbreviation has a
+/// decimal and a binary reading, the decimal one is used: it is the
+/// smaller, so a capacity computed under the limit is not overstated.
+pub fn size_multiple(name: &str) -> Option<SizeMultiple> {
+    let words = words(name);
+    let multiple = |word, factor, other_reading| SizeMultiple {
+        word,
+        factor,
+        other_reading,
+    };
+    words.iter().find_map(|w| {
+        Some(match w.as_str() {
+            "kb" | "kilobytes" => multiple("kilobytes", 1_000, Some(1 << 10)),
+            "mb" | "megabytes" => multiple("megabytes", 1_000_000, Some(1 << 20)),
+            "gb" | "gigabytes" => multiple("gigabytes", 1_000_000_000, Some(1 << 30)),
+            "kib" | "kibibytes" => multiple("kibibytes", 1 << 10, None),
+            "mib" | "mebibytes" => multiple("mebibytes", 1 << 20, None),
+            "gib" | "gibibytes" => multiple("gibibytes", 1 << 30, None),
+            _ => return None,
+        })
+    })
+}
+
+impl SizeMultiple {
+    /// The value in bytes, and a sentence on how it was read. `None` if
+    /// the product does not fit.
+    pub fn bytes(&self, value: u64) -> Option<(u64, String)> {
+        let bytes = value.checked_mul(self.factor)?;
+        let mut note = format!(
+            "Its name gives the unit as {}: {value} is counted as {bytes} bytes",
+            self.word
+        );
+        if let Some(other) = self.other_reading.and_then(|f| value.checked_mul(f)) {
+            note.push_str(&format!(
+                ", the smaller of two readings; by the other it is {other} bytes"
+            ));
+        }
+        Some((bytes, note))
     }
 }
 
@@ -101,10 +155,32 @@ mod tests {
         );
         assert_eq!(size_limit_unit("max_ws_frame_bytes"), Some(Unit::Bytes));
         assert_eq!(size_limit_unit("max_name_len"), Some(Unit::Characters));
+        assert_eq!(size_limit_unit("upload_limit_mb"), Some(Unit::Bytes));
         assert_eq!(size_limit_unit("max_blocking_threads"), None);
         assert_eq!(size_limit_unit("broadcast_buffer"), None);
         assert_eq!(size_limit_unit("event_bytes"), None);
         assert_eq!(size_limit_unit("messages_per_sec"), None);
+    }
+
+    #[test]
+    fn a_name_can_state_a_multiple_of_bytes() {
+        let megabytes = size_multiple("upload_limit_mb").unwrap();
+        let (bytes, note) = megabytes.bytes(10).unwrap();
+        assert_eq!(bytes, 10_000_000);
+        assert_eq!(
+            note,
+            "Its name gives the unit as megabytes: 10 is counted as 10000000 bytes, the smaller of two readings; by the other it is 10485760 bytes"
+        );
+        let exact = size_multiple("MAX_BODY_KIB").unwrap();
+        assert_eq!(exact.bytes(4).unwrap().0, 4_096);
+        assert!(!exact.bytes(4).unwrap().1.contains("readings"));
+        assert_eq!(size_multiple("maxUploadGb").unwrap().factor, 1_000_000_000);
+        // No multiple: plain bytes, a length, or a word that only looks like one.
+        for name in ["max_event_bytes", "max_name_len", "limit_mbox", "kbd_limit"] {
+            assert_eq!(size_multiple(name), None, "{name}");
+        }
+        // A product that does not fit is not a number to record.
+        assert!(megabytes.bytes(u64::MAX).is_none());
     }
 
     #[test]

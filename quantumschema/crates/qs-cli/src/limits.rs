@@ -7,7 +7,7 @@
 //! recorded.
 
 use crate::{Inventory, Sources};
-use qs_data::{size_limit_unit, words};
+use qs_data::{size_limit_unit, size_multiple, words};
 use qs_model::{
     Action, BoundedBy, Constraint, ConstraintKind, ConstraintSource, Encoding, Evidence, Location,
     Multiplicity, Object, Operator, Site, Unit,
@@ -93,6 +93,14 @@ pub fn detect_code_limits(
             let Some(location) = sources.locate(path, named.line, named.line_end) else {
                 continue;
             };
+            // A unit in the name scales the value: `upload_limit_mb: 10`.
+            let (value, scaled) = match size_multiple(&named.name) {
+                None => (value, String::new()),
+                Some(multiple) => match multiple.bytes(value) {
+                    Some((bytes, note)) => (bytes, format!(". {note}")),
+                    None => continue,
+                },
+            };
             let what = match named.kind {
                 ValueKind::Constant => "Constant",
                 ValueKind::Field => "Field",
@@ -101,7 +109,7 @@ pub fn detect_code_limits(
                 location.clone(),
                 &named.name,
                 format!(
-                    "{what} named {}: taken to be a size limit by its name",
+                    "{what} named {}: taken to be a size limit by its name{scaled}",
                     named.name
                 ),
             ));

@@ -39,6 +39,14 @@ pub const ASSET_SOURCES: &[&str] = &[
 
 /// Examines the system at `root` and returns its record.
 pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
+    assess_named(root, target, None)
+}
+
+/// As [`assess`], with the name to give the system. Without one it is
+/// the name of the package in the root manifest, and failing that the
+/// name of the directory. The name is a label for people; the revision
+/// is what identifies the system.
+pub fn assess_named(root: &Path, target: Target, name: Option<&str>) -> Result<Record, String> {
     let mut builder =
         LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     let mut inventory = inventory_dependencies(&mut builder);
@@ -77,7 +85,9 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         documents,
     };
 
-    let outcome = qs_calc::build_findings(&inventory.sites, &inventory.constraints, &target);
+    let defined = crate::protocol_references(&inventory.sites);
+    let outcome =
+        qs_calc::build_findings_given(&inventory.sites, &inventory.constraints, &target, &defined);
     for stop in outcome.stops {
         inventory.add_stop(stop.reason, stop.location, stop.note);
     }
@@ -86,7 +96,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
 
     let ledger = builder.finish();
     let incidental_count = inventory.incidental.len() as u64;
-    let system = describe_system(root, &ledger);
+    let system = describe_system(root, &ledger, name);
 
     let impact_classes = impact_class_states(&findings);
 
@@ -171,11 +181,22 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
 ///
 /// Without a git checkout the revision is a hash over every path and file
 /// hash in the ledger, so that it still identifies the exact inputs.
-fn describe_system(root: &Path, ledger: &qs_model::Ledger) -> System {
-    let name = root
-        .canonicalize()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+fn describe_system(root: &Path, ledger: &qs_model::Ledger, given: Option<&str>) -> System {
+    let from_manifest = || {
+        let text = std::fs::read_to_string(root.join(crate::MANIFEST_FILE)).ok()?;
+        qs_inventory::parse_manifest(&text).ok()?.package_name
+    };
+    let from_directory = || {
+        root.canonicalize()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+    };
+    let name = given
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .or_else(from_manifest)
+        .or_else(from_directory)
         .unwrap_or_else(|| "unnamed".to_string());
     match git_revision(root) {
         Some(revision) => System {
@@ -303,7 +324,10 @@ fn source_note(source: &SourceSummary, detected: &Detected) -> String {
 fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
     let mut spots = vec![
         "Reads the manifest and lock file at the root only; other manifests, and dependencies of other languages, are not read".to_string(),
-        "What a package does, and the size a library type accepts, come from built-in tables; the package's own source is not read".to_string(),
+        format!(
+            "What a package does, and the size a library type accepts, come from built-in tables; the package's own source is not read. The package table is a list of {} known packages: a package that performs cryptography and is not in it is not seen at all, and nothing in the record shows that it was missed",
+            qs_data::crypto_packages().packages.len()
+        ),
         "Tracing goes one step: from a library parse to the field it reads, and from that field to a field it is compared with, through direct calls between the system's own functions. Such a field is followed to query parameters, log lines and formatted text in functions that name its type, and, where the query's text is a literal at the head of the .bind chain and is a plain INSERT or a comparison with =, to the column it is written to; no further: not into other functions, not through a local variable of unwritten type. Query parameters are recognised at .bind, .push_bind and in a params! list given to a method call; a prepared statement's text is not carried to where it is executed, and other ways of passing parameters are not seen. Types are not inferred; calls through traits, closures stored in variables and function pointers are not followed".to_string(),
         "Finds names, not values: a method called on a value whose type came from a cryptographic package is not seen".to_string(),
         "A local name that shadows an import is taken for the import".to_string(),

@@ -267,6 +267,17 @@ pub fn capacity_finding(
     if let Some(basis) = &constraint.basis {
         assumptions.push(format!("How the limit was tied to the list. {basis}"));
     }
+    // Said only when the size today is not the system's own.
+    let defined = refs
+        .iter()
+        .find(|r| r.object == site.object)
+        .and_then(|r| Some((r, r.defined_by.as_ref()?)));
+    if let Some((reference, source)) = defined {
+        assumptions.push(format!(
+            "The size today ({} bytes, {}) is what the protocol defines, read in {source}. No library parse in the system shows what size it accepts",
+            reference.bytes, reference.algorithm
+        ));
+    }
     if constraint.table_row_verified == Some(false) {
         assumptions.push(format!(
             "Row {} of the built-in tables, which the tie rests on, was not read for the version this system locks",
