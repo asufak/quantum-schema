@@ -21,6 +21,7 @@ qs-schema = { path = "../qs-schema" }
 qs-calc = { path = "../qs-calc" }
 qs-report = { path = "../qs-report" }
 qs-mcp = { path = "../qs-mcp" }
+qs-export = { path = "../qs-export" }
 clap.workspace = true
 serde_json.workspace = true
 

@@ -51,6 +51,17 @@ enum Command {
         /// Directory that holds record.json.
         dir: PathBuf,
     },
+    /// Write the record in a format other tools read. An export holds
+    /// less than the record, never more.
+    Export {
+        #[arg(value_enum)]
+        format: qs_cli::ExportFormat,
+        /// Directory that holds record.json.
+        dir: PathBuf,
+        /// File to write. Default: the format's own file in the directory.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Serve the record in an output directory to an assistant, over the
     /// Model Context Protocol on standard input and output. Reads the
     /// record once when it starts; examines nothing and writes nothing.
@@ -126,6 +137,18 @@ fn main() -> ExitCode {
                         "{} of {} planted cases missed. Self-graded: the cases were written by the authors of the detectors.",
                         rate.missed, rate.planted
                     );
+                    ExitCode::SUCCESS
+                }
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Command::Export { format, dir, out } => {
+            match qs_cli::export_dir(&dir, format, out.as_deref()) {
+                Ok(path) => {
+                    println!("wrote {}", path.display());
                     ExitCode::SUCCESS
                 }
                 Err(message) => {

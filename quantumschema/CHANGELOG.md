@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`quantumschema export cyclonedx|sarif <dir>`** writes the record as CycloneDX 1.6 (packages, what they provide, keys and signatures with their sites) and as SARIF 2.1.0 (findings and stops as results). An export holds less than the record, never more. Both validate against the published schemas for the example and the pilot system, checked with `spec/tools/check_export.py`. SARIF's kind and level are set from status and margin by a table in the read-me.
+- Not done: one asset per algorithm in CycloneDX; the inventory names what a package provides as one entry (#84). Whether a code host displays the SARIF results that are not failures has not been tried.
 - **`quantumschema mcp <dir>`** serves a record to an assistant over the Model Context Protocol: seven read-only tools (summary, coverage, findings, one finding explained, stops, sites, inventory). It reads the record and nothing else, and does not run an assessment. Text the record quotes from the examined system is marked as data in the session's instructions and on every result.
 - **Table rows verified against their sources**, each with the place it was read: the seven `secp256k1` rows at 0.21.3, the three ML-DSA size rows (FIPS 204, Table 2), the PostgreSQL b-tree index-entry limit and layout (17.0 source), the RFC 9110 URL figure, and the `sqlx` 0.8.6 feature gates for MySQL and PostgreSQL. Read by the assistant that wrote the engine, not by a second person.
 - A known-type row is verified per crate version. A constraint is verified only when the system locks one of the versions read.
