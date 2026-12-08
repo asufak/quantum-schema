@@ -58,3 +58,11 @@ Both systems are small samples. A share from twelve entries moves by eight point
 - Impacts that neither the reader nor the engine found.
 - Anything outside the scope the sheet names.
 - How the engine does on a language, a framework or a kind of system not graded.
+
+## The held-out sheet
+
+`heartwood.md` was written on 2026-12-08, before the tracing was rebuilt, for a system the engine has never been run on. It is there to judge the rebuild.
+
+- The engine is not run on that system until the owner asks for the grading.
+- The sheet is not opened while the engine is being worked on.
+- One breach of this, recorded when it happened: the reader's closing summary, a one-line list of the 29 entries with two of the figures, was returned to the session of the assistant that writes the engine. The sheet itself was committed unopened; only a script counted its entries and checked that its cited lines exist. So the engine's author knows in outline what the sheet holds, and the grading is less blind than intended. A sheet whose summary goes to the owner alone would be better.
