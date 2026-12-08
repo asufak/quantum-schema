@@ -300,6 +300,59 @@ pub(crate) fn create_table(statement: &[Token]) -> Option<Table> {
     })
 }
 
+/// A column or a key added to an existing table by `ALTER TABLE … ADD`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Addition {
+    pub table: String,
+    pub column: Option<Column>,
+    pub key: Option<Key>,
+    pub line: u32,
+}
+
+/// Reads one statement as `ALTER TABLE … ADD` of a column, a primary key
+/// or a unique constraint. `Some(None)` means it is an `ALTER TABLE` that
+/// adds something else, or changes or drops something: those are not read.
+pub(crate) fn alter_table(statement: &[Token]) -> Option<Option<Addition>> {
+    let mut cursor = Cursor {
+        tokens: statement,
+        at: 0,
+    };
+    let line = statement.first()?.line;
+    if !cursor.word("alter") || !cursor.word("table") {
+        return None;
+    }
+    if cursor.word("if") {
+        cursor.word("exists");
+    }
+    cursor.word("only");
+    let table = cursor.name()?;
+    if !cursor.word("add") {
+        return Some(None);
+    }
+    let rest = &statement[cursor.at..];
+    if let Some(found) = table_constraint(rest) {
+        return Some(found.map(|mut key| {
+            key.line = line;
+            Addition {
+                table,
+                column: None,
+                key: Some(key),
+                line,
+            }
+        }));
+    }
+    cursor.word("column");
+    cursor.if_not_exists();
+    let mut keys = Vec::new();
+    let column = column(&statement[cursor.at..], &mut keys)?;
+    Some(Some(Addition {
+        table,
+        key: keys.into_iter().next(),
+        column: Some(column),
+        line,
+    }))
+}
+
 /// Splits tokens into statements at semicolons.
 pub(crate) fn statements(tokens: &[Token]) -> Vec<&[Token]> {
     tokens
@@ -412,5 +465,60 @@ CREATE TABLE "account" (
         assert!(read_tables("SELECT 1; DROP TABLE x; CREATE INDEX i ON t(a);").is_empty());
         assert!(read_tables("CREATE TABLE unfinished (a int").is_empty());
         assert!(read_tables("hello, this is not SQL").is_empty());
+    }
+
+    fn added(sql: &str) -> Option<Option<Addition>> {
+        let tokens = tokenize(sql);
+        alter_table(statements(&tokens)[0])
+    }
+
+    #[test]
+    fn a_column_and_a_unique_constraint_added_by_a_migration() {
+        let column = added("ALTER TABLE tag ADD COLUMN value_hex bytea;")
+            .unwrap()
+            .unwrap();
+        assert_eq!(column.table, "tag");
+        let c = column.column.unwrap();
+        assert_eq!(
+            (c.name.as_str(), c.type_name.as_str()),
+            ("value_hex", "bytea")
+        );
+        assert!(column.key.is_none());
+
+        let key = added("ALTER TABLE tag ADD CONSTRAINT unique_constraint_name UNIQUE (event_id, \"name\", value, value_hex);")
+            .unwrap()
+            .unwrap();
+        let k = key.key.unwrap();
+        assert_eq!(k.kind, KeyKind::Unique);
+        assert_eq!(k.name.as_deref(), Some("unique_constraint_name"));
+        assert_eq!(k.columns, ["event_id", "name", "value", "value_hex"]);
+        assert!(key.column.is_none());
+    }
+
+    #[test]
+    fn other_forms_of_alter_table() {
+        // Without the word COLUMN, with a key on the column, and a primary key.
+        let a = added("ALTER TABLE IF EXISTS ONLY public.t ADD token varchar(64) UNIQUE")
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.table, "t");
+        assert_eq!(a.column.unwrap().length, Some(64));
+        assert_eq!(a.key.unwrap().columns, ["token"]);
+        let k = added("ALTER TABLE t ADD PRIMARY KEY (a, b)")
+            .unwrap()
+            .unwrap();
+        assert_eq!(k.key.unwrap().kind, KeyKind::PrimaryKey);
+        // Changes, drops and other constraints are not read, and are not
+        // taken for something else.
+        assert_eq!(
+            added("ALTER TABLE tag ALTER COLUMN value DROP NOT NULL"),
+            Some(None)
+        );
+        assert_eq!(
+            added("ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u(id)"),
+            Some(None)
+        );
+        assert_eq!(added("ALTER TABLE t DROP COLUMN a"), Some(None));
+        assert_eq!(added("CREATE TABLE t (a int)"), None);
     }
 }

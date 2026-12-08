@@ -10,7 +10,7 @@ mod token;
 pub use token::*;
 
 mod sql;
-pub use sql::{read_tables, Column, Key, KeyKind, Table};
+pub use sql::{read_tables, Addition, Column, Key, KeyKind, Table};
 
 mod index;
 pub use index::*;

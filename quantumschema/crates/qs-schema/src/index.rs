@@ -1,7 +1,7 @@
 //! `CREATE INDEX`, and everything SQL text defines taken together.
 
-use crate::sql::{column_list, create_table, statements, Cursor};
-use crate::{tokenize, Table, Token};
+use crate::sql::{alter_table, column_list, create_table, statements, Cursor};
+use crate::{tokenize, Addition, Table, Token};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Index {
@@ -22,6 +22,8 @@ pub struct Index {
 pub struct Schema {
     pub tables: Vec<Table>,
     pub indexes: Vec<Index>,
+    /// Columns and keys added to tables by `ALTER TABLE … ADD`.
+    pub additions: Vec<Addition>,
     /// Lines of statements that begin with `CREATE TABLE` or `CREATE INDEX`
     /// but could not be read. They were not examined.
     pub unread: Vec<u32>,
@@ -89,6 +91,10 @@ pub fn read_sql(text: &str) -> Schema {
             schema.tables.push(table);
         } else if let Some(index) = create_index(statement) {
             schema.indexes.push(index);
+        } else if let Some(altered) = alter_table(statement) {
+            // Changes and drops are passed over: this reader keeps the
+            // columns and keys a table is given, not its history.
+            schema.additions.extend(altered);
         } else if is_definition(statement) {
             schema.unread.push(statement[0].line);
         }
@@ -99,7 +105,8 @@ pub fn read_sql(text: &str) -> Schema {
 /// A cheap test for whether a string is worth reading as SQL.
 pub fn looks_like_sql(text: &str) -> bool {
     let upper = text.to_ascii_uppercase();
-    upper.contains("CREATE") && (upper.contains("TABLE") || upper.contains("INDEX"))
+    (upper.contains("CREATE") && (upper.contains("TABLE") || upper.contains("INDEX")))
+        || (upper.contains("ALTER TABLE") && upper.contains(" ADD "))
 }
 
 #[cfg(test)]
@@ -158,5 +165,18 @@ mod tests {
             "SELECT max(serial_number) FROM migrations;"
         ));
         assert!(!looks_like_sql("Create your account"));
+    }
+
+    #[test]
+    fn additions_are_read_with_the_definitions_around_them() {
+        let schema = read_sql("-- Add tag value column\nALTER TABLE tag ADD COLUMN value_hex bytea;\nALTER TABLE tag ALTER COLUMN value DROP NOT NULL;\nCREATE INDEX tag_value_hex_idx ON tag USING btree (value_hex);\n");
+        assert_eq!(schema.additions.len(), 1);
+        assert_eq!(schema.additions[0].line, 1);
+        assert_eq!(schema.indexes.len(), 1);
+        assert!(schema.unread.is_empty());
+        assert!(looks_like_sql(
+            "ALTER TABLE tag ADD CONSTRAINT u UNIQUE (a, b);"
+        ));
+        assert!(!looks_like_sql("alter the table and add salt"));
     }
 }
