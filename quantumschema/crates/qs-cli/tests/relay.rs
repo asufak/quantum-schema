@@ -374,18 +374,46 @@ fn a3_the_two_values_of_the_event_size_limit_are_contradictory() {
 }
 
 #[test]
-fn a4_a5_capacity_under_the_event_and_message_limits_is_a_stop() {
-    // How many p tags or authors fit needs what is inside the event to be
-    // traced. Version 0.1 says so with a stop and computes nothing.
+fn a4_p_tags_per_event_are_still_only_a_stop() {
+    // Nothing in the relay's code says that a tag holds a key: that is
+    // the protocol's rule. Without it the engine cannot count p tags.
     let Some(path) = relay() else { return };
     let record = record(&path);
     for line in [328, 329, 330] {
         assert!(stop_at(&record, "src/config.rs", line), "line {line}");
     }
+    assert!(!record.stops.iter().any(|s| s.note.contains("2,633")));
     assert!(!record
         .findings
         .iter()
-        .any(|f| f.arithmetic.contains("2,633") || f.arithmetic.contains("2,627")));
+        .any(|f| f.arithmetic.contains("2,633")));
+}
+
+#[test]
+fn a5_authors_per_request_are_counted_in_a_stop_not_a_finding() {
+    // The list is traced to the event key and the entry cost computed.
+    // Which limit bounds a subscription request is not traced, so the
+    // figure both pilot assessors gave, 99, appears with that condition.
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let stop = record
+        .stops
+        .iter()
+        .find(|s| {
+            s.location
+                .as_ref()
+                .is_some_and(|l| l.file == "src/subscription.rs" && l.line_start == 53)
+        })
+        .expect("a stop at the authors field");
+    assert!(stop.note.contains("2,624 + 3 = 2,627 with ML-DSA-44"));
+    assert!(stop
+        .note
+        .contains("under 262,144 bytes (S-5, S-6, S-7): 3,912 today, 99 with ML-DSA-44"));
+    assert!(stop.note.contains("so this is not a finding"));
+    assert!(!record
+        .findings
+        .iter()
+        .any(|f| f.arithmetic.contains("2,627")));
 }
 
 #[test]
@@ -507,7 +535,70 @@ fn the_self_test_on_the_relay_counts_its_misses() {
     let target = resolve_target("ML-DSA-44", &[]).unwrap();
     let test = qs_cli::selftest(&path, &record, target).unwrap();
     let rate = test.miss_rate();
-    assert_eq!((rate.planted, rate.missed, rate.self_graded), (12, 1, true));
+    assert_eq!((rate.planted, rate.missed, rate.self_graded), (16, 1, true));
     // The checkout is only read: nothing planted is left in it.
     assert!(!path.join(qs_cli::PLANT_DIR).exists());
+}
+
+#[test]
+fn the_event_parses_say_which_fields_they_read() {
+    // First step of tracing: the key and the signature the relay verifies
+    // are the event's own `pubkey` and `sig` fields.
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    assert_eq!(
+        site_at(&record, "src/event.rs", 360).subject.as_deref(),
+        Some("self.sig")
+    );
+    assert_eq!(
+        site_at(&record, "src/event.rs", 362).subject.as_deref(),
+        Some("self.pubkey")
+    );
+}
+
+#[test]
+fn the_authors_of_a_filter_are_traced_to_the_event_key() {
+    // Needed for A5. Nothing tells the engine that `authors` holds keys:
+    // it follows the comparison in prefix_match back to Event.pubkey.
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    assert_eq!(
+        site_at(&record, "src/event.rs", 48).object,
+        qs_model::Object::PublicKey
+    );
+    assert_eq!(
+        site_at(&record, "src/event.rs", 57).object,
+        qs_model::Object::Signature
+    );
+    let authors = site_at(&record, "src/subscription.rs", 53);
+    assert_eq!(authors.object, qs_model::Object::PublicKey);
+    assert_eq!(authors.multiplicity.collection.as_deref(), Some("authors"));
+    assert_eq!(authors.multiplicity.overhead_per_entry, Some(3));
+    let basis = authors.basis.as_deref().unwrap();
+    assert!(basis
+        .contains("starts_with at src/subscription.rs:293, called from src/subscription.rs:311"));
+}
+
+#[test]
+fn the_event_key_is_followed_to_the_postgres_queries_and_a_log_line() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    // `pubkey_blob`, decoded from hex on line 100, is bound on line 110.
+    let bound = site_at(&record, "src/repo/postgres.rs", 110);
+    assert_eq!(bound.subject.as_deref(), Some("Event.pubkey"));
+    assert_eq!(bound.encoding, qs_model::Encoding::Raw);
+    let logged = site_at(&record, "src/conn.rs", 221);
+    assert_eq!(logged.action, qs_model::Action::Log);
+    // The log line takes part of the key; the site says what it went through.
+    assert!(logged
+        .basis
+        .as_deref()
+        .unwrap()
+        .contains("after chars, then take"));
+    let traced = record
+        .sites
+        .iter()
+        .filter(|s| s.subject.as_deref() == Some("Event.pubkey"))
+        .count();
+    assert_eq!(traced, 10);
 }

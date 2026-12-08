@@ -10,6 +10,14 @@ Revision `{{R.system.revision}}` · PQ-Trace {{R.method.version}} · from static
 {{#each sites of this use, one row per constraint; a site with none has an empty constraint}}
 | {{site.id}} | {{object}} | {{action}} | {{location}} | {{encoding}} | {{multiplicity.per_item}} | {{multiplicity.collection}} | {{multiplicity.bounded_by}} | {{enclosing}} | {{operator}} {{value}} {{unit}} | {{kind}} | {{source}} {{table_row}} | text {{evidence.text}}, meaning {{evidence.meaning}} |
 {{/each}}
+
+{{#if any site of this use has a basis}}
+Reached by tracing:
+
+{{#each sites of this use that have a basis}}
+- {{id}}: {{basis}}
+{{/each}}
+{{/if}}
 {{/each}}
 
 ## Sites found by name

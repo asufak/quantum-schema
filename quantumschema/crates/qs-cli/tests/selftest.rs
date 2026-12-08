@@ -22,9 +22,9 @@ fn found(test: &qs_cli::SelfTest, name: &str) -> bool {
 }
 
 #[test]
-fn all_twelve_cases_are_planted_in_a_system_that_uses_a_known_library() {
+fn all_sixteen_cases_are_planted_in_a_system_that_uses_a_known_library() {
     let test = run();
-    assert_eq!(test.results.len(), 12);
+    assert_eq!(test.results.len(), 16);
     assert!(test.not_planted.is_empty());
 }
 
@@ -39,6 +39,10 @@ fn the_forms_the_detectors_were_built_for_are_found() {
         "key-index-sql-file",
         "url-placeholder",
         "length-literal",
+        "list-compared-through-a-getter",
+        "list-compared-after-destructuring",
+        "field-parsed",
+        "list-compared-through-a-call",
         "url-concatenation",
         "limit-yaml",
         "length-constant",
@@ -50,8 +54,9 @@ fn the_forms_the_detectors_were_built_for_are_found() {
 
 #[test]
 fn the_form_known_to_be_missed_is_reported_as_missed() {
-    // A key in a column whose name does not say so needs tracing. If this
-    // starts to be found, the engine got better: move it to the test above.
+    // A key in a column whose name does not say so needs a query
+    // parameter tied to its column. If this starts to be found, the
+    // engine got better: move it to the test above.
     let test = run();
     assert!(!found(&test, "key-column-other-name"), "now found");
 }
@@ -60,7 +65,7 @@ fn the_form_known_to_be_missed_is_reported_as_missed() {
 fn the_miss_rate_counts_the_misses_and_is_self_graded() {
     let test = run();
     let rate = test.miss_rate();
-    assert_eq!(rate.planted, 12);
+    assert_eq!(rate.planted, 16);
     assert_eq!(rate.missed as usize, test.missed().len());
     assert_eq!(rate.missed, 1);
     assert!(rate.self_graded);
@@ -106,7 +111,7 @@ fn the_result_goes_into_the_coverage_statement_and_the_record_stays_valid() {
     let tool = &record.coverage.tools[0];
     assert_eq!(tool.miss_rate, Some(test.miss_rate()));
     let last = tool.blind_spots.last().unwrap();
-    assert!(last.starts_with("Missed in the self-test on this system (1 of 12 planted cases):"));
+    assert!(last.starts_with("Missed in the self-test on this system (1 of 16 planted cases):"));
     assert!(last.contains("in a column named author"));
     assert_eq!(qs_model::validate(&record), Vec::<String>::new());
     // Nothing planted reaches the record of the system itself.

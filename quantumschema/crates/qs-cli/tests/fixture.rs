@@ -686,6 +686,178 @@ mod findings {
     }
 }
 
+mod subjects {
+    use super::*;
+
+    #[test]
+    fn a_parse_site_says_what_it_parses() {
+        let record = record();
+        let line = line_of("src/verify.rs", "PLANT:sig-parse");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/verify.rs" && s.location.line_start == line)
+            .unwrap();
+        let subject = site.subject.as_deref().expect("a parse has a subject");
+        let text = fs::read_to_string(root().join("src/verify.rs")).unwrap();
+        let source_line: String = text
+            .lines()
+            .nth(line as usize - 1)
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        assert!(
+            source_line.contains(subject),
+            "{subject} is not on line {line}"
+        );
+    }
+
+    #[test]
+    fn sites_found_by_name_have_no_subject() {
+        let record = record();
+        assert!(record
+            .sites
+            .iter()
+            .filter(|s| s.use_id.is_none())
+            .all(|s| s.subject.is_none()));
+    }
+}
+
+mod fields {
+    use super::*;
+    use qs_model::{Action, BoundedBy, Encoding, Object};
+
+    fn field_site<'a>(
+        record: &'a qs_model::Record,
+        file: &str,
+        marker: &str,
+    ) -> &'a qs_model::Site {
+        let line = line_of(file, marker);
+        record
+            .sites
+            .iter()
+            .find(|s| s.location.file == file && s.location.line_start == line)
+            .unwrap_or_else(|| panic!("no site at {marker}"))
+    }
+
+    #[test]
+    fn the_fields_a_parse_reads_are_sites_tied_to_the_parse() {
+        let record = record();
+        let key = field_site(&record, "src/verify.rs", "PLANT:field-parsed-key");
+        assert_eq!(
+            (key.object, key.action, key.encoding),
+            (Object::PublicKey, Action::Transport, Encoding::Hex)
+        );
+        let parse = field_site(&record, "src/verify.rs", "PLANT:key-parse");
+        assert_eq!(key.use_id, parse.use_id);
+        assert!(key
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains(&format!("is what {} parses", parse.id)));
+        let sig = field_site(&record, "src/verify.rs", "PLANT:field-parsed-sig");
+        assert_eq!(sig.object, Object::Signature);
+        no_site_at(&record, "src/verify.rs", "NEAR:field-nothing-parses");
+    }
+
+    #[test]
+    fn a_list_compared_with_a_key_field_through_a_call_holds_keys() {
+        let record = record();
+        let site = field_site(&record, "src/filter.rs", "PLANT:list-compared");
+        assert_eq!(
+            (site.object, site.encoding),
+            (Object::PublicKey, Encoding::Hex)
+        );
+        assert_eq!(site.multiplicity.collection.as_deref(), Some("authors"));
+        assert_eq!(site.multiplicity.bounded_by, BoundedBy::Unknown);
+        assert_eq!(site.multiplicity.overhead_per_entry, Some(3));
+        // The basis cites the comparison and the call it was reached by.
+        let basis = site.basis.as_deref().unwrap();
+        let comparison = line_of("src/filter.rs", "PLANT:comparison");
+        let call = line_of("src/filter.rs", "PLANT:call");
+        assert!(
+            basis.contains(&format!("starts_with at src/filter.rs:{comparison}")),
+            "{basis}"
+        );
+        assert!(
+            basis.contains(&format!("called from src/filter.rs:{call}")),
+            "{basis}"
+        );
+        assert!(basis.contains("or parts of them"));
+    }
+
+    #[test]
+    fn a_single_field_compared_directly() {
+        let record = record();
+        let site = field_site(&record, "src/filter.rs", "PLANT:field-compared");
+        assert_eq!(site.multiplicity, qs_model::Multiplicity::single());
+        assert!(site
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains("== at src/filter.rs:"));
+    }
+
+    #[test]
+    fn fields_tied_to_nothing_are_not_sites() {
+        let record = record();
+        no_site_at(&record, "src/filter.rs", "NEAR:list-not-compared");
+        no_site_at(
+            &record,
+            "src/filter.rs",
+            "NEAR:compared-with-a-field-nothing-parses",
+        );
+    }
+
+    #[test]
+    fn a_traced_field_is_followed_to_a_query_parameter_and_a_log_line() {
+        let record = record();
+        let bound = field_site(&record, "src/filter.rs", "PLANT:used-in-query");
+        assert_eq!(
+            (bound.object, bound.action),
+            (Object::PublicKey, Action::Transport)
+        );
+        // Hex was decoded on the way: the parameter is the raw key.
+        assert_eq!(bound.encoding, Encoding::Raw);
+        assert_eq!(bound.subject.as_deref(), Some("Event.pubkey"));
+        assert_eq!(
+            bound.enclosing.as_deref(),
+            Some("parameter of a database query")
+        );
+        let basis = bound.basis.as_deref().unwrap();
+        assert!(basis.contains("after hex::decode, then ok"), "{basis}");
+        assert!(basis.contains("Which column the parameter goes to was not worked out"));
+
+        let sig = field_site(&record, "src/filter.rs", "PLANT:used-sig");
+        assert_eq!(
+            (sig.object, sig.encoding),
+            (Object::Signature, Encoding::Hex)
+        );
+        let logged = field_site(&record, "src/filter.rs", "PLANT:used-logged");
+        assert_eq!(
+            (logged.action, logged.encoding),
+            (Action::Log, Encoding::Hex)
+        );
+        no_site_at(&record, "src/filter.rs", "NEAR:used-field-nothing-parses");
+    }
+
+    #[test]
+    fn field_sites_make_no_findings_by_themselves() {
+        let record = record();
+        let ids: Vec<&str> = record
+            .sites
+            .iter()
+            .filter(|s| matches!(s.action, Action::Transport | Action::Log))
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(ids.len(), 7);
+        assert!(!record
+            .findings
+            .iter()
+            .any(|f| ids.contains(&f.site.as_str())));
+    }
+}
+
 mod unexplained_indexes {
     use super::*;
     use qs_model::StopReason;

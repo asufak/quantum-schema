@@ -140,6 +140,20 @@ mod flow_map {
     }
 
     #[test]
+    fn a_traced_site_says_how_it_was_reached_under_its_use() {
+        let mut record = example();
+        let mut site = record.sites[0].clone();
+        assert!(site.use_id.is_some());
+        site.id = "S-98".into();
+        site.basis = Some("Field pubkey of Event is what S-1 parses".into());
+        record.sites.push(site);
+        let text = flow_map(&record, &blank());
+        let (head, _) = text.split_once("## Sites found by name").unwrap();
+        assert!(head.contains("Reached by tracing:"));
+        assert!(head.contains("- S-98: Field pubkey of Event is what S-1 parses"));
+    }
+
+    #[test]
     fn sites_found_by_name_are_set_apart_with_their_basis() {
         let mut record = example();
         let mut site = record.sites[0].clone();

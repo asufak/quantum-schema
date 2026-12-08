@@ -1,0 +1,874 @@
+//! Where values come from inside a function, read from its text.
+//!
+//! For each function this gives, in terms of the function's parameters
+//! and of fields of named types: which two values are compared, which
+//! values are passed to which other function of the system, and what each
+//! call is given. That is enough to carry a fact about one field ("this
+//! is a public key") to another field it is compared with, through direct
+//! calls.
+//!
+//! It is not a compiler. Types are not inferred: a field is known only on
+//! `self`, on a parameter whose type is written out, and in a pattern that
+//! names the type. Names are followed through `let`, `if let`, `for` and
+//! the parameter of a closure passed to a method; a name bound twice keeps its latest meaning for the rest of
+//! the function, whatever the scope. A list and its entries are not told
+//! apart. What is not understood is left out, never guessed.
+
+use crate::refs::macro_arguments;
+use crate::structs::innermost;
+use crate::ParsedFile;
+use quote::ToTokens;
+use std::collections::BTreeMap;
+use syn::spanned::Spanned;
+use syn::visit::{self, Visit};
+use syn::{BinOp, Expr, Pat};
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    /// The function's parameter with this index; `self` is not counted.
+    Param(usize),
+    /// A field of a named type: `self.pubkey` inside `impl Event`, or
+    /// `e.pubkey` where the parameter is written `e: &Event`.
+    Field { owner: String, name: String },
+}
+
+/// Two values compared with each other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Compared {
+    pub line: u32,
+    pub left: Origin,
+    pub right: Origin,
+    /// `==`, `!=`, or the method: `starts_with`, `contains`, …
+    pub how: String,
+}
+
+/// A call to a function that may be one of the system's own: a bare name,
+/// `Self::name`, or a method on `self`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalCall {
+    pub line: u32,
+    pub callee: String,
+    /// True for `self.name(…)` and `Self::name(…)`.
+    pub on_self: bool,
+    /// Where each argument comes from, where that is known.
+    pub arguments: Vec<Option<Origin>>,
+}
+
+/// An argument of any call, with where it comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passed {
+    pub line: u32,
+    /// The argument as written, without a leading `&` and without spaces.
+    pub written: String,
+    pub origin: Origin,
+}
+
+/// What is done with a value at a place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum UseKind {
+    /// Given to `.bind(…)` or `.push_bind(…)`: a parameter of a database
+    /// query.
+    QueryParameter,
+    /// An argument of a logging macro: `info!`, `debug!`, `warn!`, …
+    Logged,
+    /// An argument of `format!`, `write!`, `println!` and the like.
+    Formatted,
+}
+
+/// A value put to use, with what was done to it on the way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Used {
+    pub line: u32,
+    pub kind: UseKind,
+    pub origin: Origin,
+    /// Functions and methods the value went through first, in order:
+    /// `["hex::decode", "ok"]` for `hex::decode(&e.pubkey).ok()`.
+    pub through: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Function {
+    pub name: String,
+    /// The type of the `impl` block the function is in, if any.
+    pub self_type: Option<String>,
+    pub line: u32,
+    pub line_end: u32,
+    /// Parameter names, without `self`, and the name of each one's type
+    /// where it is a plain type.
+    pub params: Vec<(String, Option<String>)>,
+    pub compared: Vec<Compared>,
+    pub calls: Vec<LocalCall>,
+    pub passed: Vec<Passed>,
+    pub used: Vec<Used>,
+    /// Where the value of the function's last expression comes from:
+    /// `Event.pubkey` for `fn author(&self) -> &str { &self.pubkey }`.
+    pub returns: Option<Origin>,
+}
+
+/// Methods that hand out a field of their own type: (type, method) to
+/// the field's name.
+pub type Getters = BTreeMap<(String, String), String>;
+
+/// Methods whose result is still the value they were called on, as far as
+/// its origin goes.
+const SAME_VALUE: &[&str] = &[
+    "clone",
+    "as_ref",
+    "as_mut",
+    "as_str",
+    "as_deref",
+    "as_slice",
+    "as_bytes",
+    "to_string",
+    "to_owned",
+    "to_vec",
+    "iter",
+    "iter_mut",
+    "into_iter",
+    "unwrap",
+    "borrow",
+    "deref",
+    "cloned",
+    "copied",
+];
+
+const COMPARISONS: &[&str] = &["starts_with", "ends_with", "contains", "eq", "ne"];
+
+fn unwrapped(mut expr: &Expr) -> &Expr {
+    loop {
+        expr = match expr {
+            Expr::Reference(inner) => &inner.expr,
+            Expr::Paren(inner) => &inner.expr,
+            Expr::Group(inner) => &inner.expr,
+            Expr::Try(inner) => &inner.expr,
+            Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Deref(_)) => &unary.expr,
+            other => return other,
+        };
+    }
+}
+
+fn single_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Path(path) if path.qself.is_none() => path.path.get_ident().map(|i| i.to_string()),
+        _ => None,
+    }
+}
+
+/// The one name a pattern binds, looking through `Some(x)`, `&x` and a
+/// type annotation. Patterns that bind several names give `None`.
+fn bound_name(pat: &Pat) -> Option<String> {
+    match pat {
+        Pat::Ident(ident) => Some(ident.ident.to_string()),
+        Pat::Type(typed) => bound_name(&typed.pat),
+        Pat::Reference(reference) => bound_name(&reference.pat),
+        Pat::Paren(inner) => bound_name(&inner.pat),
+        Pat::TupleStruct(tuple) if tuple.elems.len() == 1 => bound_name(&tuple.elems[0]),
+        _ => None,
+    }
+}
+
+fn written(expr: &Expr) -> String {
+    unwrapped(expr)
+        .to_token_stream()
+        .to_string()
+        .split_whitespace()
+        .collect()
+}
+
+struct State {
+    function: Function,
+    /// What each local name stands for.
+    names: BTreeMap<String, Origin>,
+    /// The written type of each parameter.
+    types: BTreeMap<String, String>,
+    /// Local names that hold a value after it went through something:
+    /// `blob` after `let blob = hex::decode(&e.pubkey).ok();`.
+    derived: BTreeMap<String, (Origin, Vec<String>)>,
+}
+
+#[derive(Default)]
+struct FlowCollector {
+    getters: Getters,
+    self_type: Option<String>,
+    open: Vec<State>,
+    done: Vec<Function>,
+}
+
+impl FlowCollector {
+    fn origin(&self, expr: &Expr) -> Option<Origin> {
+        let state = self.open.last()?;
+        match unwrapped(expr) {
+            Expr::Field(field) => {
+                let syn::Member::Named(name) = &field.member else {
+                    return None;
+                };
+                let base = single_name(unwrapped(&field.base))?;
+                let owner = if base == "self" {
+                    state.function.self_type.clone()?
+                } else {
+                    state.types.get(&base)?.clone()
+                };
+                Some(Origin::Field {
+                    owner,
+                    name: name.to_string(),
+                })
+            }
+            // `note.signer()` where `signer` hands out a field of its type.
+            Expr::MethodCall(call) if call.args.is_empty() && self.getter(call).is_some() => {
+                self.getter(call)
+            }
+            Expr::MethodCall(call) if SAME_VALUE.contains(&call.method.to_string().as_str()) => {
+                self.origin(&call.receiver)
+            }
+            other => state.names.get(&single_name(other)?).cloned(),
+        }
+    }
+
+    /// Where a value comes from when it may have been transformed on
+    /// the way: through any method, or through a library function that
+    /// takes it as its only argument.
+    fn carried(&self, expr: &Expr) -> Option<(Origin, Vec<String>)> {
+        if let Some(origin) = self.origin(expr) {
+            return Some((origin, Vec::new()));
+        }
+        match unwrapped(expr) {
+            Expr::MethodCall(call) => {
+                let (origin, mut through) = self.carried(&call.receiver)?;
+                let method = call.method.to_string();
+                if !SAME_VALUE.contains(&method.as_str()) {
+                    through.push(method);
+                }
+                Some((origin, through))
+            }
+            Expr::Call(call) if call.args.len() == 1 => {
+                let Expr::Path(path) = &*call.func else {
+                    return None;
+                };
+                let name: Vec<String> = path
+                    .path
+                    .segments
+                    .iter()
+                    .map(|s| s.ident.to_string())
+                    .collect();
+                // `Some(x)` and `Ok(x)` wrap; they do not transform.
+                let wrapper = matches!(name.as_slice(), [one] if one == "Some" || one == "Ok");
+                if name.len() < 2 && !wrapper {
+                    return None;
+                }
+                let (origin, mut through) = self.carried(&call.args[0])?;
+                if !wrapper {
+                    through.push(name.join("::"));
+                }
+                Some((origin, through))
+            }
+            other => self.open.last()?.derived.get(&single_name(other)?).cloned(),
+        }
+    }
+
+    fn put_to_use<'a>(&mut self, kind: UseKind, arguments: impl Iterator<Item = &'a Expr>) {
+        for argument in arguments {
+            let Some((origin, through)) = self.carried(argument) else {
+                continue;
+            };
+            if let Some(state) = self.open.last_mut() {
+                state.function.used.push(Used {
+                    line: argument.span().start().line as u32,
+                    kind,
+                    origin,
+                    through,
+                });
+            }
+        }
+    }
+
+    /// `let Event { pubkey, sig: s, .. } = …`: the pattern names the type,
+    /// so each name it binds is that type's field, whatever the value.
+    fn bind_fields(&mut self, pat: &Pat) -> bool {
+        let pat = match pat {
+            Pat::Reference(reference) => &*reference.pat,
+            other => other,
+        };
+        let (Pat::Struct(fields), Some(state)) = (pat, self.open.last_mut()) else {
+            return false;
+        };
+        let Some(owner) = fields.path.segments.last().map(|s| s.ident.to_string()) else {
+            return false;
+        };
+        for field in &fields.fields {
+            let (syn::Member::Named(member), Some(name)) = (&field.member, bound_name(&field.pat))
+            else {
+                continue;
+            };
+            state.types.remove(&name);
+            state.derived.remove(&name);
+            state.names.insert(
+                name,
+                Origin::Field {
+                    owner: owner.clone(),
+                    name: member.to_string(),
+                },
+            );
+        }
+        true
+    }
+
+    fn bind_value(&mut self, pat: &Pat, value: &Expr) {
+        if self.bind_fields(pat) {
+            return;
+        }
+        let origin = self.origin(value);
+        let derived = if origin.is_none() {
+            self.carried(value)
+        } else {
+            None
+        };
+        self.bind(pat, origin);
+        if let (Some(name), Some(state)) = (bound_name(pat), self.open.last_mut()) {
+            match derived {
+                Some(derived) => state.derived.insert(name, derived),
+                None => state.derived.remove(&name),
+            };
+        }
+    }
+
+    fn getter(&self, call: &syn::ExprMethodCall) -> Option<Origin> {
+        let state = self.open.last()?;
+        let base = single_name(unwrapped(&call.receiver))?;
+        let owner = if base == "self" {
+            state.function.self_type.clone()?
+        } else {
+            state.types.get(&base)?.clone()
+        };
+        let field = self
+            .getters
+            .get(&(owner.clone(), call.method.to_string()))?;
+        Some(Origin::Field {
+            owner,
+            name: field.clone(),
+        })
+    }
+
+    fn returns(&mut self, block: &syn::Block) {
+        let origin = match block.stmts.last() {
+            Some(syn::Stmt::Expr(expr, None)) => self.origin(expr),
+            _ => None,
+        };
+        if let Some(state) = self.open.last_mut() {
+            state.function.returns = origin;
+        }
+    }
+
+    fn bind(&mut self, pat: &Pat, origin: Option<Origin>) {
+        let (Some(name), Some(state)) = (bound_name(pat), self.open.last_mut()) else {
+            return;
+        };
+        // A parameter that is bound again no longer has its written type.
+        state.types.remove(&name);
+        match origin {
+            Some(origin) => state.names.insert(name, origin),
+            None => state.names.remove(&name),
+        };
+    }
+
+    fn compare(&mut self, left: &Expr, right: &Expr, how: &str, line: u32) {
+        let (Some(left), Some(right)) = (self.origin(left), self.origin(right)) else {
+            return;
+        };
+        if let (true, Some(state)) = (left != right, self.open.last_mut()) {
+            state.function.compared.push(Compared {
+                line,
+                left,
+                right,
+                how: how.to_string(),
+            });
+        }
+    }
+
+    fn pass<'a>(&mut self, arguments: impl Iterator<Item = &'a Expr>) -> Vec<Option<Origin>> {
+        let mut origins = Vec::new();
+        for argument in arguments {
+            let origin = self.origin(argument);
+            if let (Some(origin), Some(state)) = (&origin, self.open.last_mut()) {
+                state.function.passed.push(Passed {
+                    line: argument.span().start().line as u32,
+                    written: written(argument),
+                    origin: origin.clone(),
+                });
+            }
+            origins.push(origin);
+        }
+        origins
+    }
+
+    fn function(&mut self, signature: &syn::Signature, span: proc_macro2::Span) {
+        let mut names = BTreeMap::new();
+        let mut types = BTreeMap::new();
+        let mut params = Vec::new();
+        for input in &signature.inputs {
+            let syn::FnArg::Typed(typed) = input else {
+                continue;
+            };
+            let name = bound_name(&typed.pat).unwrap_or_default();
+            let type_name = innermost(&typed.ty).map(|(name, _)| name);
+            if !name.is_empty() {
+                names.insert(name.clone(), Origin::Param(params.len()));
+                if let Some(type_name) = &type_name {
+                    types.insert(name.clone(), type_name.clone());
+                }
+            }
+            params.push((name, type_name));
+        }
+        self.open.push(State {
+            function: Function {
+                name: signature.ident.to_string(),
+                self_type: self.self_type.clone(),
+                line: span.start().line as u32,
+                line_end: span.end().line as u32,
+                params,
+                compared: Vec::new(),
+                calls: Vec::new(),
+                passed: Vec::new(),
+                used: Vec::new(),
+                returns: None,
+            },
+            names,
+            types,
+            derived: BTreeMap::new(),
+        });
+    }
+
+    fn close(&mut self) {
+        if let Some(mut state) = self.open.pop() {
+            // A chain of method calls is visited from its end.
+            state.function.used.sort_by_key(|u| u.line);
+            self.done.push(state.function);
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for FlowCollector {
+    fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
+        let outer = self.self_type.take();
+        self.self_type = innermost(&item.self_ty).map(|(name, _)| name);
+        visit::visit_item_impl(self, item);
+        self.self_type = outer;
+    }
+
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        // A function inside another has no `self`.
+        let outer = if self.open.is_empty() {
+            None
+        } else {
+            self.self_type.take()
+        };
+        self.function(&item.sig, item.span());
+        self.visit_block(&item.block);
+        self.returns(&item.block);
+        self.close();
+        if outer.is_some() {
+            self.self_type = outer;
+        }
+    }
+
+    fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
+        self.function(&item.sig, item.span());
+        self.visit_block(&item.block);
+        self.returns(&item.block);
+        self.close();
+    }
+
+    fn visit_local(&mut self, local: &'ast syn::Local) {
+        // The value first: it is read before the name exists.
+        visit::visit_local(self, local);
+        match &local.init {
+            Some(init) => self.bind_value(&local.pat, &init.expr),
+            None => self.bind(&local.pat, None),
+        }
+    }
+
+    fn visit_expr_let(&mut self, expr: &'ast syn::ExprLet) {
+        self.visit_expr(&expr.expr);
+        self.bind_value(&expr.pat, &expr.expr);
+    }
+
+    fn visit_expr_for_loop(&mut self, expr: &'ast syn::ExprForLoop) {
+        self.visit_expr(&expr.expr);
+        let origin = self.origin(&expr.expr);
+        self.bind(&expr.pat, origin);
+        self.visit_block(&expr.body);
+    }
+
+    fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
+        let how = match binary.op {
+            BinOp::Eq(_) => Some("=="),
+            BinOp::Ne(_) => Some("!="),
+            _ => None,
+        };
+        if let Some(how) = how {
+            self.compare(
+                &binary.left,
+                &binary.right,
+                how,
+                binary.span().start().line as u32,
+            );
+        }
+        visit::visit_expr_binary(self, binary);
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        let method = call.method.to_string();
+        let line = call.method.span().start().line as u32;
+        // A closure given to a method works on what the method was called
+        // on: `list.iter().any(|x| …)`, `option.map_or(true, |x| …)`.
+        let receiver = self.origin(&call.receiver);
+        for argument in &call.args {
+            if let Expr::Closure(closure) = argument {
+                if let Some(first) = closure.inputs.first() {
+                    self.bind(first, receiver.clone());
+                }
+            }
+        }
+        if COMPARISONS.contains(&method.as_str()) && call.args.len() == 1 {
+            self.compare(&call.receiver, &call.args[0], &method, line);
+        }
+        if method == "bind" || method == "push_bind" {
+            self.put_to_use(UseKind::QueryParameter, call.args.iter());
+        }
+        let arguments = self.pass(call.args.iter());
+        if single_name(unwrapped(&call.receiver)).as_deref() == Some("self") {
+            if let Some(state) = self.open.last_mut() {
+                state.function.calls.push(LocalCall {
+                    line,
+                    callee: method,
+                    on_self: true,
+                    arguments,
+                });
+            }
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        let arguments = self.pass(call.args.iter());
+        if let Expr::Path(path) = &*call.func {
+            let segments: Vec<String> = path
+                .path
+                .segments
+                .iter()
+                .map(|s| s.ident.to_string())
+                .collect();
+            let local = match segments.as_slice() {
+                [_] => Some(false),
+                [first, _] if first == "Self" => Some(true),
+                [first, ..] if first == "crate" || first == "super" || first == "self" => {
+                    Some(false)
+                }
+                _ => None,
+            };
+            if let (Some(on_self), Some(callee), Some(state)) =
+                (local, segments.last(), self.open.last_mut())
+            {
+                state.function.calls.push(LocalCall {
+                    line: call.span().start().line as u32,
+                    callee: callee.clone(),
+                    on_self,
+                    arguments,
+                });
+            }
+        }
+        visit::visit_expr_call(self, call);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        if let Some(arguments) = macro_arguments(mac) {
+            let name = mac
+                .path
+                .segments
+                .last()
+                .map(|s| s.ident.to_string())
+                .unwrap_or_default();
+            let kind = match name.as_str() {
+                "trace" | "debug" | "info" | "warn" | "error" | "log" => Some(UseKind::Logged),
+                "format" | "write" | "writeln" | "print" | "println" | "eprint" | "eprintln"
+                | "format_args" => Some(UseKind::Formatted),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                self.put_to_use(kind, arguments.iter());
+            }
+            for argument in &arguments {
+                self.visit_expr(argument);
+            }
+        }
+    }
+}
+
+impl ParsedFile {
+    /// Every function and method in the file, with what its text says
+    /// about where values come from. Trait declarations are not included.
+    pub fn functions(&self) -> Vec<Function> {
+        self.functions_with(&Getters::new())
+    }
+
+    /// As [`ParsedFile::functions`], reading a call to one of `getters`
+    /// as the field it hands out. The getters of a whole system come from
+    /// [`getters`] over the functions of all its files.
+    pub fn functions_with(&self, getters: &Getters) -> Vec<Function> {
+        let mut collector = FlowCollector {
+            getters: getters.clone(),
+            ..Default::default()
+        };
+        collector.visit_file(&self.file);
+        collector.done.sort_by_key(|f| f.line);
+        collector.done
+    }
+}
+
+/// The methods among `functions` that take nothing but `self` and hand
+/// out a field of their own type.
+pub fn getters<'a>(functions: impl Iterator<Item = &'a Function>) -> Getters {
+    let mut found = Getters::new();
+    for function in functions {
+        let (Some(self_type), true, Some(Origin::Field { owner, name })) = (
+            &function.self_type,
+            function.params.is_empty(),
+            &function.returns,
+        ) else {
+            continue;
+        };
+        if owner == self_type {
+            found.insert((self_type.clone(), function.name.clone()), name.clone());
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SOURCE: &str = r#"fn prefix_match(prefixes: &[String], target: &str) -> bool {
+    for prefix in prefixes {
+        if target.starts_with(prefix) {
+            return true;
+        }
+    }
+    false
+}
+
+impl ReqFilter {
+    fn authors_match(&self, event: &Event) -> bool {
+        self.authors
+            .as_ref()
+            .map_or(true, |vs| prefix_match(vs, &event.pubkey))
+    }
+
+    fn delegated(&self, event: &Event) -> bool {
+        if let Some(delegated) = &event.delegated_by {
+            let wanted = self.owner.clone();
+            return *delegated == wanted || self.check(delegated);
+        }
+        false
+    }
+}
+"#;
+
+    fn field(owner: &str, name: &str) -> Origin {
+        Origin::Field {
+            owner: owner.to_string(),
+            name: name.to_string(),
+        }
+    }
+
+    fn functions() -> Vec<Function> {
+        ParsedFile::parse(SOURCE).unwrap().functions()
+    }
+
+    #[test]
+    fn a_loop_variable_stands_for_the_list_it_runs_over() {
+        let f = &functions()[0];
+        assert_eq!(
+            (f.name.as_str(), f.self_type.as_deref(), f.line, f.line_end),
+            ("prefix_match", None, 1, 8)
+        );
+        assert_eq!(f.params[1], ("target".to_string(), Some("str".to_string())));
+        assert_eq!(
+            f.compared,
+            [Compared {
+                line: 3,
+                left: Origin::Param(1),
+                right: Origin::Param(0),
+                how: "starts_with".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_closure_parameter_stands_for_what_the_method_was_called_on() {
+        let f = &functions()[1];
+        assert_eq!(
+            (f.name.as_str(), f.self_type.as_deref()),
+            ("authors_match", Some("ReqFilter"))
+        );
+        assert_eq!(f.calls.len(), 1);
+        assert_eq!(f.calls[0].callee, "prefix_match");
+        assert!(!f.calls[0].on_self);
+        assert_eq!(
+            f.calls[0].arguments,
+            [
+                Some(field("ReqFilter", "authors")),
+                Some(field("Event", "pubkey"))
+            ]
+        );
+        assert!(f.passed.contains(&Passed {
+            line: 14,
+            written: "event.pubkey".to_string(),
+            origin: field("Event", "pubkey")
+        }));
+    }
+
+    #[test]
+    fn names_bound_by_if_let_and_let_and_a_method_on_self() {
+        let f = &functions()[2];
+        assert_eq!(
+            f.compared,
+            [Compared {
+                line: 20,
+                left: field("Event", "delegated_by"),
+                right: field("ReqFilter", "owner"),
+                how: "==".to_string()
+            }]
+        );
+        assert_eq!(
+            f.calls,
+            [LocalCall {
+                line: 20,
+                callee: "check".to_string(),
+                on_self: true,
+                arguments: vec![Some(field("Event", "delegated_by"))]
+            }]
+        );
+    }
+
+    #[test]
+    fn what_is_not_understood_is_left_out() {
+        let source = "fn f(a: &A, n: usize) -> bool {\n    let x = compute(a);\n    let y = other.field;\n    x == y || a.items[n] == a.name || lib::deep::call(a.name)\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        // `x` is a result, `other` has no written type, an indexed entry is
+        // not followed.
+        assert!(f.compared.is_empty());
+        // A path into a library is not one of the system's own functions.
+        assert_eq!(
+            f.calls
+                .iter()
+                .map(|c| c.callee.as_str())
+                .collect::<Vec<_>>(),
+            ["compute"]
+        );
+    }
+
+    #[test]
+    fn a_name_bound_again_takes_its_latest_meaning() {
+        let source = "fn f(a: &A, b: &B) -> bool {\n    let key = a.key.clone();\n    let key = decode(key);\n    key == b.key\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert!(f.compared.is_empty());
+    }
+
+    #[test]
+    fn a_field_bound_to_a_query_logged_and_formatted() {
+        let source = r#"async fn write(e: &Event, tx: &mut Tx) -> String {
+    let blob: Option<Vec<u8>> = hex::decode(&e.pubkey).ok();
+    sqlx::query("INSERT INTO event (pub_key, sig) VALUES ($1, $2)")
+        .bind(&blob)
+        .bind(Some(e.sig.clone()))
+        .bind(e.kind as i64)
+        .execute(tx)
+        .await;
+    info!("stored event from {}", e.pubkey);
+    format!("/account?pubkey={}", &e.pubkey)
+}
+"#;
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let used: Vec<(u32, UseKind, &Origin, Vec<&str>)> = f
+            .used
+            .iter()
+            .map(|u| {
+                (
+                    u.line,
+                    u.kind,
+                    &u.origin,
+                    u.through.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        let key = field("Event", "pubkey");
+        let sig = field("Event", "sig");
+        assert_eq!(
+            used,
+            [
+                (4, UseKind::QueryParameter, &key, vec!["hex::decode", "ok"]),
+                (5, UseKind::QueryParameter, &sig, vec![]),
+                (9, UseKind::Logged, &key, vec![]),
+                (10, UseKind::Formatted, &key, vec![]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cast_or_a_result_of_the_systems_own_function_is_not_followed_to_its_use() {
+        let source =
+            "fn f(e: &Event, q: Query) {\n    q.bind(e.kind as i64).bind(shorten(&e.pubkey));\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert!(f.used.is_empty());
+    }
+
+    #[test]
+    fn a_pattern_that_names_the_type_binds_its_fields() {
+        let source = "impl Filter {\n    fn matches(&self, note: &Note) -> bool {\n        let Note { signer, id: number, .. } = note;\n        self.owners.contains(signer) || self.ids.contains(number)\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let compared: Vec<(&Origin, &Origin)> =
+            f.compared.iter().map(|c| (&c.left, &c.right)).collect();
+        assert_eq!(
+            compared,
+            [
+                (&field("Filter", "owners"), &field("Note", "signer")),
+                (&field("Filter", "ids"), &field("Note", "id")),
+            ]
+        );
+    }
+
+    const GETTER: &str = "impl Note {\n    pub fn signer(&self) -> &str {\n        &self.signer\n    }\n    pub fn size(&self) -> usize {\n        self.signer.len()\n    }\n    pub fn other(&self, n: &Note) -> &str {\n        &n.signer\n    }\n}\nimpl Filter {\n    fn matches(&self, note: &Note) -> bool {\n        self.readers.iter().any(|reader| reader == note.signer())\n    }\n}\n";
+
+    #[test]
+    fn a_method_that_hands_out_a_field_is_a_getter() {
+        let parsed = ParsedFile::parse(GETTER).unwrap();
+        let found = getters(parsed.functions().iter());
+        // `size` returns a length and `other` takes an argument.
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            [(
+                ("Note".to_string(), "signer".to_string()),
+                "signer".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_call_to_a_getter_is_read_as_the_field() {
+        let parsed = ParsedFile::parse(GETTER).unwrap();
+        let known = getters(parsed.functions().iter());
+        let functions = parsed.functions_with(&known);
+        let matches = functions.iter().find(|f| f.name == "matches").unwrap();
+        assert_eq!(matches.compared.len(), 1);
+        assert_eq!(matches.compared[0].left, field("Filter", "readers"));
+        assert_eq!(matches.compared[0].right, field("Note", "signer"));
+        // Without the getters the call is a result, and is not followed.
+        let plain = parsed.functions();
+        assert!(plain
+            .iter()
+            .find(|f| f.name == "matches")
+            .unwrap()
+            .compared
+            .is_empty());
+    }
+}

@@ -27,7 +27,10 @@ fn site_rows(record: &Record, site: &Site) -> Vec<Vec<String>> {
         let [limit, kind, source] = constraint;
         vec![
             site.id.clone(),
-            word(&site.object),
+            match &site.subject {
+                Some(subject) => format!("{} (`{}`)", word(&site.object), cell(subject)),
+                None => word(&site.object),
+            },
             word(&site.action),
             format!("`{}`", site.location.display()),
             word(&site.encoding),
@@ -102,6 +105,22 @@ pub fn flow_map(record: &Record, decisions: &Decisions) -> String {
         }
         out.push_str(&format!("\n## {}: {}\n\n", u.id, cell(&u.operation)));
         out.push_str(&table(HEADERS, &rows));
+        // Sites reached by tracing say how they were reached.
+        let traced: Vec<&Site> = record
+            .sites
+            .iter()
+            .filter(|s| s.use_id.as_deref() == Some(u.id.as_str()) && s.basis.is_some())
+            .collect();
+        if !traced.is_empty() {
+            out.push_str("\nReached by tracing:\n\n");
+            for site in traced {
+                out.push_str(&format!(
+                    "- {}: {}\n",
+                    site.id,
+                    site.basis.as_deref().unwrap_or("")
+                ));
+            }
+        }
     }
 
     let by_name: Vec<&Site> = record.sites.iter().filter(|s| s.use_id.is_none()).collect();

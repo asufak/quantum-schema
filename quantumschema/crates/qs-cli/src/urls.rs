@@ -132,6 +132,7 @@ pub fn detect_url_sites(sources: &Sources, inventory: &mut Inventory) -> u64 {
                         )
                     }),
                     object,
+                    subject: None,
                     location,
                     action: Action::Embed,
                     encoding: Encoding::Unknown,

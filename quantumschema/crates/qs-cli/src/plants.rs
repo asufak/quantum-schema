@@ -66,7 +66,7 @@ impl Plant {
 }
 
 /// The planted cases. `parse` is a row of the known-types table for a
-/// library the system uses; without one, the two cases that need a library
+/// library the system uses; without one, the six cases that need a library
 /// call are left out, and the caller reports that.
 pub fn plants(parse: Option<&KnownType>) -> Vec<Plant> {
     let mut out = Vec::new();
@@ -91,6 +91,57 @@ pub fn plants(parse: Option<&KnownType>) -> Vec<Plant> {
             ),
             &format!("PlantedAlias::{}", row.function),
             Expect::Finding,
+        ));
+
+        // Tracing. Each case has its own types, so that one cannot be
+        // found through another.
+        let traced = |letter: &str, filter: &str| {
+            format!(
+                "pub struct PlantedNote{letter} {{\n    pub signer: String,\n}}\n\nimpl PlantedNote{letter} {{\n    pub fn check(&self) -> bool {{\n        {call}(&self.signer).is_ok()\n    }}\n}}\n\n{filter}"
+            )
+        };
+        out.push(Plant::new(
+            "field-parsed",
+            "A field that a library parse reads",
+            "traced_field.rs",
+            format!(
+                "pub struct PlantedSigned {{\n    pub planted_key_text: String,\n}}\n\nimpl PlantedSigned {{\n    pub fn check(&self) -> bool {{\n        {call}(&self.planted_key_text).is_ok()\n    }}\n}}\n"
+            ),
+            "pub planted_key_text",
+            Expect::Site,
+        ));
+        out.push(Plant::new(
+            "list-compared-through-a-call",
+            "A list matched against a parsed field through a helper function",
+            "traced_list.rs",
+            traced(
+                "A",
+                "pub struct PlantedFilterA {\n    pub planted_signers: Vec<String>,\n}\n\nfn planted_any(list: &[String], wanted: &str) -> bool {\n    list.iter().any(|entry| entry == wanted)\n}\n\nimpl PlantedFilterA {\n    pub fn matches(&self, note: &PlantedNoteA) -> bool {\n        planted_any(&self.planted_signers, &note.signer)\n    }\n}\n",
+            ),
+            "pub planted_signers",
+            Expect::Site,
+        ));
+        out.push(Plant::new(
+            "list-compared-after-destructuring",
+            "The same list, matched after the parsed field is taken out with a pattern",
+            "traced_pattern.rs",
+            traced(
+                "B",
+                "pub struct PlantedFilterB {\n    pub planted_owners: Vec<String>,\n}\n\nimpl PlantedFilterB {\n    pub fn matches(&self, note: &PlantedNoteB) -> bool {\n        let PlantedNoteB { signer } = note;\n        self.planted_owners.contains(signer)\n    }\n}\n",
+            ),
+            "pub planted_owners",
+            Expect::Site,
+        ));
+        out.push(Plant::new(
+            "list-compared-through-a-getter",
+            "The same list, matched against the parsed field read through a method",
+            "traced_getter.rs",
+            traced(
+                "C",
+                "impl PlantedNoteC {\n    pub fn signer(&self) -> &str {\n        &self.signer\n    }\n}\n\npub struct PlantedFilterC {\n    pub planted_readers: Vec<String>,\n}\n\nimpl PlantedFilterC {\n    pub fn matches(&self, note: &PlantedNoteC) -> bool {\n        self.planted_readers.iter().any(|reader| reader == note.signer())\n    }\n}\n",
+            ),
+            "pub planted_readers",
+            Expect::Site,
         ));
     }
 
@@ -200,7 +251,7 @@ mod tests {
     #[test]
     fn every_plant_has_one_planted_line_and_a_unique_name_and_file() {
         let all = plants(Some(row()));
-        assert_eq!(all.len(), 12);
+        assert_eq!(all.len(), 16);
         for (index, plant) in all.iter().enumerate() {
             let hits = plant
                 .content
@@ -217,10 +268,12 @@ mod tests {
     }
 
     #[test]
-    fn without_a_library_row_the_two_parse_cases_are_left_out() {
+    fn without_a_library_row_the_cases_that_need_a_parse_are_left_out() {
         let all = plants(None);
         assert_eq!(all.len(), 10);
-        assert!(all.iter().all(|p| !p.name.starts_with("parse-")));
+        assert!(all.iter().all(|p| !p.name.starts_with("parse-")
+            && !p.name.starts_with("field-")
+            && !p.name.starts_with("list-")));
     }
 
     #[test]

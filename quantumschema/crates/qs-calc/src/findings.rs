@@ -438,4 +438,7 @@ pub fn build_findings(sites: &[Site], constraints: &[Constraint], target: &Targe
         }
     }
     outcome
+        .stops
+        .extend(crate::list_capacity_stops(sites, constraints, &targets));
+    outcome
 }

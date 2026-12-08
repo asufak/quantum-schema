@@ -172,6 +172,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
                 describe(object)
             )),
             object,
+            subject: None,
             location,
             action: Action::Index,
             encoding: type_name.map_or(Encoding::Unknown, encoding_of),
@@ -239,6 +240,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
                         describe(object)
                     )),
                     object,
+                    subject: None,
                     location: location.clone(),
                     action: Action::Store,
                     encoding: encoding_of(&column.type_name),
