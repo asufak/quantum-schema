@@ -99,3 +99,21 @@ fn a_scratch_directory_inside_the_system_is_refused() {
 fn two_runs_give_the_same_result() {
     assert_eq!(run(), run());
 }
+
+#[test]
+fn the_result_goes_into_the_coverage_statement_and_the_record_stays_valid() {
+    let target = resolve_target("ML-DSA-44", &[]).unwrap();
+    let mut record = assess(&fixture(), target.clone()).unwrap();
+    assert_eq!(record.coverage.tools[0].miss_rate, None);
+    let test = selftest(&fixture(), &record, target).unwrap();
+    qs_cli::record_selftest(&mut record, &test);
+    let tool = &record.coverage.tools[0];
+    assert_eq!(tool.miss_rate, Some(test.miss_rate()));
+    let last = tool.blind_spots.last().unwrap();
+    assert!(last.starts_with("Missed in the self-test on this system (5 of 12 planted cases):"));
+    assert!(last.contains("The same limit in a YAML configuration file"));
+    assert_eq!(qs_model::validate(&record), Vec::<String>::new());
+    // Nothing planted reaches the record of the system itself.
+    let text = serde_json::to_string(&record).unwrap();
+    assert!(!text.contains("qs-planted") && !text.contains("qs_planted"));
+}

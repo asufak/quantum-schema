@@ -44,6 +44,28 @@ impl SelfTest {
     }
 }
 
+/// Puts the measured miss rate, and what was missed, into the record's
+/// coverage statement.
+pub fn record_selftest(record: &mut Record, test: &SelfTest) {
+    let Some(tool) = record.coverage.tools.first_mut() else {
+        return;
+    };
+    tool.miss_rate = Some(test.miss_rate());
+    let missed: Vec<&str> = test.missed().iter().map(|r| r.what).collect();
+    if !missed.is_empty() {
+        tool.blind_spots.push(format!(
+            "Missed in the self-test on this system ({} of {} planted cases): {}",
+            missed.len(),
+            test.results.len(),
+            missed.join("; ")
+        ));
+    }
+    for reason in &test.not_planted {
+        tool.blind_spots
+            .push(format!("Not planted in the self-test: {reason}"));
+    }
+}
+
 /// A row of the known-types table for a library this system uses, so that
 /// the planted parse is one the engine watches for here.
 fn library_row(record: &Record) -> Option<&'static KnownType> {
