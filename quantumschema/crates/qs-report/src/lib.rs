@@ -15,3 +15,6 @@ pub use blank::*;
 
 mod status;
 pub use status::*;
+
+mod impact;
+pub use impact::*;

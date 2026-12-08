@@ -93,6 +93,19 @@ impl Signoff {
     pub fn is_signed(&self) -> bool {
         !self.name.trim().is_empty() && !self.date.trim().is_empty()
     }
+
+    /// The sign-off as a document shows it.
+    pub fn line(&self) -> String {
+        if !self.is_signed() {
+            return "not yet signed".to_string();
+        }
+        let role = if self.role.trim().is_empty() {
+            String::new()
+        } else {
+            format!(", {}", self.role.trim())
+        };
+        format!("{}{role}, {}", self.name.trim(), self.date.trim())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -177,6 +190,18 @@ mod tests {
         assert_eq!(u.preparatory_steps, ["R1", "R2"]);
         assert_eq!(d.signoff.stage_6.role, "reviewer");
         assert!(!d.signoff.stage_6.is_signed());
+    }
+
+    #[test]
+    fn a_sign_off_needs_a_name_and_a_date() {
+        let mut s = Signoff {
+            name: "A. Owner".into(),
+            role: "system owner".into(),
+            date: String::new(),
+        };
+        assert_eq!(s.line(), "not yet signed");
+        s.date = "2026-12-08".into();
+        assert_eq!(s.line(), "A. Owner, system owner, 2026-12-08");
     }
 
     #[test]
