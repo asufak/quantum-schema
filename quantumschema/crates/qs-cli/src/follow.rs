@@ -293,8 +293,29 @@ impl Program<'_> {
 
     /// The one function of the system a call can mean, by name and number
     /// of arguments. `None` when there is none or more than one.
-    fn resolve(&self, unit: usize, callee: &Callee, arguments: usize) -> Option<usize> {
+    ///
+    /// For a method, `receiver` is the node it is called on. Where that
+    /// node's type is written and is one of the system's types, only a
+    /// method of that type is meant.
+    fn resolve(
+        &self,
+        unit: usize,
+        callee: &Callee,
+        arguments: usize,
+        receiver: Option<NodeId>,
+    ) -> Option<usize> {
         let here = &self.units[unit].graph;
+        let written = receiver.and_then(|r| match &here.nodes[r] {
+            Node::SelfValue => here.self_type.as_deref(),
+            Node::Param { type_name, .. } => type_name.as_deref(),
+            _ => here.declared.get(&r).map(String::as_str),
+        });
+        // A wrapper such as Arc or Option says nothing.
+        let written = written.filter(|name| {
+            self.units
+                .iter()
+                .any(|u| u.graph.self_type.as_deref() == Some(name))
+        });
         let candidates: Vec<usize> = self
             .units
             .iter()
@@ -305,7 +326,11 @@ impl Program<'_> {
                     return false;
                 }
                 match callee {
-                    Callee::Method(name) => *name == g.name && g.self_type.is_some(),
+                    Callee::Method(name) => {
+                        *name == g.name
+                            && g.self_type.is_some()
+                            && written.is_none_or(|w| g.self_type.as_deref() == Some(w))
+                    }
                     Callee::Path(path) => {
                         let Some(last) = path.last() else {
                             return false;
@@ -447,9 +472,10 @@ impl Follower<'_, '_> {
                         // The system has a function of that name and
                         // number of arguments: which is called cannot be
                         // told without types. Said, not guessed.
-                        if let (Some(row), Some(own)) =
-                            (rows.first(), program.resolve(unit, callee, args.len()))
-                        {
+                        if let (Some(row), Some(own)) = (
+                            rows.first(),
+                            program.resolve(unit, callee, args.len(), None),
+                        ) {
                             self.out.undecided.push(Undecided {
                                 unit,
                                 line: *line,
@@ -533,12 +559,15 @@ impl Follower<'_, '_> {
             for (caller, other) in program.units.iter().enumerate() {
                 for (id, call) in other.graph.nodes.iter().enumerate() {
                     let Node::Call {
-                        callee, args, line, ..
+                        callee,
+                        args,
+                        line,
+                        receiver,
                     } = call
                     else {
                         continue;
                     };
-                    if program.resolve(caller, callee, args.len()) != Some(unit) {
+                    if program.resolve(caller, callee, args.len(), *receiver) != Some(unit) {
                         continue;
                     }
                     called = true;
@@ -796,6 +825,18 @@ impl Follower<'_, '_> {
             }
         }
 
+        // An encoder engine named for its encoding, given the value:
+        // `STANDARD.encode(bytes)`. Known by the engine, so it comes
+        // before any function of the system named `encode`.
+        let engine = match (callee, position, receiver.map(|r| &graph.nodes[r])) {
+            (Callee::Method(method), Some(_), Some(Node::Path(name)))
+                if method.contains("encode") && fact.encoding == Encoding::Raw =>
+            {
+                encoding_named(name).map(|encoding| (name.clone(), encoding))
+            }
+            _ => None,
+        };
+
         // A method with a name from the standard vocabulary, called on
         // the value: taken to be the standard one, even where the system
         // has a method of that name. Otherwise a system type with its own
@@ -808,7 +849,10 @@ impl Follower<'_, '_> {
                     || GIVES_TO_CLOSURE.iter().any(|(name, _)| name == method)));
 
         // One of the system's own functions.
-        if let (false, Some(target)) = (standard, program.resolve(unit, callee, args.len())) {
+        if let (false, Some(target)) = (
+            standard || engine.is_some(),
+            program.resolve(unit, callee, args.len(), receiver),
+        ) {
             let callee_graph = &program.units[target].graph;
             let to = match position {
                 Some(index) => Some(callee_graph.params[index]),
@@ -906,23 +950,15 @@ impl Follower<'_, '_> {
                     return;
                 }
             }
-            // An encoder engine: `STANDARD.encode(bytes)`.
-            if method.contains("encode") && fact.encoding == Encoding::Raw {
-                let engine = receiver.and_then(|r| match &graph.nodes[r] {
-                    Node::Path(name) => Some(name.clone()),
-                    _ => None,
-                });
-                if let Some(encoding) = engine.as_deref().and_then(encoding_named) {
-                    let mut next = fact;
-                    next.encoding = encoding;
-                    next.steps.push(format!(
-                        "encoded by {}.{method} at {place}, taken to be {} from its name",
-                        engine.unwrap_or_default(),
-                        encoding_word(encoding)
-                    ));
-                    self.push(made, unit, call, next);
-                    return;
-                }
+            if let Some((engine, encoding)) = engine {
+                let mut next = fact;
+                next.encoding = encoding;
+                next.steps.push(format!(
+                    "encoded by {engine}.{method} at {place}, taken to be {} from its name",
+                    encoding_word(encoding)
+                ));
+                self.push(made, unit, call, next);
+                return;
             }
             // A header set on a map or a builder.
             let header_name = |graph: &FunctionGraph| {
@@ -1290,6 +1326,25 @@ mod tests {
         assert_eq!(followed.reached.len(), 1, "{followed:#?}");
         assert_eq!(followed.reached[0].sink, Sink::Header("X_KEY".to_string()));
         assert_eq!(followed.reached[0].fact.object, Object::PublicKey);
+    }
+
+    #[test]
+    fn a_system_function_named_encode_does_not_take_an_engine_s_call() {
+        let (followed, _) = run(&[(
+            "src/a.rs",
+            "use ed25519_compact::KeyPair;\n\nimpl Frame {\n    fn encode(&self, out: &mut Vec<u8>) {\n        out.push(self.kind);\n    }\n}\n\nimpl Other {\n    fn bytes(&self) -> Vec<u8> {\n        vec![]\n    }\n}\n\nimpl Mine {\n    fn bytes(&self) -> Vec<u8> {\n        KeyPair::from_seed(self.seed).pk.to_vec()\n    }\n}\n\nfn f(mine: &Mine, other: &Other, request: Request) -> Request {\n    let _ = other.bytes();\n    request.header(X_KEY, STANDARD.encode(mine.bytes()))\n}\n",
+        )]);
+        // `other.bytes()` is not where the key comes back: `other` is
+        // written to be an Other.
+        assert_eq!(followed.reached.len(), 1, "{followed:#?}");
+        let at = &followed.reached[0];
+        assert_eq!(at.fact.encoding, Encoding::Base64);
+        assert!(at
+            .fact
+            .steps
+            .iter()
+            .any(|s| s == "returned by Mine::bytes to f at src/a.rs:23"));
+        assert!(!at.fact.steps.iter().any(|s| s.contains("src/a.rs:22")));
     }
 
     #[test]
