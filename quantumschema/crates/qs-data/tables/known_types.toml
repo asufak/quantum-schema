@@ -20,7 +20,7 @@
 # bytes     the size of the object the function accepts
 # encoding  how the input carries those bytes: raw (a byte slice) or hex (text)
 
-version = "draft-2-2026-12-08"
+version = "draft-3-2026-12-08"
 
 [[type]]
 crate = "secp256k1"
@@ -118,3 +118,49 @@ algorithm = "Ed25519"
 encoding = "raw"
 bytes = 32
 verified_versions = []
+
+# Added in sprint 10. The package the second and third systems sign with.
+
+[[type]]
+crate = "ed25519_compact"
+types = ["PublicKey"]
+function = "from_slice"
+object = "public_key"
+algorithm = "Ed25519"
+encoding = "raw"
+bytes = 32
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1 (crates.io checksums 1454db4f...9aa8 and 95478794...be80, equal to those in the lock files of the third and second systems): src/ed25519.rs:28-35, a slice of any other length is refused; BYTES = 32 at line 20"
+
+[[type]]
+crate = "ed25519_compact"
+types = ["SecretKey"]
+function = "from_slice"
+object = "private_key"
+algorithm = "Ed25519"
+encoding = "raw"
+bytes = 64
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1 (crates.io checksums 1454db4f...9aa8 and 95478794...be80, equal to those in the lock files of the third and second systems): src/ed25519.rs:92-99, a slice of any other length is refused; BYTES = 32 + PublicKey::BYTES at line 84: the seed followed by the public key"
+
+[[type]]
+crate = "ed25519_compact"
+types = ["KeyPair"]
+function = "from_slice"
+object = "private_key"
+algorithm = "Ed25519"
+encoding = "raw"
+bytes = 64
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1 (crates.io checksums 1454db4f...9aa8 and 95478794...be80, equal to those in the lock files of the third and second systems): src/ed25519.rs:456-460, which hands the slice to SecretKey::from_slice (92-99, 64 bytes) and derives the public key from it"
+
+[[type]]
+crate = "ed25519_compact"
+types = ["Signature"]
+function = "from_slice"
+object = "signature"
+algorithm = "Ed25519"
+encoding = "raw"
+bytes = 64
+verified_versions = ["2.6.0", "2.6.1"]
+source = "ed25519-compact 2.6.0 and 2.6.1 (crates.io checksums 1454db4f...9aa8 and 95478794...be80, equal to those in the lock files of the third and second systems): src/ed25519.rs:196-203, a slice of any other length is refused; BYTES = 64 at line 188"

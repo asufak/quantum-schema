@@ -168,4 +168,38 @@ mod tests {
             );
         }
     }
+
+    /// The package the second and third systems sign with. A key pair is
+    /// parsed from the 64 bytes of its secret key.
+    #[test]
+    fn ed25519_compact_rows_read_at_two_versions() {
+        let table = known_types();
+        for (path, object, bytes) in [
+            (
+                "ed25519_compact::PublicKey::from_slice",
+                Object::PublicKey,
+                32,
+            ),
+            (
+                "ed25519_compact::SecretKey::from_slice",
+                Object::PrivateKey,
+                64,
+            ),
+            (
+                "ed25519_compact::KeyPair::from_slice",
+                Object::PrivateKey,
+                64,
+            ),
+            (
+                "ed25519_compact::Signature::from_slice",
+                Object::Signature,
+                64,
+            ),
+        ] {
+            let row = table.match_path(path).unwrap_or_else(|| panic!("{path}"));
+            assert_eq!((row.object, row.bytes), (object, bytes), "{path}");
+            assert!(row.verified_for("2.6.0") && row.verified_for("2.6.1"));
+            assert!(!row.verified_for("2.5.0"));
+        }
+    }
 }
