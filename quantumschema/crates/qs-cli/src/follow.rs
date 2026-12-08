@@ -796,8 +796,19 @@ impl Follower<'_, '_> {
             }
         }
 
+        // A method with a name from the standard vocabulary, called on
+        // the value: taken to be the standard one, even where the system
+        // has a method of that name. Otherwise a system type with its own
+        // `unwrap` or `into` would swallow every value.
+        let standard = matches!(callee, Callee::Method(method)
+            if receiver == Some(node)
+                && (SAME.contains(&method.as_str())
+                    || SAME_FOR_TEXT.contains(&method.as_str())
+                    || ENDS_QUIETLY.contains(&method.as_str())
+                    || GIVES_TO_CLOSURE.iter().any(|(name, _)| name == method)));
+
         // One of the system's own functions.
-        if let Some(target) = program.resolve(unit, callee, args.len()) {
+        if let (false, Some(target)) = (standard, program.resolve(unit, callee, args.len())) {
             let callee_graph = &program.units[target].graph;
             let to = match position {
                 Some(index) => Some(callee_graph.params[index]),
@@ -1268,6 +1279,17 @@ mod tests {
         assert!(followed.undecided[0]
             .note
             .contains("or the system's own Wrapper::sign"));
+    }
+
+    #[test]
+    fn a_system_method_named_like_a_standard_one_does_not_swallow_the_value() {
+        let (followed, _) = run(&[(
+            "src/a.rs",
+            "use ed25519_compact::KeyPair;\n\nimpl Wrapper {\n    fn unwrap(self) -> Inner {\n        self.inner\n    }\n}\n\nfn f(seed: Seed, request: Request) -> Request {\n    let pair = make(seed).unwrap();\n    request.header(X_KEY, hex::encode(pair.pk))\n}\n\nfn make(seed: Seed) -> Option<KeyPair> {\n    Some(KeyPair::from_seed(seed))\n}\n",
+        )]);
+        assert_eq!(followed.reached.len(), 1, "{followed:#?}");
+        assert_eq!(followed.reached[0].sink, Sink::Header("X_KEY".to_string()));
+        assert_eq!(followed.reached[0].fact.object, Object::PublicKey);
     }
 
     #[test]
