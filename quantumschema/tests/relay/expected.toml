@@ -118,8 +118,10 @@ needs_tracing = true
 # query's text to column value. Counted at its shortest, "0:<key>:":
 # 2,640 bytes, 64 to spare. The second pilot assessor counted
 # "30023:<key>:": 2,648, 56 to spare. A real d value takes that room.
-# Not reported: the unique constraint over (event_id, name, value,
-# value_hex) added by ALTER TABLE at line 255, where 16 bytes are left.
+# The unique constraint over (event_id, name, value, value_hex) added by
+# ALTER TABLE at line 255 is a site too, counted for the one column: the
+# other columns add to the entry, and the second assessor's count of them
+# leaves 16 bytes. The engine does not compute an entry of several columns.
 reported_in_0_1 = false
 reported_as = "finding"
 finding_line = 124

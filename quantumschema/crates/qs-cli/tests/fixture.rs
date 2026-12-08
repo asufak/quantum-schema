@@ -1161,6 +1161,68 @@ mod tag_values {
     }
 }
 
+mod altered_tables {
+    use super::*;
+    use qs_model::StopReason;
+
+    const FILE: &str = "src/store_postgres.rs";
+
+    #[test]
+    fn a_unique_constraint_added_later_is_an_index_like_any_other() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:pg-unique-added");
+        let sites: Vec<&qs_model::Site> = record
+            .sites
+            .iter()
+            .filter(|s| s.location.file == FILE && s.location.line_start == line)
+            .collect();
+        // The tag value written to column value, in its two forms.
+        assert_eq!(sites.len(), 2);
+        for site in &sites {
+            assert_eq!(
+                site.enclosing.as_deref(),
+                Some("unique constraint of table label, added by ALTER TABLE (note_id, value)")
+            );
+            let finding = record
+                .findings
+                .iter()
+                .find(|f| f.site == site.id)
+                .expect("a finding");
+            assert!(finding
+                .assumptions
+                .iter()
+                .any(|a| a.contains("other columns of the same key or index add to the entry")));
+        }
+        // The other column of the constraint is not named for a key.
+        assert!(record
+            .stops
+            .iter()
+            .any(|s| s.reason == StopReason::NotAttempted
+                && s.location.as_ref().is_some_and(|l| l.line_start == line)
+                && s.note.contains("column note_id (type bytea)")));
+    }
+
+    #[test]
+    fn the_type_of_a_column_added_later_is_known() {
+        let record = record();
+        let line = line_of(FILE, "NEAR:pg-added-column-nothing-traced-to");
+        let stop = record
+            .stops
+            .iter()
+            .find(|s| {
+                s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == FILE && l.line_start == line)
+            })
+            .expect("a stop at the index");
+        assert!(
+            stop.note.contains("column extra (type text)"),
+            "{}",
+            stop.note
+        );
+    }
+}
+
 mod limit_links {
     use super::*;
     use qs_model::{BoundedBy, ConstraintSource, Status};

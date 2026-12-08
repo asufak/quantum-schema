@@ -606,6 +606,19 @@ fn a7_the_tag_value_index_is_a_finding() {
         .any(|s| s.reason == StopReason::NotAttempted
             && s.location.as_ref().is_some_and(|l| at(l, 124))));
 
+    // The unique constraint added at line 255 holds the same column with
+    // three others. The engine counts the one column and says the others
+    // add to the entry; the second pilot assessor counted them and found
+    // 16 bytes to spare.
+    let unique: Vec<&qs_model::Site> = record
+        .sites
+        .iter()
+        .filter(|s| at(&s.location, 255))
+        .collect();
+    assert_eq!(unique.len(), 3);
+    assert!(unique.iter().all(|s| s.enclosing.as_deref()
+        == Some("unique constraint of table tag, added by ALTER TABLE (event_id, name, value, value_hex)")));
+
     // A p tag's value is plain hex: decoded, it goes to value_hex, whose
     // index (line 169) has room at every level.
     let hex = record
@@ -673,7 +686,7 @@ fn the_documents_render_from_the_relay_record() {
     assert_eq!(rendered.documents.len(), 5);
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
-    assert!(report.contains("| Findings | 0 established · 4 provisional · 13 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains("| Findings | 0 established · 4 provisional · 16 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
         "57 in scope = 2 read in full + 0 in part + 38 searched + 0 skipped + 17 not examined"
     ));
