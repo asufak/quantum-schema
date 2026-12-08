@@ -247,7 +247,8 @@ fn a6_postgresql_index_entry() {
     assert!(all.contains("parsed at S-2"), "{all}");
     assert!(all.contains("its text encoding (hex)"), "{all}");
     assert!(all.contains("postgresql/btree_index_entry"), "{all}");
-    assert!(all.contains("not compressed"), "{all}");
+    assert!(all.contains("counted uncompressed"), "{all}");
+    assert!(all.contains("PostgreSQL 17.0"), "{all}");
 }
 
 #[test]
