@@ -95,6 +95,8 @@ pub fn read_sql(text: &str) -> Schema {
             // Changes and drops are passed over: this reader keeps the
             // columns and keys a table is given, not its history.
             schema.additions.extend(altered);
+        } else if crate::sql::table_from_query(statement) {
+            // Nothing in it to keep, and nothing left unread.
         } else if is_definition(statement) {
             schema.unread.push(statement[0].line);
         }
@@ -178,5 +180,20 @@ mod tests {
             "ALTER TABLE tag ADD CONSTRAINT u UNIQUE (a, b);"
         ));
         assert!(!looks_like_sql("alter the table and add salt"));
+    }
+
+    #[test]
+    fn a_table_made_from_a_query_defines_nothing_and_is_not_unread() {
+        let schema = read_sql(
+            "CREATE TEMP TABLE tu AS SELECT * FROM users LIMIT 1;\nCREATE TABLE IF NOT EXISTS copy AS\n  SELECT id FROM account;\nCREATE INDEX copy_id ON copy (id);\nCREATE TABLE broken AS;\nCREATE TABLE worse (a int;\n",
+        );
+        assert!(schema.tables.is_empty());
+        // The index on it is still read.
+        assert_eq!(schema.indexes.len(), 1);
+        assert_eq!(schema.indexes[0].table, "copy");
+        // `AS` with nothing after it is passed over the same way; a
+        // column list that does not close is still reported: the sixth
+        // line, counted from 0 as the reader counts.
+        assert_eq!(schema.unread, [5]);
     }
 }
