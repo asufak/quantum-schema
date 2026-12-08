@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Table rows verified against their sources**, each with the place it was read: the seven `secp256k1` rows at 0.21.3, the three ML-DSA size rows (FIPS 204, Table 2), the PostgreSQL b-tree index-entry limit and layout (17.0 source), the RFC 9110 URL figure, and the `sqlx` 0.8.6 feature gates for MySQL and PostgreSQL. Read by the assistant that wrote the engine, not by a second person.
+- A known-type row is verified per crate version. A constraint is verified only when the system locks one of the versions read.
+- Fixed-size parse findings that rest only on verified rows are now **provisional**. On the pilot system: 4 provisional, 4 conditional, 3 contradictory.
+- Corrected: the index-entry finding said the value is not compressed in the index. PostgreSQL does try to compress large index values; the entry is counted uncompressed and the finding says so.
+- The RFC 9110 figure of 8,000 octets is a floor implementations are asked to support, not a ceiling; the row is no longer marked hard.
+
 ## 0.1.0 (2026-12-08)
 
 First version that produces a report. Implements PQ-Trace 0.4 for Rust systems, from static sources only.
