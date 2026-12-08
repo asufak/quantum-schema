@@ -240,6 +240,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "qs-inventory"
+version = "0.0.1"
+dependencies = [
+ "qs-data",
+ "qs-model",
+ "toml",
+]
+
+[[package]]
 name = "qs-ledger"
 version = "0.0.1"
 dependencies = [

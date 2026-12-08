@@ -1,0 +1,16 @@
+[package]
+name = "qs-inventory"
+description = "Reads Cargo.toml and Cargo.lock and lists the packages that perform cryptography."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+qs-model = { path = "../qs-model" }
+qs-data = { path = "../qs-data" }
+toml.workspace = true
+
+[lints]
+workspace = true
