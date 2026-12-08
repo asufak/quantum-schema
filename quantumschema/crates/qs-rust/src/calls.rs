@@ -18,6 +18,60 @@ pub struct Call {
     /// `unwrap` or `expect`, when one is called directly on the result:
     /// a failed call then panics.
     pub panics_with: Option<String>,
+    /// The first argument as written, without a leading `&` and without
+    /// spaces: `self.pubkey` in `from_str(&self.pubkey)`.
+    pub argument: Option<String>,
+    /// The field's name when that argument is a field of something:
+    /// `pubkey` for `self.pubkey` or `event.pubkey`.
+    pub argument_field: Option<String>,
+    /// The name the result is bound to, when the call is the value of a
+    /// `let`, directly or through `?`, `unwrap`, `map_err` and the like.
+    pub bound_to: Option<String>,
+}
+
+/// An expression without the references and parentheses around it.
+fn bare(mut expr: &syn::Expr) -> &syn::Expr {
+    loop {
+        expr = match expr {
+            syn::Expr::Reference(inner) => &inner.expr,
+            syn::Expr::Paren(inner) => &inner.expr,
+            syn::Expr::Group(inner) => &inner.expr,
+            other => return other,
+        };
+    }
+}
+
+fn written(expr: &syn::Expr) -> String {
+    use quote::ToTokens;
+    expr.to_token_stream()
+        .to_string()
+        .split_whitespace()
+        .collect()
+}
+
+/// The call whose result an expression hands on: the call itself, or the
+/// call under `?`, `.await` and result-handling methods.
+fn handed_on(expr: &syn::Expr) -> Option<&syn::ExprCall> {
+    match bare(expr) {
+        syn::Expr::Call(call) => Some(call),
+        syn::Expr::Try(inner) => handed_on(&inner.expr),
+        syn::Expr::Await(inner) => handed_on(&inner.base),
+        syn::Expr::MethodCall(method) => {
+            const KEEP: &[&str] = &[
+                "unwrap",
+                "expect",
+                "map_err",
+                "ok",
+                "ok_or",
+                "ok_or_else",
+                "unwrap_or_default",
+            ];
+            KEEP.contains(&method.method.to_string().as_str())
+                .then(|| handed_on(&method.receiver))
+                .flatten()
+        }
+        _ => None,
+    }
 }
 
 struct CallCollector<'a> {
@@ -79,11 +133,21 @@ impl CallCollector<'_> {
         let path = self.expand(&function.path)?;
         let start = call.span().start();
         let key = (start.line, start.column);
+        let first = call.args.first().map(bare);
         self.calls.entry(key).or_insert(Call {
             line: start.line as u32,
             line_end: call.span().end().line as u32,
             path,
             panics_with: None,
+            argument: first.map(written),
+            argument_field: first.and_then(|argument| match argument {
+                syn::Expr::Field(field) => match &field.member {
+                    syn::Member::Named(name) => Some(name.to_string()),
+                    syn::Member::Unnamed(_) => None,
+                },
+                _ => None,
+            }),
+            bound_to: None,
         });
         Some(key)
     }
@@ -107,6 +171,26 @@ impl<'ast> Visit<'ast> for CallCollector<'_> {
             }
         }
         visit::visit_expr_method_call(self, method);
+    }
+
+    fn visit_local(&mut self, local: &'ast syn::Local) {
+        let name = match &local.pat {
+            syn::Pat::Ident(ident) => Some(ident.ident.to_string()),
+            syn::Pat::Type(typed) => match &*typed.pat {
+                syn::Pat::Ident(ident) => Some(ident.ident.to_string()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let call = local.init.as_ref().and_then(|init| handed_on(&init.expr));
+        if let (Some(name), Some(call)) = (name, call) {
+            if let Some(key) = self.record(call) {
+                if let Some(found) = self.calls.get_mut(&key) {
+                    found.bound_to = Some(name);
+                }
+            }
+        }
+        visit::visit_local(self, local);
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
@@ -273,5 +357,50 @@ mod tests {
         let watched: BTreeSet<String> = ["secp256k1".to_string()].into();
         let call = &ParsedFile::parse(&source).unwrap().calls(&watched)[0];
         assert_eq!((call.line, call.line_end), (3, 5));
+    }
+
+    fn flows(source: &str) -> Vec<(Option<String>, Option<String>, Option<String>)> {
+        let watched: BTreeSet<String> = ["secp256k1".to_string()].into();
+        ParsedFile::parse(source)
+            .unwrap()
+            .calls(&watched)
+            .into_iter()
+            .map(|c| (c.argument, c.argument_field, c.bound_to))
+            .collect()
+    }
+
+    fn some(text: &str) -> Option<String> {
+        Some(text.to_string())
+    }
+
+    #[test]
+    fn what_is_parsed_and_what_the_result_is_called() {
+        let source = format!(
+            "{IMPORTS}impl Event {{\n    fn check(&self) -> Result<(), ()> {{\n        let sig = schnorr::Signature::from_str(&self.sig).map_err(|_| ())?;\n        let pk: XOnlyPublicKey = XOnlyPublicKey::from_str( &self.pubkey ).unwrap();\n        Ok(())\n    }}\n}}\n"
+        );
+        assert_eq!(
+            flows(&source),
+            [
+                (some("self.sig"), some("sig"), some("sig")),
+                (some("self.pubkey"), some("pubkey"), some("pk")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plain_variable_has_no_field_and_an_unbound_call_no_name() {
+        let source = format!(
+            "{IMPORTS}fn f(text: &str) -> bool {{\n    XOnlyPublicKey::from_str(text).is_ok()\n}}\n"
+        );
+        assert_eq!(flows(&source), [(some("text"), None, None)]);
+    }
+
+    #[test]
+    fn a_result_that_is_transformed_before_it_is_bound_is_not_the_object() {
+        // `.is_ok()` yields a flag, not the key: nothing is bound to the key.
+        let source = format!(
+            "{IMPORTS}fn f(e: &Ev) {{\n    let fine = XOnlyPublicKey::from_str(&e.pubkey).is_ok();\n}}\n"
+        );
+        assert_eq!(flows(&source), [(some("e.pubkey"), some("pubkey"), None)]);
     }
 }
