@@ -1,0 +1,22 @@
+[package]
+name = "qs-cli"
+description = "The quantumschema command."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "quantumschema"
+path = "src/main.rs"
+
+[dependencies]
+qs-model = { path = "../qs-model" }
+qs-data = { path = "../qs-data" }
+qs-ledger = { path = "../qs-ledger" }
+clap.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

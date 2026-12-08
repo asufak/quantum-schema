@@ -1,0 +1,5 @@
+//! The parts of the `quantumschema` command, as a library so that they can
+//! be tested without starting a process.
+
+mod check;
+pub use check::*;
