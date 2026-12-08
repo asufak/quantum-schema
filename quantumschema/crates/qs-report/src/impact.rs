@@ -204,8 +204,14 @@ fn coverage(record: &Record, decisions: &Decisions) -> String {
         vec![
             "Data tables".to_string(),
             format!(
-                "sizes `{}` · classical `{}` · limits `{}` · types `{}`",
-                d.pq_sizes, d.classical_sizes, d.default_limits, d.known_types
+                "sizes `{}` · classical `{}` · limits `{}` · types `{}`{}",
+                d.pq_sizes,
+                d.classical_sizes,
+                d.default_limits,
+                d.known_types,
+                d.protocols
+                    .as_ref()
+                    .map_or(String::new(), |p| format!(" · protocols `{p}`"))
             ),
         ],
         vec![

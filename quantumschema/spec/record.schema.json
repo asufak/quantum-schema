@@ -23,7 +23,8 @@
           "required": ["pq_sizes", "classical_sizes", "default_limits", "known_types"],
           "properties": {
             "pq_sizes": { "type": "string" }, "classical_sizes": { "type": "string" },
-            "default_limits": { "type": "string" }, "known_types": { "type": "string" }
+            "default_limits": { "type": "string" }, "known_types": { "type": "string" },
+            "protocols": { "description": "Absent in records written before the protocol table existed.", "type": "string" }
           }
         }
       }

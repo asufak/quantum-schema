@@ -642,3 +642,13 @@ fn the_event_key_is_followed_to_the_postgres_queries_and_a_log_line() {
         .count();
     assert_eq!(traced, 10);
 }
+
+#[test]
+fn the_record_names_the_version_of_the_protocol_table() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    assert_eq!(
+        record.tool.data_tables.protocols.as_deref(),
+        Some(qs_data::protocols().version.as_str())
+    );
+}
