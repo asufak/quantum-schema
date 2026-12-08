@@ -21,14 +21,16 @@ pub fn setting_key(name: &str) -> String {
     words(name).join("_")
 }
 
-/// A site for something whose size is limited, found by its name.
-pub(crate) fn container_site(location: Location, basis: String) -> Site {
+/// A site for something whose size is limited, found by its name. The
+/// name is kept as the site's subject, so that the limit can be matched
+/// where code passes it around.
+pub(crate) fn container_site(location: Location, name: &str, basis: String) -> Site {
     Site {
         id: String::new(),
         use_id: None,
         basis: Some(basis),
         object: Object::Container,
-        subject: None,
+        subject: Some(name.to_string()),
         location,
         action: Action::Validate,
         encoding: Encoding::Unknown,
@@ -97,6 +99,7 @@ pub fn detect_code_limits(
             };
             let site = inventory.add_site(container_site(
                 location.clone(),
+                &named.name,
                 format!(
                     "{what} named {}: taken to be a size limit by its name",
                     named.name

@@ -713,13 +713,21 @@ mod subjects {
     }
 
     #[test]
-    fn sites_found_by_name_have_no_subject() {
+    fn a_limit_site_is_named_for_its_setting_and_other_named_sites_have_no_subject() {
         let record = record();
-        assert!(record
-            .sites
-            .iter()
-            .filter(|s| s.use_id.is_none())
-            .all(|s| s.subject.is_none()));
+        for site in record.sites.iter().filter(|s| s.use_id.is_none()) {
+            if site.object == qs_model::Object::Container {
+                let name = site.subject.as_deref().expect("a limit has a name");
+                assert!(site.basis.as_deref().unwrap().contains(name), "{name}");
+            } else if !site
+                .basis
+                .as_deref()
+                .unwrap_or("")
+                .starts_with("Protocol table")
+            {
+                assert!(site.subject.is_none(), "{}", site.id);
+            }
+        }
     }
 }
 
