@@ -11,7 +11,7 @@
 //!   of the packages that bring one in, without versions; they are given
 //!   as a property, not as edges that would look exact.
 
-use qs_model::{Built, Record, Use};
+use qs_model::{Built, Record, Role, Use};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -76,8 +76,107 @@ fn libraries(record: &Record) -> Vec<Value> {
         .collect()
 }
 
+/// The reference of what a package provides.
+fn algorithm_ref(u: &Use) -> String {
+    format!("algorithm:{}", u.algorithm)
+}
+
+/// The format's word for a primitive, where the role names one. The
+/// inventory's other roles cover several primitives (key establishment
+/// is a key agreement or an encapsulation; encryption is a cipher of
+/// one of several kinds), and for those the format's "other" is given
+/// with the role as a property.
+fn primitive(role: Role) -> &'static str {
+    match role {
+        Role::Signature => "signature",
+        Role::Hashing => "hash",
+        Role::KeyEstablishment | Role::Encryption | Role::Other => "other",
+    }
+}
+
+/// One cryptographic asset per thing the inventory says a package
+/// provides, with the places it was read.
+///
+/// The inventory names what a package provides as a whole, which may be
+/// several algorithms in one entry ("ECDSA, Schnorr, ECDH"). Such an
+/// entry is one asset under that name: it is not split here into
+/// algorithms the record does not list one by one.
+fn algorithms(record: &Record) -> Vec<Value> {
+    let mut assets: BTreeMap<String, Vec<&Use>> = BTreeMap::new();
+    for u in &record.uses {
+        assets.entry(algorithm_ref(u)).or_default().push(u);
+    }
+    assets
+        .into_iter()
+        .map(|(reference, uses)| {
+            let first = uses[0];
+            let occurrences: Vec<Value> = uses
+                .iter()
+                .flat_map(|u| {
+                    u.locations.iter().map(|l| {
+                        json!({
+                            "location": l.file,
+                            "line": l.line_start,
+                            "additionalContext": format!("{}: {}", u.id, u.operation),
+                        })
+                    })
+                })
+                .collect();
+            let mut properties = vec![property("role", word(&first.role))];
+            for u in &uses {
+                properties.push(property("use", u.id.as_str()));
+            }
+            // Whether the system was seen to use it, or only holds a
+            // package that can.
+            let mut seen: Vec<String> = uses
+                .iter()
+                .map(|u| word(&u.evidence.capable_or_observed))
+                .collect();
+            seen.sort();
+            seen.dedup();
+            properties.push(property("capable-or-observed", seen.join(", ")));
+            let mut asset = json!({
+                "type": "cryptographic-asset",
+                "bom-ref": reference,
+                "name": first.algorithm,
+                "cryptoProperties": {
+                    "assetType": "algorithm",
+                    "algorithmProperties": { "primitive": primitive(first.role) },
+                },
+                "properties": properties,
+            });
+            if !occurrences.is_empty() {
+                asset["evidence"] = json!({ "occurrences": occurrences });
+            }
+            asset
+        })
+        .collect()
+}
+
+/// Which package provides which asset. "Provides" in the format's own
+/// sense: the package implements it, which does not show it is in use.
+fn provides(record: &Record) -> Vec<Value> {
+    let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for u in &record.uses {
+        let provided = edges.entry(package_ref(u)).or_default();
+        let asset = algorithm_ref(u);
+        if !provided.contains(&asset) {
+            provided.push(asset);
+        }
+    }
+    edges
+        .into_iter()
+        .map(|(package, mut assets)| {
+            assets.sort();
+            json!({ "ref": package, "provides": assets })
+        })
+        .collect()
+}
+
 /// The record's inventory as a CycloneDX document.
 pub fn cyclonedx(record: &Record) -> Value {
+    let mut components = libraries(record);
+    components.extend(algorithms(record));
     json!({
         "bomFormat": "CycloneDX",
         "specVersion": CYCLONEDX_VERSION,
@@ -104,6 +203,7 @@ pub fn cyclonedx(record: &Record) -> Value {
                 property("completeness-basis", record.coverage.completeness.basis.as_str()),
             ],
         },
-        "components": libraries(record),
+        "components": components,
+        "dependencies": provides(record),
     })
 }
