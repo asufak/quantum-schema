@@ -2,7 +2,7 @@
 
 Engine for PQ-Trace (`../docs/PQ-Trace-v0.4.md`). Plan: `../docs/engine-implementation-plan.md`.
 
-State: sprint 2 done. The engine lists and hashes every file, inventories the Rust packages that perform cryptography, and records the limits that are visible in one place:
+State: version 0.1. The engine lists and hashes every file, inventories the Rust packages that perform cryptography, finds the limits that are visible in one place, computes what the target algorithm's keys and signatures do to them, and writes the PQ-Trace documents.
 
 | It finds | Recorded as |
 |---|---|
@@ -14,19 +14,43 @@ State: sprint 2 done. The engine lists and hashes every file, inventories the Ru
 | Key columns in primary keys, unique constraints and indexes | Site, with the default index-entry limit on PostgreSQL and MySQL |
 | Keys in URL query strings | Site, with the commonly cited URL limits |
 
-It computes no sizes and produces no findings yet; that is sprint 3. It traces nothing: what is found by a name says so in the record.
+| From those it computes | Recorded as |
+|---|---|
+| The size of the target's object at each site, against each limit | Finding with before, after, margin and the arithmetic in words, per target |
+| Two different values for one limit | Contradictory finding |
+| A limit whose contents were not traced | Stop |
 
-It reads files only. It never builds or runs the system it examines, and never calls Cargo or git.
+What to know before relying on a report:
+
+- **No finding is established.** The engine cannot emit that status. A document shows it only after a named person read the lines and agreed, in `decisions.toml`.
+- **Every computed finding is conditional** today, because no row of any built-in table has been verified against its source. Each finding lists what it rests on.
+- **It traces nothing.** A key that reaches a limit by another route, or sits in a column whose name does not say so, is not found. The absence of a finding is not the absence of an impact.
+- **It measures its own miss rate** on each system by planting twelve cases in a copy. On the pilot system it misses five. The cases were written by the authors of the detectors, so the figure is marked self-graded.
+- Impact classes I1, I3 and I4 are checked at the sites found. The other eleven are deferred to the assessor.
+
+It reads files only. It never builds or runs the system it examines, and never calls Cargo or git. The self-test copies the system's files to a temporary directory, reads the copy, and removes it.
 
 ## Use
 
 ```
 cargo build --release
 ./target/release/quantumschema assess <path-to-system> --target ML-DSA-44 --also ML-DSA-65,ML-DSA-87 --out <dir-outside-the-system>
+./target/release/quantumschema render <dir>
 ./target/release/quantumschema check <dir>
+./target/release/quantumschema selftest <path-to-system> --target ML-DSA-44
 ```
 
-`assess` writes `<dir>/record.json`. `check` exits 0 if the record is well-formed and adds up, 1 if not, 2 if it cannot be read.
+`assess` writes into `<dir>`:
+
+| File | What |
+|---|---|
+| `record.json` | Everything the run found. The single source of the documents |
+| `decisions.toml` | Everything the method reserves for people, blank. Written once, never overwritten |
+| `01-scope.md` to `06-impact-report.md` | The five PQ-Trace documents |
+
+Fill in `decisions.toml`, then run `render` to write the documents again. `render` refuses decisions made about another revision, or about a use, finding or assumption the record does not have.
+
+`check` exits 0 if the record is well-formed and adds up, 1 if not, 2 if it cannot be read. `selftest` prints which planted cases were found; `assess` runs it too unless `--no-selftest` is given.
 
 ## Layout
 
@@ -38,7 +62,9 @@ cargo build --release
 | `qs-inventory` | `Cargo.toml` and `Cargo.lock` readers; parents; built, not built or unknown |
 | `qs-rust` | Parses Rust source: references, calls, length checks, constants, string literals, test code |
 | `qs-schema` | Reads `CREATE TABLE` and `CREATE INDEX`, and integer settings in configuration files |
-| `qs-cli` | The `quantumschema` command |
+| `qs-calc` | Stage 6 arithmetic: sizes, margins, index entries, URLs, findings |
+| `qs-report` | The five documents, from the record and `decisions.toml` |
+| `qs-cli` | The `quantumschema` command: `assess`, `render`, `check`, `selftest` |
 
 Before committing: `./check.sh` (format, lint with warnings as errors, tests).
 
@@ -51,10 +77,10 @@ The acceptance tests in `crates/qs-cli/tests/relay.rs` read a checkout of the pi
 | Path | What |
 |---|---|
 | `spec/record.schema.json` | Format of `record.json`, the engine's single output |
-| `spec/decisions.example.toml` | Layout of the file a person fills in |
-| `spec/templates/` | The five PQ-Trace documents as templates |
+| `spec/decisions.example.toml` | Layout of `decisions.toml`, filled in for illustration |
+| `spec/templates/` | The five PQ-Trace documents as templates: the specification `qs-report` follows |
 | `spec/example/` | A worked example: three relay findings as a record, and one document rendered by hand |
-| `spec/tools/validate.py` | Stand-in validator until the engine's `check` command exists |
+| `spec/tools/validate.py` | Independent validator of a record against the schema |
 | `spec/tools/build_example.py` | How the example record was produced |
 | `tests/relay/expected.toml` | Acceptance tests for version 0.1 as data |
 

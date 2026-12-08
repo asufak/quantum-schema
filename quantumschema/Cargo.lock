@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "qs-calc"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "qs-data",
  "qs-model",
@@ -229,7 +229,7 @@ dependencies = [
 
 [[package]]
 name = "qs-cli"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "clap",
  "qs-calc",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "qs-data"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "qs-model",
  "serde",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "qs-inventory"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "qs-data",
  "qs-model",
@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "qs-ledger"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "qs-model",
  "sha2",
@@ -271,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "qs-model"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "qs-report"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "qs-calc",
  "qs-model",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "qs-rust"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "qs-schema"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "quote"

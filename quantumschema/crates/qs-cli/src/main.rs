@@ -27,6 +27,19 @@ enum Command {
         /// Where to write the output. Must be outside the system.
         #[arg(long, default_value = "quantumschema-out")]
         out: PathBuf,
+        /// Skip the self-test. The coverage statement then says that no
+        /// miss rate was measured.
+        #[arg(long)]
+        no_selftest: bool,
+    },
+    /// Plant known cases in a copy of the system and report which of them
+    /// are found. The system is only read; the copy is removed afterwards.
+    Selftest {
+        /// Root of the system to examine. It is read, never built or run.
+        path: PathBuf,
+        /// Target algorithm, for example ML-DSA-44.
+        #[arg(long)]
+        target: String,
     },
     /// Write the documents again from record.json and decisions.toml.
     Render {
@@ -47,9 +60,17 @@ fn main() -> ExitCode {
             target,
             also,
             out,
+            no_selftest,
         } => {
             let result = qs_cli::resolve_target(&target, &also)
-                .and_then(|target| qs_cli::assess(&path, target))
+                .and_then(|target| {
+                    let mut record = qs_cli::assess(&path, target.clone())?;
+                    if !no_selftest {
+                        let test = qs_cli::selftest(&path, &record, target)?;
+                        qs_cli::record_selftest(&mut record, &test);
+                    }
+                    Ok(record)
+                })
                 .and_then(|record| {
                     let problems = qs_model::validate(&record);
                     if problems.is_empty() {
@@ -79,6 +100,33 @@ fn main() -> ExitCode {
             }
         }
         Command::Render { dir } => render(&dir),
+        Command::Selftest { path, target } => {
+            let result = qs_cli::resolve_target(&target, &[]).and_then(|target| {
+                let record = qs_cli::assess(&path, target.clone())?;
+                qs_cli::selftest(&path, &record, target)
+            });
+            match result {
+                Ok(test) => {
+                    for r in &test.results {
+                        let mark = if r.found { "found " } else { "MISSED" };
+                        println!("{mark}  {}  ({})", r.what, r.location);
+                    }
+                    for reason in &test.not_planted {
+                        println!("not planted: {reason}");
+                    }
+                    let rate = test.miss_rate();
+                    println!(
+                        "{} of {} planted cases missed. Self-graded: the cases were written by the authors of the detectors.",
+                        rate.missed, rate.planted
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    ExitCode::from(2)
+                }
+            }
+        }
         Command::Check { dir } => match qs_cli::check_dir(&dir) {
             Ok(problems) if problems.is_empty() => {
                 println!("valid");

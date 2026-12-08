@@ -5,9 +5,8 @@
 //! under `pilots/nostr-rs-relay/target`, and are skipped otherwise. They
 //! only read files; the relay is never built or run.
 //!
-//! Expected values come from `tests/relay/expected.toml`, tests A11, A12,
-//! A13, A15 and A16. They were derived by two assessors reading the code,
-//! not by running it.
+//! Expected values come from `tests/relay/expected.toml`, tests A1 to A16.
+//! They were derived by two assessors reading the code, not by running it.
 
 use qs_cli::{assess, resolve_target, write_record};
 use qs_model::{validate, Built, Record};
@@ -296,4 +295,207 @@ fn test_values_in_the_relay_are_not_taken_for_limits() {
         .sites
         .iter()
         .any(|s| s.location.file == "src/info.rs"));
+}
+
+// ---------------------------------------------------------------- sprint 3
+// Sizes, margins, statuses, stops and the documents.
+
+/// The findings at the site that covers a line, in record order.
+fn findings_at<'a>(record: &'a Record, file: &str, line: u32) -> Vec<&'a qs_model::Finding> {
+    let site = &site_at(record, file, line).id;
+    record.findings.iter().filter(|f| &f.site == site).collect()
+}
+
+/// (target, before, after, margin) of each size row of a finding.
+fn sizes(finding: &qs_model::Finding) -> Vec<(&str, i64, i64, i64)> {
+    finding
+        .sizes
+        .iter()
+        .map(|r| (r.target.as_str(), r.before, r.after, r.margin))
+        .collect()
+}
+
+fn stop_at(record: &Record, file: &str, line: u32) -> bool {
+    record.stops.iter().any(|s| {
+        s.location
+            .as_ref()
+            .is_some_and(|l| l.file == file && l.line_start <= line && line <= l.line_end)
+    })
+}
+
+#[test]
+fn a1_margins_of_the_event_signature_and_key() {
+    use qs_model::Status;
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let sig = findings_at(&record, "src/event.rs", 360);
+    assert_eq!(sig.len(), 1);
+    assert_eq!(sizes(sig[0])[0], ("ML-DSA-44", 128, 4840, -4712));
+    assert_eq!(sig[0].status, Status::Conditional);
+    assert!(sig[0]
+        .assumptions
+        .iter()
+        .any(|a| a.contains("secp256k1/schnorr::Signature/from_str")));
+    let key = findings_at(&record, "src/event.rs", 362);
+    assert_eq!(sizes(key[0])[0], ("ML-DSA-44", 64, 2624, -2560));
+    assert_eq!(key[0].status, Status::Conditional);
+}
+
+#[test]
+fn a2_the_unwrapped_parse_is_also_a_finding() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    assert_eq!(findings_at(&record, "src/delegation.rs", 116).len(), 1);
+}
+
+#[test]
+fn a3_the_two_values_of_the_event_size_limit_are_contradictory() {
+    use qs_model::Status;
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    for line in [328, 329, 330] {
+        let found = findings_at(&record, "src/config.rs", line);
+        assert_eq!(found.len(), 1, "line {line}");
+        assert_eq!(found[0].status, Status::Contradictory);
+        assert!(found[0].arithmetic.contains("262,144 bytes"));
+        assert!(found[0].arithmetic.contains("131,072 bytes"));
+        let files: Vec<&str> = found[0]
+            .lines_to_read
+            .iter()
+            .map(|l| l.file.as_str())
+            .collect();
+        assert!(files.contains(&"src/config.rs") && files.contains(&"config.toml"));
+    }
+    assert_eq!(record.coverage.findings_by_status.contradictory, 3);
+}
+
+#[test]
+fn a4_a5_capacity_under_the_event_and_message_limits_is_a_stop() {
+    // How many p tags or authors fit needs what is inside the event to be
+    // traced. Version 0.1 says so with a stop and computes nothing.
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    for line in [328, 329, 330] {
+        assert!(stop_at(&record, "src/config.rs", line), "line {line}");
+    }
+    assert!(!record
+        .findings
+        .iter()
+        .any(|f| f.arithmetic.contains("2,633") || f.arithmetic.contains("2,627")));
+}
+
+#[test]
+fn a6_index_entry_sizes_and_margins() {
+    use qs_model::Status;
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let found = findings_at(&record, "src/repo/postgres_migration.rs", 298);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        sizes(found[0]),
+        [
+            ("ML-DSA-44", 80, 2640, 64),
+            ("ML-DSA-65", 80, 3920, -1216),
+            ("ML-DSA-87", 80, 5200, -2496)
+        ]
+    );
+    assert_eq!(found[0].status, Status::Conditional);
+    let violated: Vec<_> = found[0].sizes.iter().map(|r| r.violated).collect();
+    assert_eq!(violated, [Some(false), Some(true), Some(true)]);
+}
+
+#[test]
+fn a7_the_tag_index_is_not_reported_in_this_version() {
+    // The tag table's value column holds keys among other things, under a
+    // name that says nothing. Nothing is traced, so there is neither a
+    // site nor a stop for it. This test pins the gap; when tracing finds
+    // the index, it fails and is replaced by the real expectation.
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let in_tag_table = |l: &qs_model::Location| {
+        l.file == "src/repo/postgres_migration.rs" && (116..=124).contains(&l.line_start)
+    };
+    assert!(!record.sites.iter().any(|s| in_tag_table(&s.location)));
+    assert!(!record
+        .stops
+        .iter()
+        .any(|s| s.location.as_ref().is_some_and(in_tag_table)));
+    assert!(record.coverage.tools[0]
+        .blind_spots
+        .iter()
+        .any(|b| b.contains("Nothing is traced")));
+}
+
+#[test]
+fn a8_path_and_query_length_with_the_key() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let found = findings_at(&record, "src/server.rs", 517);
+    assert_eq!(found.len(), 2, "one per URL limit");
+    for f in &found {
+        assert_eq!(f.sizes[0].after, 2640);
+        assert_eq!(f.status, qs_model::Status::Conditional);
+        assert_eq!(f.impact_class, "I4");
+    }
+}
+
+#[test]
+fn a9_capacity_under_the_nip05_cap_is_a_stop() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    assert!(stop_at(&record, "src/nip05.rs", 227));
+    assert!(findings_at(&record, "src/nip05.rs", 227).is_empty());
+}
+
+#[test]
+fn a14_classes_the_engine_does_not_check_are_deferred() {
+    use qs_model::ClassState;
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    assert_eq!(record.impact_classes.len(), 14);
+    for class in ["I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I14"] {
+        let entry = record
+            .impact_classes
+            .iter()
+            .find(|c| c.class == class)
+            .unwrap();
+        assert_eq!(entry.state, ClassState::Deferred, "{class}");
+        assert!(!entry.reason.is_empty());
+    }
+    // Nothing is ever marked not applicable by the engine: that is a
+    // person's judgement.
+    assert!(record
+        .impact_classes
+        .iter()
+        .all(|c| c.state != ClassState::NotApplicable));
+}
+
+#[test]
+fn the_documents_render_from_the_relay_record() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let out = std::env::temp_dir().join(format!("qs-relay-docs-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out);
+    write_record(&record, &path, &out).unwrap();
+    let rendered = qs_cli::render_dir(&out).unwrap();
+    assert_eq!(rendered.documents.len(), 5);
+    let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
+    assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
+    assert!(report.contains("| Findings | 0 established · 0 provisional · 8 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains(
+        "57 in scope = 2 read in full + 0 in part + 35 searched + 0 skipped + 20 not examined"
+    ));
+    fs::remove_dir_all(&out).unwrap();
+}
+
+#[test]
+fn the_self_test_on_the_relay_misses_five_of_twelve() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let target = resolve_target("ML-DSA-44", &[]).unwrap();
+    let test = qs_cli::selftest(&path, &record, target).unwrap();
+    let rate = test.miss_rate();
+    assert_eq!((rate.planted, rate.missed, rate.self_graded), (12, 5, true));
+    // The checkout is only read: nothing planted is left in it.
+    assert!(!path.join(qs_cli::PLANT_DIR).exists());
 }
