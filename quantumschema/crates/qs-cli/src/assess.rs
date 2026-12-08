@@ -39,6 +39,14 @@ pub const ASSET_SOURCES: &[&str] = &[
 
 /// Examines the system at `root` and returns its record.
 pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
+    assess_named(root, target, None)
+}
+
+/// As [`assess`], with the name to give the system. Without one it is
+/// the name of the package in the root manifest, and failing that the
+/// name of the directory. The name is a label for people; the revision
+/// is what identifies the system.
+pub fn assess_named(root: &Path, target: Target, name: Option<&str>) -> Result<Record, String> {
     let mut builder =
         LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     let mut inventory = inventory_dependencies(&mut builder);
@@ -88,7 +96,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
 
     let ledger = builder.finish();
     let incidental_count = inventory.incidental.len() as u64;
-    let system = describe_system(root, &ledger);
+    let system = describe_system(root, &ledger, name);
 
     let impact_classes = impact_class_states(&findings);
 
@@ -173,11 +181,22 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
 ///
 /// Without a git checkout the revision is a hash over every path and file
 /// hash in the ledger, so that it still identifies the exact inputs.
-fn describe_system(root: &Path, ledger: &qs_model::Ledger) -> System {
-    let name = root
-        .canonicalize()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+fn describe_system(root: &Path, ledger: &qs_model::Ledger, given: Option<&str>) -> System {
+    let from_manifest = || {
+        let text = std::fs::read_to_string(root.join(crate::MANIFEST_FILE)).ok()?;
+        qs_inventory::parse_manifest(&text).ok()?.package_name
+    };
+    let from_directory = || {
+        root.canonicalize()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+    };
+    let name = given
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .or_else(from_manifest)
+        .or_else(from_directory)
         .unwrap_or_else(|| "unnamed".to_string());
     match git_revision(root) {
         Some(revision) => System {

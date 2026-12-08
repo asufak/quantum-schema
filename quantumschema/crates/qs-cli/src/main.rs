@@ -27,6 +27,11 @@ enum Command {
         /// Where to write the output. Must be outside the system.
         #[arg(long, default_value = "quantumschema-out")]
         out: PathBuf,
+        /// What to call the system in the record and the documents.
+        /// Default: the package named in its root Cargo.toml, or else
+        /// the name of its directory.
+        #[arg(long)]
+        name: Option<String>,
         /// Skip the self-test. The coverage statement then says that no
         /// miss rate was measured.
         #[arg(long)]
@@ -78,11 +83,12 @@ fn main() -> ExitCode {
             target,
             also,
             out,
+            name,
             no_selftest,
         } => {
             let result = qs_cli::resolve_target(&target, &also)
                 .and_then(|target| {
-                    let mut record = qs_cli::assess(&path, target.clone())?;
+                    let mut record = qs_cli::assess_named(&path, target.clone(), name.as_deref())?;
                     if !no_selftest {
                         let test = qs_cli::selftest(&path, &record, target)?;
                         qs_cli::record_selftest(&mut record, &test);
