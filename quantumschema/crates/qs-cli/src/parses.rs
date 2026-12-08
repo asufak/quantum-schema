@@ -52,6 +52,7 @@ pub fn detect_fixed_size_parses(sources: &Sources, inventory: &mut Inventory) ->
                 encoding: row.encoding,
                 multiplicity: Multiplicity::single(),
                 enclosing: None,
+                today: None,
                 evidence: Evidence::located(),
             });
             inventory.add_constraint(Constraint {

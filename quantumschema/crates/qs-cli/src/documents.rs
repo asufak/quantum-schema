@@ -98,6 +98,7 @@ pub fn detect_documents(sources: &Sources, inventory: &mut Inventory) -> Documen
                         bounded_by: BoundedBy::Unknown,
                     },
                     enclosing: Some(document.name.clone()),
+                    today: None,
                     evidence: Evidence::located(),
                 });
                 let Some(builder) = builder else { continue };

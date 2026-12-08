@@ -132,6 +132,70 @@ Project licence MIT. All engine code is written from scratch. Third-party crates
 | SQL | Hand-written reader for `CREATE TABLE`, `CREATE INDEX`, `ALTER TABLE ADD` | Avoids an Apache-only dependency and covers what migrations contain. Default unless the owner prefers a library |
 | CLI, JSON, hashing | `clap`, `serde`, `serde_json`, `sha2` | Licences to confirm |
 
+### 5.6 Tracing from sources to sinks (decided 2026-12-08, replaces the tracing of sprints 4 to 8)
+
+Sprint 9 measured the engine on systems it was not built against and found none of the impacts on the answer sheets (`measurement-sprint-9.md`). The tracing built so far has one starting point, a parse into a fixed-size library type, and reports only where a limit is found. The owner chose to rebuild it. This section is the design; code follows it.
+
+**The question the engine answers.** For each cryptographic object the system makes or receives: where does it go, in what encoding, how many at once, and what bounds it there? A place with a limit gives a margin. A place without one gives a growth figure. Both are findings. A place the engine cannot reach is a stop.
+
+**Sources.** A source is a call that produces an object:
+
+| Kind | Example | Comes from |
+|---|---|---|
+| Made | a signing call; a key generation | sources table, per package |
+| Parsed | a parse into a fixed-size library type | known-types table (as today) |
+| Received | a field of a protocol message; a token read from a header | protocol table (as today) |
+
+A source row names the package, the function or method, the object and, where the algorithm fixes it, the size today. A function is matched by its path through the file's imports. A method is matched only when the value it is called on is known, from a declared type, to come from the same package; the site says how the match was made. Types are not inferred beyond declarations.
+
+**The value-flow graph.** Built once per function from the syntax tree. Nodes are places a value can be: a local name, a parameter, a field of a named type, the result of a call, an argument position of a call, the function's result. Edges say the value at one place is the value at another, or is made from it by a named step. Closures are read as part of the function that holds them.
+
+**Steps along the way**, each from a table and each changing what is known:
+
+| Step | Effect |
+|---|---|
+| Same value (`clone`, `as_ref`, `?`, a borrow, a conversion between byte containers) | nothing |
+| Encoder (hex, Base64, base64url, Base58, PEM) | the size is recomputed for the encoding |
+| Formatted or joined into text | the object is now part of a longer value; the literal text around it is counted where it is written, and the finding says the rest is not |
+| Collected or repeated (`map` over a list, a join with a separator) | a multiplicity: how many, and what bounds the number, if a bound is found |
+| Placed in a struct field | every read of that field of that type carries it (by field, not by instance: stated as an assumption) |
+| Passed to one of the system's own functions | continues in the callee's parameter |
+| Returned | continues at every call of the function |
+
+**Sinks.** Where the value leaves the code the engine reads:
+
+| Sink | Recognised by | Limit set against it |
+|---|---|---|
+| HTTP header | an insert into a header map, a header on a request or response builder | the system's own, if any; else the Annex A default for a header, marked as another party's |
+| URL | as today | the system's own; else the Annex A default |
+| Query parameter, then column | as today (the query's text names the column) | the column's type, an index entry |
+| Response or request body | a value serialised into a body | the system's own limit, if any |
+| Log, cache, file, queue | a table of calls | none by default: growth |
+
+**Stops.** The value is passed to a function the engine cannot read, a method is called on it that no table names, it enters a trait object or a generic, or a type would have to be inferred. The stop names the object, the place and the call. No guess is made about what happens beyond it.
+
+**Findings.**
+
+- At a sink or a holder with a limit: size before and after, margin, as today.
+- At a sink with no limit: size before and after and the factor, status conditional, saying that nothing bounds it there. New.
+- At a fixed-size holder: as today.
+
+**What is kept.** The inventory, the limit finders, the size arithmetic, the protocol table, the SQL reader, the documents, the exports and the MCP server. The per-detector fact collection in `qs-rust/src/flow.rs` stays until each detector is moved onto the graph; nothing is removed before its replacement passes the same tests on the first system.
+
+**What is not attempted in this design.** Closed lists of algorithms (#110) are a separate detector. Lifetimes, certificates and configuration are outside a size engine.
+
+**How it is judged.** Svix and rauthy are graded again after each stage, knowing work is aimed at them. A fourth system, Radicle Heartwood, has an answer sheet written before the rebuild; the engine is not run on it until the owner asks.
+
+**Order of work.**
+
+1. Sources table; every source call is a site (#116, #117).
+2. The value-flow graph (#118).
+3. Forward following through locals, same-value steps, encoders and formatting, inside one function (#119).
+4. Across the system's own functions: arguments and results (#119).
+5. Sinks, with default limits for headers; findings without a limit (#120, #109, #111).
+6. Struct fields; multiplicity.
+7. The older detectors moved onto the graph.
+
 ## 6. Milestones and tasks
 
 Each milestone ends with: tests passing, a short note of what was built and what was not, and the owner's review before the next starts.
@@ -212,7 +276,8 @@ Each milestone ends with: tests passing, a short note of what was built and what
 | 7 | Integration | MCP server; CycloneDX and SARIF output | 3–5 days |
 | 8 | Breadth | Second system (rauthy): done 2026-12-08, see `pilot-2-rauthy.md` | 2–4 weeks each |
 | 9 | Measurement | Answer sheets and gradings on two systems: done 2026-12-08, see `measurement-sprint-9.md` | |
-| 10 | To be decided | A second language is set aside: on a system not seen before the engine found none of the impacts in its first language | |
+| 10 | Tracing from sources to sinks | Sources table, value-flow graph, forward following, header, query and log sinks: done 2026-12-08, see `measurement-sprint-10.md`. Not done: moving the older detectors onto the graph; body, database and cache sinks | |
+| 11 | To be decided | The held-out grading, when the owner asks for it, decides what follows | |
 
 ## 7. Estimate
 
@@ -310,7 +375,8 @@ One-week sprints. Each ends with a demo on the relay, tests passing, and the own
 | **7** (done 2026-12-08) | It plugs in | Milestone 7: MCP server on a small JSON-RPC layer of its own, seven read-only tools (#75 to #79); CycloneDX 1.6 (#80) and SARIF 2.1.0 (#81), validated against the published schemas (#82) | An assistant calls the engine and explains a finding: done on 2026-12-08 on the pilot system's record. A separate assistant session with this server as its only tools made six calls (summary, coverage, findings and stops of one file, two findings explained) and gave the sizes, margins, status, assumptions and coverage as the record holds them. One run, one question; it showed that the lines to read are short of what a traced finding rests on (#86). Open: one asset per algorithm (#84) |
 | **8** (done 2026-12-08) | It generalises, in part | Second system, rauthy (#87): workspace (#88), system name (#89), units in limit names (#90), sizes from the protocol table (#91), tables made from a query (#92), a token's length limit (#93), package rows (#95), grouped stops (#96) | Report on a system the engine was not built against: `pilot-2-rauthy.md`. First run 1 finding, a false lead; after the sprint the token limit is found, 3,778 characters to spare with ML-DSA-65. No hand-made ground truth for this system. Open: #94 |
 | **9** (done 2026-12-08) | It is measured | Grading rules (#99); answer sheets for a third system, the Svix server (#100), and for rauthy (#101), by readers that had not seen the engine; gradings (#102, #103); report (#104). Two defects fixed (#105, #106) | `measurement-sprint-9.md`: 0 of 16 found on the system never seen, 1 of 17 on rauthy. Causes recorded as #107 to #112. The second language is set aside until the owner decides between rebuilding the tracing from sources and sinks and narrowing the claim |
-| **10+** | Decided by the owner after sprint 9 | | Both sheets graded again after any change; a third sheet written before it |
+| **10** (done 2026-12-08) | It follows what the system makes | Design (#115); sources table (#116) and source sites (#117); value-flow graph (#118); forward following (#119); header, query and log sinks, another party's default limit, growth with no limit (#120, #109, #111); known-type rows (#107); held-out sheet written first (#114) | Both sheets graded again (#121): 3 of 33 found, was 1; the two systems are no longer unseen |
+| **11+** | Decided by the owner after the held-out grading | | The held-out sheet graded once, when the owner asks |
 
 Buffer: sprint 2 is the likeliest to spill into sprint 3. If it does, version 0.1 lands at the end of sprint 4 and the rest moves by a week.
 

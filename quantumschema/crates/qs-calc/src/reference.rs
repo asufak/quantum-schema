@@ -123,6 +123,7 @@ mod tests {
             encoding: Encoding::Hex,
             multiplicity: Multiplicity::single(),
             enclosing: None,
+            today: None,
             evidence: Evidence::located(),
         }
     }

@@ -51,3 +51,20 @@ fn a_size_today_that_is_not_known_is_null() {
     assert_eq!(again, record);
     assert_eq!(qs_model::validate(&again), Vec::<String>::new());
 }
+
+/// A site can say what its object is today; a record without the field
+/// reads as before.
+#[test]
+fn a_site_can_carry_the_size_of_its_object_today() {
+    let mut record: Record = serde_json::from_str(EXAMPLE).unwrap();
+    assert!(record.sites.iter().all(|s| s.today.is_none()));
+    record.sites[0].today = Some(qs_model::Today {
+        bytes: 64,
+        algorithm: "Ed25519".into(),
+    });
+    let written = serde_json::to_value(&record).unwrap();
+    assert_eq!(written["sites"][0]["today"]["bytes"], 64);
+    assert!(written["sites"][1].get("today").is_none());
+    let again: Record = serde_json::from_value(written).unwrap();
+    assert_eq!(again, record);
+}

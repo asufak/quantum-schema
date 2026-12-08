@@ -41,6 +41,7 @@ pub(crate) fn container_site(location: Location, name: &str, basis: String) -> S
             bounded_by: BoundedBy::Bytes,
         },
         enclosing: None,
+        today: None,
         evidence: Evidence::located(),
     }
 }

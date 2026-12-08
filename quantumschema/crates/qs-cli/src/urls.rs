@@ -142,6 +142,7 @@ pub fn detect_url_sites(sources: &Sources, inventory: &mut Inventory) -> u64 {
                         ..Multiplicity::single()
                     },
                     enclosing: Some(format!("URL query string: {shown}")),
+                    today: None,
                     evidence: Evidence::located(),
                 });
                 for row in &limits {

@@ -127,6 +127,7 @@ pub fn link_values_to_columns(placed: &[PlacedValue], inventory: &mut Inventory)
                     ..Multiplicity::single()
                 },
                 enclosing: Some(column.enclosing.clone()),
+                today: None,
                 evidence: Evidence::located(),
             });
             inventory.indexed[index].site = Some(site.clone());
