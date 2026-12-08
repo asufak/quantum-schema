@@ -7,3 +7,6 @@ mod lock;
 pub use lock::*;
 
 mod graph;
+
+mod manifest;
+pub use manifest::*;
