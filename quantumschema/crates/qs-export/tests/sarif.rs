@@ -10,8 +10,23 @@ fn record() -> Record {
     serde_json::from_str(EXAMPLE).expect("the example record")
 }
 
-fn results(log: &Value) -> &Vec<Value> {
-    log["runs"][0]["results"].as_array().unwrap()
+/// The results that are findings; the stops follow them.
+fn results(log: &Value) -> Vec<&Value> {
+    log["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["ruleId"] != qs_export::STOP_RULE)
+        .collect()
+}
+
+fn stops(log: &Value) -> Vec<&Value> {
+    log["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["ruleId"] == qs_export::STOP_RULE)
+        .collect()
 }
 
 #[test]
@@ -82,7 +97,7 @@ fn a_rule_per_impact_class_in_the_methods_order_and_every_result_points_at_one()
         .as_array()
         .unwrap();
     let ids: Vec<&str> = rules.iter().map(|r| r["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["PQT-I1", "PQT-I4", "PQT-I13"]);
+    assert_eq!(ids, ["PQT-I1", "PQT-I4", "PQT-I13", "PQT-STOP"]);
     assert_eq!(rules[1]["name"], "TransportLimits");
     assert!(rules[0]["fullDescription"]["text"]
         .as_str()
@@ -167,4 +182,59 @@ fn a_path_is_written_as_a_uri_reference() {
     );
     // No line known: the file is named and no region is given.
     assert!(place.get("region").is_none());
+}
+
+#[test]
+fn each_stop_is_a_result_put_to_review_after_the_findings() {
+    let mut record = record();
+    let mut nowhere = record.stops[0].clone();
+    nowhere.id = "T-2".to_string();
+    nowhere.location = None;
+    nowhere.use_id = Some("U-1".to_string());
+    record.stops.push(nowhere);
+    let log = sarif(&record);
+    let all = log["runs"][0]["results"].as_array().unwrap();
+    assert_eq!(all.len(), record.findings.len() + 2);
+    let stops = stops(&log);
+    let first = stops[0];
+    let stop = &record.stops[0];
+    assert_eq!(
+        (first["kind"].clone(), first["level"].clone()),
+        (json!("review"), json!("none"))
+    );
+    assert_eq!(first["properties"]["stop"], "T-1");
+    assert!(first["message"]["text"]
+        .as_str()
+        .unwrap()
+        .ends_with(&stop.note));
+    assert!(first["message"]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("Not followed (opaque component): "));
+    assert_eq!(
+        first["locations"][0]["physicalLocation"]["region"]["startLine"],
+        stop.location.as_ref().unwrap().line_start
+    );
+    // A stop without a place has no location, and says which use it is about.
+    assert!(stops[1].get("locations").is_none());
+    assert_eq!(stops[1]["properties"]["use"], "U-1");
+    let rules = log["runs"][0]["tool"]["driver"]["rules"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        rules[first["ruleIndex"].as_u64().unwrap() as usize]["id"],
+        "PQT-STOP"
+    );
+}
+
+#[test]
+fn a_record_without_stops_has_no_stop_rule() {
+    let mut record = record();
+    record.stops.clear();
+    let log = sarif(&record);
+    let rules = log["runs"][0]["tool"]["driver"]["rules"]
+        .as_array()
+        .unwrap();
+    assert!(rules.iter().all(|r| r["id"] != "PQT-STOP"));
+    assert!(stops(&log).is_empty());
 }

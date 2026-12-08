@@ -11,7 +11,7 @@
 //! revision and not where the repository lives), no fingerprints, no
 //! invocation, no fixes.
 
-use qs_model::{Finding, Location, Record, Status};
+use qs_model::{Finding, Location, Record, Status, Stop};
 use serde_json::{json, Value};
 
 pub const SARIF_VERSION: &str = "2.1.0";
@@ -22,7 +22,7 @@ pub const SARIF_SCHEMA: &str =
 /// examined system. Its own address is not given; the record has none.
 const ROOT: &str = "SRCROOT";
 
-/// The fourteen impact classes of PQ-Trace (section 5.2): number, name
+/// The fourteen impact classes of PQ-Trace (section 5): number, name
 /// for a rule, and the question the class asks.
 const CLASSES: &[(&str, &str, &str)] = &[
     ("I1", "Capacity", "Does every buffer, field, column, cache entry, queue message and file format that holds the object have room for the new size?"),
@@ -40,6 +40,9 @@ const CLASSES: &[(&str, &str, &str)] = &[
     ("I13", "FramingAndProtocolDynamics", "Does any code assume the object arrives in one packet, read, record or message, or does the larger object cross a budget, ratio or timer?"),
     ("I14", "Prerequisites", "Does the target algorithm require a newer protocol version, library, hardware or operating system than is deployed?"),
 ];
+
+/// The rule every stop is reported under.
+pub const STOP_RULE: &str = "PQT-STOP";
 
 fn rule_id(class: &str) -> String {
     format!("PQT-{class}")
@@ -189,7 +192,41 @@ fn result(record: &Record, finding: &Finding, classes: &[String]) -> Value {
     out
 }
 
-/// The record's findings as a SARIF log with one run.
+fn stop_rule() -> Value {
+    json!({
+        "id": STOP_RULE,
+        "name": "NotFollowed",
+        "shortDescription": { "text": "A place the engine could not continue" },
+        "fullDescription": {
+            "text": "The engine stopped here and says why. A stop is not a finding and not a guess: nothing was computed past this point. Until a person has looked, the absence of a finding here shows nothing.",
+        },
+    })
+}
+
+/// A stop as a result put to review. It has no level: nothing was found
+/// to fail. It is in the log so that a reader of the results also sees
+/// where the engine did not look.
+fn stop_result(stop: &Stop, rule_index: usize) -> Value {
+    let mut out = json!({
+        "ruleId": STOP_RULE,
+        "ruleIndex": rule_index,
+        "kind": "review",
+        "level": "none",
+        "message": {
+            "text": format!("Not followed ({}): {}", word(&stop.reason).replace('_', " "), stop.note),
+        },
+        "properties": { "stop": stop.id, "reason": stop.reason },
+    });
+    if let Some(location) = &stop.location {
+        out["locations"] = json!([physical(location)]);
+    }
+    if let Some(use_id) = &stop.use_id {
+        out["properties"]["use"] = json!(use_id);
+    }
+    out
+}
+
+/// The record's findings and stops as a SARIF log with one run.
 pub fn sarif(record: &Record) -> Value {
     // One rule per impact class that has a finding, in the method's order.
     let mut classes: Vec<String> = Vec::new();
@@ -203,11 +240,17 @@ pub fn sarif(record: &Record) -> Value {
             classes.push(finding.impact_class.clone());
         }
     }
-    let results: Vec<Value> = record
+    let mut results: Vec<Value> = record
         .findings
         .iter()
         .map(|finding| result(record, finding, &classes))
         .collect();
+    let mut rules = rules(&classes);
+    if !record.stops.is_empty() {
+        let index = rules.len();
+        rules.push(stop_rule());
+        results.extend(record.stops.iter().map(|stop| stop_result(stop, index)));
+    }
     json!({
         "$schema": SARIF_SCHEMA,
         "version": SARIF_VERSION,
@@ -216,7 +259,7 @@ pub fn sarif(record: &Record) -> Value {
                 "driver": {
                     "name": record.tool.name,
                     "version": record.tool.version,
-                    "rules": rules(&classes),
+                    "rules": rules,
                 },
             },
             "results": results,
