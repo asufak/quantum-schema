@@ -18,3 +18,6 @@ pub use status::*;
 
 mod impact;
 pub use impact::*;
+
+mod scope;
+pub use scope::*;
