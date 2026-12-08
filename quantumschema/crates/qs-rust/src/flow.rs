@@ -19,6 +19,7 @@ use crate::structs::innermost;
 use crate::ParsedFile;
 use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet};
+use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{BinOp, Expr, Pat};
@@ -491,6 +492,57 @@ impl FlowCollector {
                 Some((origin, through))
             }
             other => self.open.last()?.derived.get(&single_name(other)?).cloned(),
+        }
+    }
+
+    /// Names written inside the format string itself: `{pubkey}` and
+    /// `{pubkey:?}` in `format!("key {pubkey}")`.
+    fn captured(&mut self, kind: UseKind, arguments: &Punctuated<Expr, syn::Token![,]>) {
+        let Some(text) = arguments.iter().find_map(|a| match unwrapped(a) {
+            Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(text),
+                ..
+            }) => Some(text),
+            _ => None,
+        }) else {
+            return;
+        };
+        let line = text.span().start().line as u32;
+        let value = text.value();
+        let mut rest = value.as_str();
+        while let Some(open) = rest.find('{') {
+            rest = &rest[open + 1..];
+            // `{{` is a brace, not a placeholder.
+            if let Some(after) = rest.strip_prefix('{') {
+                rest = after;
+                continue;
+            }
+            let end = rest.find(['}', ':']).unwrap_or(rest.len());
+            let name = &rest[..end];
+            rest = &rest[end..];
+            let is_name = name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !is_name {
+                continue;
+            }
+            let Ok(expr) = syn::parse_str::<Expr>(name) else {
+                continue;
+            };
+            let Some((origin, through)) = self.carried(&expr) else {
+                continue;
+            };
+            if let Some(state) = self.open.last_mut() {
+                state.function.used.push(Used {
+                    line,
+                    kind,
+                    origin,
+                    through,
+                    query: None,
+                });
+            }
         }
     }
 
@@ -1095,6 +1147,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
             };
             if let Some(kind) = kind {
                 self.put_to_use(kind, arguments.iter());
+                self.captured(kind, &arguments);
             }
             for argument in &arguments {
                 self.visit_expr(argument);
@@ -1699,5 +1752,18 @@ fn handle(m: String, settings: &Settings) {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_name_written_inside_the_format_string_is_a_use() {
+        let source = "fn show(e: &Event) -> String {\n    let author = &e.pubkey;\n    info!(\"from {author:?}, {{author}} {0} {missing}\", 1);\n    format!(\"nostr:{author}\")\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let uses: Vec<(u32, UseKind)> = f.used.iter().map(|u| (u.line, u.kind)).collect();
+        assert_eq!(uses, [(3, UseKind::Logged), (4, UseKind::Formatted)]);
+        assert!(f.used.iter().all(|u| u.origin
+            == Origin::Field {
+                owner: "Event".to_string(),
+                name: "pubkey".to_string()
+            }));
     }
 }
