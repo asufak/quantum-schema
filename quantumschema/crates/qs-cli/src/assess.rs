@@ -39,7 +39,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let mut builder =
         LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     let mut inventory = inventory_dependencies(&mut builder);
-    let source = find_source_references(&mut builder, &mut inventory);
+    let (source, _sources) = find_source_references(&mut builder, &mut inventory);
 
     let ledger = builder.finish();
     let system = describe_system(root, &ledger);

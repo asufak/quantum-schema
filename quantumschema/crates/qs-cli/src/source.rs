@@ -4,7 +4,7 @@
 use crate::Inventory;
 use qs_ledger::{locate, LedgerBuilder};
 use qs_model::{Examined, Location, Stop, StopReason};
-use qs_rust::find_references;
+use qs_rust::ParsedFile;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Counts for the coverage statement.
@@ -18,6 +18,28 @@ pub struct SourceSummary {
     pub glob_imports: u64,
 }
 
+/// One parsed source file, kept for the detectors.
+pub struct SourceFile {
+    pub bytes: Vec<u8>,
+    pub parsed: ParsedFile,
+}
+
+/// Every Rust file that parsed, by path, and what the system's source may
+/// name: each directly used cryptographic crate with the index of its use.
+#[derive(Default)]
+pub struct Sources {
+    pub files: BTreeMap<String, SourceFile>,
+    pub watched: BTreeSet<String>,
+    pub use_of_crate: BTreeMap<String, usize>,
+}
+
+impl Sources {
+    /// A location for lines of a parsed file, with a hash of those lines.
+    pub fn locate(&self, path: &str, start: u32, end: u32) -> Option<Location> {
+        locate(path, &self.files.get(path)?.bytes, start, end)
+    }
+}
+
 /// Parses every `.rs` file inside the boundary and adds each reference to a
 /// directly used cryptographic package to that package's use.
 ///
@@ -28,12 +50,12 @@ pub struct SourceSummary {
 pub fn find_source_references(
     builder: &mut LedgerBuilder,
     inventory: &mut Inventory,
-) -> SourceSummary {
+) -> (SourceSummary, Sources) {
     let mut summary = SourceSummary::default();
     let by_ident: BTreeMap<String, usize> = inventory.direct.iter().cloned().collect();
     let watched: BTreeSet<String> = by_ident.keys().cloned().collect();
     let mut found: BTreeMap<usize, BTreeSet<(String, u32)>> = BTreeMap::new();
-    let mut contents: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut files: BTreeMap<String, SourceFile> = BTreeMap::new();
 
     for path in builder.paths().into_iter().filter(|p| p.ends_with(".rs")) {
         let Ok(bytes) = builder.read(&path) else {
@@ -41,9 +63,10 @@ pub fn find_source_references(
         };
         let parsed = std::str::from_utf8(&bytes)
             .map_err(|e| e.to_string())
-            .and_then(|text| find_references(text, &watched));
+            .and_then(ParsedFile::parse);
         match parsed {
-            Ok(file) => {
+            Ok(parsed) => {
+                let file = parsed.references(&watched);
                 builder.mark(&path, Examined::Searched, None);
                 summary.files_searched += 1;
                 summary.opaque_macros += file.opaque_macros.len() as u64;
@@ -62,7 +85,7 @@ pub fn find_source_references(
                         }
                     }
                 }
-                contents.insert(path, bytes);
+                files.insert(path, SourceFile { bytes, parsed });
             }
             Err(error) => {
                 summary.files_not_parsed += 1;
@@ -83,9 +106,16 @@ pub fn find_source_references(
     for (index, places) in found {
         let located: Vec<Location> = places
             .iter()
-            .filter_map(|(path, line)| locate(path, &contents[path], *line, *line))
+            .filter_map(|(path, line)| locate(path, &files[path].bytes, *line, *line))
             .collect();
         inventory.uses[index].locations.extend(located);
     }
-    summary
+    (
+        summary,
+        Sources {
+            files,
+            watched,
+            use_of_crate: by_ident,
+        },
+    )
 }
