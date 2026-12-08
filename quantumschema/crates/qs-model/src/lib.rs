@@ -33,3 +33,6 @@ pub use coverage::*;
 
 mod record;
 pub use record::*;
+
+mod validate;
+pub use validate::validate;
