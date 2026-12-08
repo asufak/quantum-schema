@@ -193,3 +193,62 @@ mod length_leads {
         assert!(record().findings.is_empty());
     }
 }
+
+mod size_limits {
+    use super::*;
+    use qs_model::{ConstraintSource, Object, Operator, Unit};
+
+    const FILE: &str = "src/config.rs";
+
+    #[test]
+    fn a_default_written_as_a_shift_is_evaluated() {
+        let record = record();
+        let found = constraints_at(&record, FILE, "PLANT:code-limit");
+        let code: Vec<_> = found
+            .iter()
+            .filter(|c| c.source == ConstraintSource::Code)
+            .collect();
+        assert_eq!(code.len(), 1);
+        assert_eq!(
+            (code[0].operator, code[0].value, code[0].unit),
+            (Operator::AtMost, 262_144, Unit::Bytes)
+        );
+        assert!(code[0].location.is_some());
+    }
+
+    #[test]
+    fn a_limit_is_a_container_tied_to_no_use_and_says_why() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:code-limit");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == FILE && s.location.line_start == line)
+            .unwrap();
+        assert_eq!(site.object, Object::Container);
+        assert_eq!(site.use_id, None);
+        assert!(site.basis.as_deref().unwrap().contains("max_event_bytes"));
+    }
+
+    #[test]
+    fn a_constant_inside_a_function_is_found() {
+        let record = record();
+        assert_eq!(
+            constraints_at(&record, FILE, "PLANT:const-limit")[0].value,
+            1_048_576
+        );
+    }
+
+    #[test]
+    fn numbers_that_are_not_size_limits_are_left_alone() {
+        let record = record();
+        for marker in [
+            "NEAR:not-a-size",
+            "NEAR:no-bound-word",
+            "NEAR:zero-means-unlimited",
+            "NEAR:const-not-a-limit",
+        ] {
+            no_site_at(&record, FILE, marker);
+        }
+    }
+}

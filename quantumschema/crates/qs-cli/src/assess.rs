@@ -45,6 +45,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let (source, sources) = find_source_references(&mut builder, &mut inventory);
     detect_fixed_size_parses(&sources, &mut inventory);
     crate::detect_length_leads(&sources, &mut inventory);
+    let _code_limits = crate::detect_code_limits(&sources, &mut inventory);
 
     let ledger = builder.finish();
     let incidental_count = inventory.incidental.len() as u64;
