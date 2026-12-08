@@ -19,6 +19,16 @@ CREATE INDEX event_pub_key_idx ON "event" (pub_key); -- PLANT:pg-index
 CREATE INDEX event_kind_idx ON "event" (kind); -- NEAR:pg-index-not-a-key
 CREATE INDEX event_sig_hash_idx ON "event" USING hash (sig); -- PLANT:pg-hash-index
 "#,
+        r#"
+-- Who an event mentions. Neither column is named for a key.
+CREATE TABLE "mention" (
+    event_id bytea NOT NULL,
+    target bytea NOT NULL,
+    note text
+);
+CREATE INDEX mention_target_idx ON mention (target); -- PLANT:pg-index-traced
+CREATE INDEX mention_note_idx ON mention (note); -- NEAR:pg-index-nothing-traced-to
+"#,
     ]
 }
 

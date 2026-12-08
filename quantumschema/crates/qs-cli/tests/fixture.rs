@@ -834,7 +834,10 @@ mod fields {
         );
         let basis = bound.basis.as_deref().unwrap();
         assert!(basis.contains("after hex::decode, then ok"), "{basis}");
-        assert!(basis.contains("Which column the parameter goes to was not worked out"));
+        assert!(
+            basis.contains("which writes it to column pub_key of table event"),
+            "{basis}"
+        );
 
         let sig = field_site(&record, "src/filter.rs", "PLANT:used-sig");
         assert_eq!(
@@ -857,8 +860,8 @@ mod fields {
             .iter()
             .filter(|s| matches!(s.action, Action::Transport | Action::Log))
             .collect();
-        // Four fields, three uses of them, and the protocol table's list.
-        assert_eq!(fields.len(), 8);
+        // Four fields, five uses of them, and the protocol table's list.
+        assert_eq!(fields.len(), 10);
         for site in fields {
             let limited = record.constraints.iter().any(|c| c.site == site.id);
             let found = record.findings.iter().any(|f| f.site == site.id);
@@ -940,6 +943,109 @@ mod protocol {
             .note
             .contains("An entry is 64 + 3 = 67 today, 2,624 + 3 = 2,627 with ML-DSA-44"));
         assert!(stop.note.contains("so this is not a finding"));
+    }
+}
+
+mod column_links {
+    use super::*;
+    use qs_model::{Action, Encoding, Object, Status, StopReason};
+
+    fn at<'a>(record: &'a qs_model::Record, marker: &str) -> Option<&'a qs_model::Site> {
+        let line = line_of("src/store_postgres.rs", marker);
+        record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/store_postgres.rs" && s.location.line_start == line)
+    }
+
+    #[test]
+    fn a_traced_key_written_to_an_indexed_column_makes_the_column_a_site() {
+        let record = record();
+        let site = at(&record, "PLANT:pg-index-traced").expect("a site at the index");
+        assert_eq!(
+            (site.object, site.action),
+            (Object::PublicKey, Action::Index)
+        );
+        // hex::decode on the way: the column holds the raw key.
+        assert_eq!(site.encoding, Encoding::Raw);
+        assert!(site.use_id.is_some());
+        let basis = site.basis.as_deref().unwrap();
+        let bound = line_of("src/filter.rs", "PLANT:written-to-unnamed-column");
+        assert!(
+            basis.starts_with(
+                "Column target of table mention: its name does not say what it holds."
+            ),
+            "{basis}"
+        );
+        assert!(
+            basis.contains(&format!(
+                "written to this column at src/filter.rs:{bound} ("
+            )),
+            "{basis}"
+        );
+        // filter.rs does not say which database it talks to.
+        assert!(
+            basis.contains("the table is matched by its name alone"),
+            "{basis}"
+        );
+
+        // The index's limit applies, and the finding says how the site was found.
+        let finding = record
+            .findings
+            .iter()
+            .find(|f| f.site == site.id)
+            .expect("a finding");
+        assert_eq!(finding.status, Status::Conditional);
+        assert!(finding
+            .assumptions
+            .iter()
+            .any(|a| a.starts_with("How the site was found. Column target")));
+        // The stop that said the column was passed over is gone.
+        assert!(!record
+            .stops
+            .iter()
+            .any(|s| s.reason == StopReason::NotAttempted
+                && s.location.as_ref() == Some(&site.location)));
+    }
+
+    #[test]
+    fn an_indexed_column_nothing_traced_is_written_to_stays_a_stop() {
+        let record = record();
+        assert!(at(&record, "NEAR:pg-index-nothing-traced-to").is_none());
+        let line = line_of("src/store_postgres.rs", "NEAR:pg-index-nothing-traced-to");
+        assert!(record
+            .stops
+            .iter()
+            .any(|s| s.reason == StopReason::NotAttempted
+                && s.location.as_ref().is_some_and(|l| l.line_start == line)));
+        // The value bound there sits inside lower(…), which is not read.
+        let bound_line = line_of("src/filter.rs", "NEAR:placeholder-inside-an-expression");
+        let bound = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/filter.rs" && s.location.line_start == bound_line)
+            .expect("a site where the signature is bound");
+        assert!(bound
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains("which column that is was not worked out from the query's text"));
+    }
+
+    #[test]
+    fn a_column_found_by_name_says_when_a_traced_value_reaches_it_too() {
+        let record = record();
+        let site = at(&record, "PLANT:pg-index").unwrap();
+        let basis = site.basis.as_deref().unwrap();
+        assert!(basis.starts_with("Column pub_key of table event: taken to hold a public key by its name. Also traced:"), "{basis}");
+    }
+
+    #[test]
+    fn stop_ids_still_run_in_order() {
+        let record = record();
+        for (index, stop) in record.stops.iter().enumerate() {
+            assert_eq!(stop.id, format!("T-{}", index + 1));
+        }
     }
 }
 

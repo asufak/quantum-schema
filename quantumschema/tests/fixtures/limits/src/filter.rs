@@ -42,5 +42,11 @@ pub async fn store(event: &Event, db: &Db) {
         .bind(&event.id) // NEAR:used-field-nothing-parses
         .execute(db)
         .await;
+    sqlx::query("INSERT INTO mention (event_id, target, note) VALUES ($1, $2, lower($3))")
+        .bind(&event.id)
+        .bind(&blob) // PLANT:written-to-unnamed-column
+        .bind(&event.sig) // NEAR:placeholder-inside-an-expression
+        .execute(db)
+        .await;
     info!("stored event from {}", event.pubkey); // PLANT:used-logged
 }

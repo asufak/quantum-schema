@@ -40,6 +40,22 @@ pub struct FieldSummary {
     pub ambiguous_calls: u64,
     /// Places where such a field is bound to a query, logged or formatted.
     pub used: u64,
+    /// Of those, the query parameters whose column was worked out.
+    pub placed: Vec<PlacedValue>,
+}
+
+/// A traced value bound to a query parameter that goes to a known column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacedValue {
+    /// The site recorded for the parameter.
+    pub site: String,
+    /// The file the query is in.
+    pub path: String,
+    pub line: u32,
+    pub table: String,
+    pub column: String,
+    /// Written to the column, as opposed to compared with it.
+    pub written: bool,
 }
 
 /// A type's name and a field's name.
@@ -443,19 +459,49 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
             } else {
                 format!(", after {}", used.through.join(", then "))
             };
+            // Which column a bound value goes to, when the query's text
+            // is at the head of the chain and in a form that is read.
+            let mut placed = None;
+            let column_note = match (used.kind, &used.query) {
+                (UseKind::QueryParameter, Some(query)) => match &query.sql {
+                    Some((sql, sql_line)) => {
+                        match qs_schema::placements(sql)
+                            .into_iter()
+                            .find(|p| p.position == query.position)
+                        {
+                            Some(p) => {
+                                let written = p.placed == qs_schema::Placed::Inserted;
+                                let note = format!(
+                                    " It is parameter {} of the query at {path}:{sql_line}, which {} column {} of table {}.",
+                                    query.position,
+                                    if written { "writes it to" } else { "compares it with" },
+                                    p.column,
+                                    p.table
+                                );
+                                placed = Some((p.table, p.column, written));
+                                note
+                            }
+                            None => format!(
+                                " It is parameter {} of the query at {path}:{sql_line}; which column that is was not worked out from the query's text.",
+                                query.position
+                            ),
+                        }
+                    }
+                    None => " The text of the query is not where the value is bound, so which column the parameter goes to was not worked out.".to_string(),
+                },
+                (UseKind::QueryParameter, None) => {
+                    " The query is built in pieces; which column the parameter goes to was not worked out.".to_string()
+                }
+                _ => String::new(),
+            };
             summary.used += 1;
-            inventory.add_site(Site {
+            let site = inventory.add_site(Site {
                 id: String::new(),
                 use_id: parse.use_id.clone(),
                 basis: Some(format!(
-                    "Field {name} of {owner}, tied to {} by {}, is used here{through}.{}",
+                    "Field {name} of {owner}, tied to {} by {}, is used here{through}.{column_note}",
                     object_word(parse.object),
                     parse.id,
-                    if used.kind == UseKind::QueryParameter {
-                        " Which column the parameter goes to was not worked out."
-                    } else {
-                        ""
-                    }
                 )),
                 object: parse.object,
                 subject: Some(format!("{owner}.{name}")),
@@ -466,6 +512,16 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
                 enclosing: Some(what.to_string()),
                 evidence: Evidence::located(),
             });
+            if let Some((table, column, written)) = placed {
+                summary.placed.push(PlacedValue {
+                    site,
+                    path: path.to_string(),
+                    line: used.line,
+                    table,
+                    column,
+                    written,
+                });
+            }
         }
     }
     summary
