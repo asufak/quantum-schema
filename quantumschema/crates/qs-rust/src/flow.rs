@@ -685,6 +685,8 @@ impl FlowCollector {
             Expr::MethodCall(call) if SAME_VALUE.contains(&call.method.to_string().as_str()) => {
                 self.origin_or_named(&call.receiver)
             }
+            // `limits.max_len as usize`: the same limit, as another type.
+            Expr::Cast(cast) => self.origin_or_named(&cast.expr),
             // A constant, by the way it is written: MAX_EVENT_BYTES or
             // limits::MAX_EVENT_BYTES. A lower-case name is a local whose
             // value is not known, and is not matched by its name.
@@ -1765,5 +1767,18 @@ fn handle(m: String, settings: &Settings) {
                 owner: "Event".to_string(),
                 name: "pubkey".to_string()
             }));
+    }
+
+    #[test]
+    fn a_limit_is_read_through_a_cast() {
+        let source = "fn check(token: &str, c: &Config) -> bool {\n    token.len() > Config::get().vars.access.token_len_limit as usize\n}\nfn other(body: &[u8]) -> bool {\n    (MAX_BODY as usize) < body.len()\n}\n";
+        let functions = ParsedFile::parse(source).unwrap().functions();
+        let check = &functions[0].length_checks[0];
+        assert_eq!(check.subject, Origin::Param(0));
+        assert_eq!(check.limit, Origin::Named("token_len_limit".to_string()));
+        assert_eq!(check.operator, ">");
+        let other = &functions[1].length_checks[0];
+        assert_eq!(other.limit, Origin::Named("MAX_BODY".to_string()));
+        assert_eq!(other.operator, ">");
     }
 }
