@@ -73,6 +73,29 @@ fn encoding_of(type_name: &str) -> Encoding {
     }
 }
 
+/// Whether a column of this type can hold data of any length, and so
+/// could hold a key or a signature. Numbers, dates and flags cannot.
+fn holds_variable_data(type_name: &str) -> bool {
+    let lower = type_name.to_ascii_lowercase();
+    [
+        "text",
+        "varchar",
+        "character",
+        "char",
+        "citext",
+        "bytea",
+        "blob",
+        "binary",
+        "varbinary",
+        "json",
+        "jsonb",
+        "string",
+        "clob",
+    ]
+    .iter()
+    .any(|t| lower.starts_with(t))
+}
+
 fn describe(object: Object) -> &'static str {
     match object {
         Object::PublicKey => "a public key",
@@ -109,9 +132,6 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
                         lines: (u32, u32),
                         enclosing: String,
                         limit_applies: bool| {
-        let Some(object) = object_named(column) else {
-            return;
-        };
         let Some(location) = (file.locate)(lines.0, lines.1) else {
             return;
         };
@@ -119,6 +139,31 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
             .get(table)
             .and_then(|t| t.column(column))
             .map(|c| c.type_name.as_str());
+        let limit_row = file
+            .dialect
+            .index_limit_row()
+            .and_then(|id| default_limits().get(id))
+            .filter(|_| limit_applies);
+        let Some(object) = object_named(column) else {
+            // Not a key by its name. If it can hold one and the database
+            // limits index entries, say that it was passed over: silence
+            // here would read as "no impact".
+            if let (Some(row), true) = (limit_row, type_name.is_none_or(holds_variable_data)) {
+                let kind = match type_name {
+                    Some(name) => format!("type {name}"),
+                    None => "type not found in this file".to_string(),
+                };
+                inventory.add_stop(
+                    StopReason::NotAttempted,
+                    Some(location),
+                    format!(
+                        "{enclosing}: column {column} ({kind}) is indexed and can hold data of any length. Its name does not say it holds a key or signature, and what is stored in it was not traced. If it does hold one, the entry must fit {} bytes (row {})",
+                        row.value, row.id
+                    ),
+                );
+            }
+            return;
+        };
         let site = inventory.add_site(Site {
             id: String::new(),
             use_id: None,
@@ -134,11 +179,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
             enclosing: Some(enclosing),
             evidence: Evidence::located(),
         });
-        let row = file
-            .dialect
-            .index_limit_row()
-            .and_then(|id| default_limits().get(id));
-        if let (true, Some(row)) = (limit_applies, row) {
+        if let Some(row) = limit_row {
             inventory.add_constraint(Constraint {
                 id: String::new(),
                 site,

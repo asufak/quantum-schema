@@ -666,3 +666,67 @@ mod findings {
         assert!(record.impact_classes.iter().all(|c| !c.reason.is_empty()));
     }
 }
+
+mod unexplained_indexes {
+    use super::*;
+    use qs_model::StopReason;
+
+    const PG: &str = "migrations/postgres/002_tags.sql";
+
+    fn stops_at<'a>(record: &'a Record, file: &str, marker: &str) -> Vec<&'a qs_model::Stop> {
+        let line = line_of(file, marker);
+        record
+            .stops
+            .iter()
+            .filter(|s| {
+                s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == file && l.line_start == line)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_indexed_column_that_could_hold_a_key_is_a_stop_and_not_silence() {
+        let record = record();
+        let stops = stops_at(&record, PG, "PLANT:unexplained-index");
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].reason, StopReason::NotAttempted);
+        assert!(stops[0]
+            .note
+            .contains("index tag_value_idx on table tag (value)"));
+        assert!(stops[0].note.contains("type bytea"));
+        assert!(stops[0]
+            .note
+            .contains("2704 bytes (row postgresql/btree_index_entry)"));
+        no_site_at(&record, PG, "PLANT:unexplained-index");
+    }
+
+    #[test]
+    fn a_column_whose_type_is_not_in_the_file_is_still_a_stop_and_says_so() {
+        let record = record();
+        let stops = stops_at(&record, PG, "PLANT:unexplained-index-type-unknown");
+        assert_eq!(stops.len(), 1);
+        assert!(stops[0].note.contains("type not found in this file"));
+    }
+
+    #[test]
+    fn numbers_hash_indexes_and_databases_without_a_limit_are_not_stops() {
+        let record = record();
+        assert!(stops_at(&record, PG, "NEAR:index-on-a-number").is_empty());
+        assert!(stops_at(&record, PG, "NEAR:hash-index-has-no-entry-limit").is_empty());
+        let sqlite = "migrations/sqlite/001_tags.sql";
+        assert!(stops_at(&record, sqlite, "NEAR:sqlite-has-no-entry-limit").is_empty());
+    }
+
+    #[test]
+    fn a_stop_never_becomes_a_finding() {
+        let record = record();
+        let line = line_of(PG, "PLANT:unexplained-index");
+        assert!(!record
+            .findings
+            .iter()
+            .flat_map(|f| f.lines_to_read.iter())
+            .any(|l| l.file == PG && l.line_start == line));
+    }
+}

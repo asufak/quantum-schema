@@ -409,25 +409,33 @@ fn a6_index_entry_sizes_and_margins() {
 }
 
 #[test]
-fn a7_the_tag_index_is_not_reported_in_this_version() {
+fn a7_the_tag_index_is_a_stop_until_tracing_can_say_what_it_holds() {
     // The tag table's value column holds keys among other things, under a
-    // name that says nothing. Nothing is traced, so there is neither a
-    // site nor a stop for it. This test pins the gap; when tracing finds
-    // the index, it fails and is replaced by the real expectation.
+    // name that says nothing. Nothing is traced, so there is no site and
+    // no finding. The index is reported as a stop, so the gap is visible.
+    // When tracing ties a key to the column, this test is replaced by the
+    // real expectation: flagged at ML-DSA-44.
+    use qs_model::StopReason;
     let Some(path) = relay() else { return };
     let record = record(&path);
-    let in_tag_table = |l: &qs_model::Location| {
-        l.file == "src/repo/postgres_migration.rs" && (116..=124).contains(&l.line_start)
+    let at = |l: &qs_model::Location, line: u32| {
+        l.file == "src/repo/postgres_migration.rs" && l.line_start == line
     };
-    assert!(!record.sites.iter().any(|s| in_tag_table(&s.location)));
-    assert!(!record
+    let stop = record
         .stops
         .iter()
-        .any(|s| s.location.as_ref().is_some_and(in_tag_table)));
-    assert!(record.coverage.tools[0]
-        .blind_spots
+        .find(|s| s.location.as_ref().is_some_and(|l| at(l, 124)))
+        .expect("a stop at the tag value index");
+    assert_eq!(stop.reason, StopReason::NotAttempted);
+    assert!(stop
+        .note
+        .contains("index tag_value_idx on table tag (value)"));
+    assert!(!record.sites.iter().any(|s| at(&s.location, 124)));
+    assert!(!record
+        .findings
         .iter()
-        .any(|b| b.contains("Nothing is traced")));
+        .flat_map(|f| f.lines_to_read.iter())
+        .any(|l| at(l, 124)));
 }
 
 #[test]

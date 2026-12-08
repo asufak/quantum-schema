@@ -93,9 +93,11 @@ what = "PostgreSQL text tag index: a composite tag embedding the key"
 files = ["src/repo/postgres.rs", "src/repo/postgres_migration.rs"]
 flagged_at = "ML-DSA-44"
 needs_tracing = true
-# Version 0.1 reports neither a site nor a stop here: the column is named
-# "value" and nothing is traced to it. The acceptance test pins that gap.
+# Version 0.1 reported neither a site nor a stop here: the column is named
+# "value" and nothing is traced to it. Since sprint 4 the index is a stop.
+# It becomes a finding when tracing ties a key to the column.
 reported_in_0_1 = false
+stop_at_line = 124
 
 [[test]]
 id = "A8"
