@@ -23,7 +23,9 @@
           "required": ["pq_sizes", "classical_sizes", "default_limits", "known_types"],
           "properties": {
             "pq_sizes": { "type": "string" }, "classical_sizes": { "type": "string" },
-            "default_limits": { "type": "string" }, "known_types": { "type": "string" }
+            "default_limits": { "type": "string" }, "known_types": { "type": "string" },
+            "protocols": { "description": "Absent in records written before the protocol table existed.", "type": "string" },
+            "library_limits": { "description": "Absent in records written before the library-limits table existed.", "type": "string" }
           }
         }
       }
@@ -139,6 +141,7 @@
         "properties": {
           "id": { "type": "string", "pattern": "^C-[0-9]+$" },
           "site": { "type": "string", "pattern": "^S-[0-9]+$" },
+          "basis": { "description": "How the limit was tied to the site, when the limit was found somewhere else: the check, the call it was reached by, the types in between. Absent when the limit is stated at the site.", "type": "string" },
           "operator": { "type": "string", "enum": ["exactly", "at_most", "at_least"] },
           "value": { "type": "integer", "minimum": 0 },
           "unit": { "type": "string", "enum": ["bytes", "characters", "bits", "items"] },

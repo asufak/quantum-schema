@@ -184,6 +184,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
             inventory.add_constraint(Constraint {
                 id: String::new(),
                 site,
+                basis: None,
                 operator: Operator::AtMost,
                 value: row.value,
                 unit: row.unit,
@@ -254,6 +255,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
                 inventory.add_constraint(Constraint {
                     id: String::new(),
                     site,
+                    basis: None,
                     operator: Operator::AtMost,
                     value: length,
                     unit: if binary {

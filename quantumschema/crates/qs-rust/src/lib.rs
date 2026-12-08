@@ -31,4 +31,7 @@ pub use structs::*;
 mod flow;
 pub use flow::*;
 
+mod types;
+pub use types::*;
+
 mod testcode;

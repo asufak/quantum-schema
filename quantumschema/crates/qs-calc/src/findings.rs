@@ -414,7 +414,16 @@ pub fn build_findings(sites: &[Site], constraints: &[Constraint], target: &Targe
                     remediating_party: RemediatingParty::OwnSystem,
                 });
             }
-            if !own.is_empty() {
+            // Tied to a list by tracing: the list's finding does the sums.
+            let tied = own.iter().any(|limit| {
+                constraints.iter().any(|c| {
+                    c.site != site.id
+                        && c.basis.is_some()
+                        && c.value == limit.value
+                        && c.location == limit.location
+                })
+            });
+            if !own.is_empty() && !tied {
                 outcome.stops.push(NewStop {
                     reason: StopReason::GenericContainer,
                     location: Some(site.location.clone()),
@@ -424,6 +433,32 @@ pub fn build_findings(sites: &[Site], constraints: &[Constraint], target: &Targe
                         unit_word(own[0].unit)
                     ),
                 });
+            }
+            continue;
+        }
+        // A list tied to the limit that bounds it: how many entries fit.
+        if site.multiplicity.collection.is_some()
+            && site.multiplicity.bounded_by == qs_model::BoundedBy::Bytes
+        {
+            for constraint in own {
+                let id = format!("F-{}", outcome.findings.len() + 1);
+                if let Some(finding) =
+                    crate::capacity_finding(id, site, constraint, sites, &refs, &targets)
+                {
+                    outcome.findings.push(finding);
+                } else {
+                    // Never silent: a tied list with no sums says why.
+                    outcome.stops.push(NewStop {
+                        reason: StopReason::NotAttempted,
+                        location: Some(site.location.clone()),
+                        note: format!(
+                            "List {} is bounded by a limit of {} {}, but how many entries fit was not computed: the size of an entry today is not known, because no cryptographic package the system uses gives the algorithm, or the limit is not an upper bound in bytes",
+                            site.multiplicity.collection.as_deref().unwrap_or("?"),
+                            grouped(constraint.value as i64),
+                            unit_word(constraint.unit)
+                        ),
+                    });
+                }
             }
             continue;
         }

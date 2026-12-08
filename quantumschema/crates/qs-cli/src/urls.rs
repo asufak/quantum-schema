@@ -148,6 +148,7 @@ pub fn detect_url_sites(sources: &Sources, inventory: &mut Inventory) -> u64 {
                     inventory.add_constraint(Constraint {
                         id: String::new(),
                         site: site.clone(),
+                        basis: None,
                         operator: Operator::AtMost,
                         value: row.value,
                         unit: row.unit,

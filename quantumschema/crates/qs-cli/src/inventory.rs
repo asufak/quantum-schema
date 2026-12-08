@@ -26,6 +26,9 @@ pub struct Inventory {
     /// Source name of each crate the system depends on directly, with the
     /// index in `uses` of the version it resolves to.
     pub direct: Vec<(String, usize)>,
+    /// Every package in the lock file, cryptographic or not: name and
+    /// version.
+    pub locked: Vec<(String, String)>,
 }
 
 impl Inventory {
@@ -104,6 +107,11 @@ pub fn inventory_dependencies(builder: &mut LedgerBuilder) -> Inventory {
         }
     };
     builder.mark(LOCK_FILE, Examined::ReadFull, None);
+    inventory.locked = lock
+        .packages
+        .iter()
+        .map(|p| (p.name.clone(), p.version.clone()))
+        .collect();
 
     let manifest = match read_text(builder, MANIFEST_FILE).map(|text| parse_manifest(&text)) {
         Some(Ok(manifest)) => {

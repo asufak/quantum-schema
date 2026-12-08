@@ -52,6 +52,8 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let urls = crate::detect_url_sites(&sources, &mut inventory);
     // Last, so that the sites found without tracing keep their numbers.
     let fields = crate::detect_field_sites(&sources, &mut inventory);
+    let protocol_sites = crate::detect_protocol_sites(&sources, &mut inventory);
+    let limit_links = crate::link_limits_to_lists(&sources, &mut inventory);
     let detected = Detected {
         parses,
         leads,
@@ -59,6 +61,8 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         urls,
         sql,
         fields,
+        protocol_sites,
+        limit_links,
     };
 
     let outcome = qs_calc::build_findings(&inventory.sites, &inventory.constraints, &target);
@@ -117,6 +121,8 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
                 classical_sizes: classical_sizes().version.clone(),
                 default_limits: default_limits().version.clone(),
                 known_types: known_types().version.clone(),
+                protocols: Some(qs_data::protocols().version.clone()),
+                library_limits: Some(qs_data::library_limits().version.clone()),
             },
         },
         system,
@@ -143,7 +149,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
             }],
             completeness: Completeness {
                 estimate: "Not estimated".to_string(),
-                basis: "This version inventories dependencies, finds limits that are visible in one place and computes sizes against them; it traces nothing, so a limit an object reaches by another route is not found".to_string(),
+                basis: "This version inventories dependencies, finds limits that are visible in one place and computes sizes against them; it traces one step from a parse and ties a limit to a list only through the forms named in the blind spots, so a limit an object reaches by another route is not found".to_string(),
             },
         },
     })
@@ -243,11 +249,13 @@ struct Detected {
     urls: u64,
     sql: crate::SqlSummary,
     fields: crate::FieldSummary,
+    protocol_sites: u64,
+    limit_links: u64,
 }
 
 fn source_note(source: &SourceSummary, detected: &Detected) -> String {
     format!(
-        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}). Nothing else was read from them",
+        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}); structs with the fields of a message in the protocol table ({} lists taken to hold keys by the protocol's rule); length checks tied to a limit and to a list inside the checked message ({} limits tied). Nothing else was read from them",
         source.files_searched,
         source.files_not_parsed,
         source.references,
@@ -263,7 +271,9 @@ fn source_note(source: &SourceSummary, detected: &Detected) -> String {
         detected.fields.parsed,
         detected.fields.compared,
         detected.fields.ambiguous_calls,
-        detected.fields.used
+        detected.fields.used,
+        detected.protocol_sites,
+        detected.limit_links
     )
 }
 

@@ -1,0 +1,21 @@
+# Settings of libraries that bound the size of something the system
+# receives. The system hands such a setting a value and the library does
+# the checking, so no comparison appears in the system's own code.
+#
+# verified_versions lists the versions of the crate whose source was read,
+# by the assistant that wrote the engine. No second person has checked it.
+
+version = "draft-1-2026-12-08"
+
+[[limit]]
+id = "tungstenite/WebSocketConfig/max_message_size"
+crate = "tungstenite"
+struct = "WebSocketConfig"
+field = "max_message_size"
+what = "an incoming WebSocket message, text or binary, after its frames are joined"
+# Variants of the library's message type whose payload the setting bounds.
+bounds = ["Message::Text", "Message::Binary"]
+unit = "bytes"
+verified_versions = ["0.17.3"]
+source = "tungstenite 0.17.3 from crates.io (archive sha256 e27992fd6a8c29ee7eef28fc78349aa244134e10ad447ce3b9f0ac0ed0fa4ce0): src/protocol/mod.rs line 47 declares the field; lines 503 and 526 pass it to IncompleteMessage::extend; src/protocol/message.rs lines 117 to 129 return CapacityError::MessageTooLong when the joined size would exceed it. None means no limit"
+note = "max_frame_size bounds one frame, not a message, and is not a row: a message may span frames"

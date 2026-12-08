@@ -100,6 +100,32 @@ pub(crate) fn macro_arguments(mac: &syn::Macro) -> Option<Punctuated<syn::Expr, 
         .ok()
 }
 
+/// The blocks of code inside a macro call whose body is not a list of
+/// expressions, such as `tokio::select!`. Every `{ … }` in the body that
+/// reads as a block is returned; one that does not is searched for blocks
+/// inside it. What lies outside braces is not read.
+pub(crate) fn macro_blocks(mac: &syn::Macro) -> Vec<syn::Block> {
+    fn collect(tokens: proc_macro2::TokenStream, found: &mut Vec<syn::Block>) {
+        for token in tokens {
+            let proc_macro2::TokenTree::Group(group) = token else {
+                continue;
+            };
+            if group.delimiter() == proc_macro2::Delimiter::Brace {
+                let whole =
+                    proc_macro2::TokenStream::from(proc_macro2::TokenTree::Group(group.clone()));
+                if let Ok(block) = syn::parse2::<syn::Block>(whole) {
+                    found.push(block);
+                    continue;
+                }
+            }
+            collect(group.stream(), found);
+        }
+    }
+    let mut found = Vec::new();
+    collect(mac.tokens.clone(), &mut found);
+    found
+}
+
 /// A Rust source file, parsed once and then asked several questions.
 pub struct ParsedFile {
     pub(crate) file: syn::File,

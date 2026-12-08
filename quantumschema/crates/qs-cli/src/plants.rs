@@ -145,6 +145,55 @@ pub fn plants(parse: Option<&KnownType>) -> Vec<Plant> {
         ));
     }
 
+    // A protocol message recognised by its fields, and its list tied to a
+    // limit. Each case has its own type and its own limit.
+    let event = |letter: &str, rest: &str| {
+        format!(
+            "pub struct PlantedEvent{letter} {{\n    pub id: String,\n    pub pubkey: String,\n    pub created_at: u64,\n    pub kind: u64,\n    pub tags: Vec<Vec<String>>, // planted {letter}\n    pub content: String,\n    pub sig: String,\n}}\n\n{rest}"
+        )
+    };
+    out.push(Plant::new(
+        "protocol-list",
+        "A struct with the fields of a Nostr event: its tags hold keys",
+        "protocol_event.rs",
+        event("P", ""),
+        "// planted P",
+        Expect::Site,
+    ));
+    out.push(Plant::new(
+        "protocol-list-limited",
+        "The same, with the text it is parsed from checked against a limit",
+        "protocol_limited.rs",
+        event(
+            "Q",
+            "pub const MAX_PLANTED_EVENT_Q_BYTES: usize = 65536;\n\npub fn read(text: &str) -> Result<PlantedEventQ, ()> {\n    if text.len() > MAX_PLANTED_EVENT_Q_BYTES {\n        return Err(());\n    }\n    let parsed: Result<PlantedEventQ, ()> = serde_json::from_str(text).map_err(|_| ());\n    parsed\n}\n",
+        ),
+        "// planted Q",
+        Expect::Finding,
+    ));
+    out.push(Plant::new(
+        "protocol-list-limited-turbofish",
+        "The same, with the type named on the parse call",
+        "protocol_turbofish.rs",
+        event(
+            "R",
+            "pub const MAX_PLANTED_EVENT_R_BYTES: usize = 65536;\n\npub fn read(text: &str) -> Option<PlantedEventR> {\n    if text.len() > MAX_PLANTED_EVENT_R_BYTES {\n        return None;\n    }\n    serde_json::from_str::<PlantedEventR>(text).ok()\n}\n",
+        ),
+        "// planted R",
+        Expect::Finding,
+    ));
+    out.push(Plant::new(
+        "protocol-list-limited-returned",
+        "The same, with the type given only by what the function returns, and the check written the other way round",
+        "protocol_returned.rs",
+        event(
+            "S",
+            "pub const MAX_PLANTED_EVENT_S_BYTES: usize = 65536;\n\npub fn read(text: &str) -> Result<PlantedEventS, serde_json::Error> {\n    assert!(MAX_PLANTED_EVENT_S_BYTES >= text.len());\n    serde_json::from_str(text)\n}\n",
+        ),
+        "// planted S",
+        Expect::Finding,
+    ));
+
     out.push(Plant::new(
         "limit-constant",
         "A size limit as a named constant",
@@ -251,7 +300,7 @@ mod tests {
     #[test]
     fn every_plant_has_one_planted_line_and_a_unique_name_and_file() {
         let all = plants(Some(row()));
-        assert_eq!(all.len(), 16);
+        assert_eq!(all.len(), 20);
         for (index, plant) in all.iter().enumerate() {
             let hits = plant
                 .content
@@ -270,7 +319,7 @@ mod tests {
     #[test]
     fn without_a_library_row_the_cases_that_need_a_parse_are_left_out() {
         let all = plants(None);
-        assert_eq!(all.len(), 10);
+        assert_eq!(all.len(), 14);
         assert!(all.iter().all(|p| !p.name.starts_with("parse-")
             && !p.name.starts_with("field-")
             && !p.name.starts_with("list-")));

@@ -14,7 +14,7 @@
 //! the function, whatever the scope. A list and its entries are not told
 //! apart. What is not understood is left out, never guessed.
 
-use crate::refs::macro_arguments;
+use crate::refs::{macro_arguments, macro_blocks};
 use crate::structs::innermost;
 use crate::ParsedFile;
 use quote::ToTokens;
@@ -30,6 +30,48 @@ pub enum Origin {
     /// A field of a named type: `self.pubkey` inside `impl Event`, or
     /// `e.pubkey` where the parameter is written `e: &Event`.
     Field { owner: String, name: String },
+    /// A field read through a value whose type is not known: only its
+    /// name is. `settings.limits.max_event_bytes` gives
+    /// `max_event_bytes`. Given only for call arguments and for the limit
+    /// a length is checked against.
+    Named(String),
+    /// A name bound inside a pattern that matches one variant of an
+    /// enum: `m` in `Some(Ok(Message::Text(m)))` gives `Message::Text`.
+    /// Given only where nothing better is known about the name.
+    Variant(String),
+}
+
+/// A field of a struct literal given a value: `WebSocketConfig {
+/// max_message_size: settings.limits.max_ws_message_bytes, .. }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Configured {
+    pub line: u32,
+    pub struct_name: String,
+    pub field: String,
+    pub value: Origin,
+}
+
+/// A length compared with a limit: `msg.len() > max_size`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LengthChecked {
+    pub line: u32,
+    /// What `.len()` is called on.
+    pub subject: Origin,
+    pub limit: Origin,
+    /// Read with the length on the left: `>`, `>=`, `<` or `<=`.
+    pub operator: String,
+    /// Enum variants matched by the `if let` and `match` arms the check
+    /// is inside, outermost first: `["NostrMessage::EventMsg"]`.
+    pub within: Vec<String>,
+}
+
+/// Text parsed into one of the system's types by `serde_json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedAs {
+    pub line: u32,
+    /// The text that is parsed.
+    pub subject: Origin,
+    pub type_name: String,
 }
 
 /// Two values compared with each other.
@@ -103,6 +145,9 @@ pub struct Function {
     /// Where the value of the function's last expression comes from:
     /// `Event.pubkey` for `fn author(&self) -> &str { &self.pubkey }`.
     pub returns: Option<Origin>,
+    pub length_checks: Vec<LengthChecked>,
+    pub parsed_as: Vec<ParsedAs>,
+    pub configured: Vec<Configured>,
 }
 
 /// Methods that hand out a field of their own type: (type, method) to
@@ -184,6 +229,104 @@ struct State {
     /// Local names that hold a value after it went through something:
     /// `blob` after `let blob = hex::decode(&e.pubkey).ok();`.
     derived: BTreeMap<String, (Origin, Vec<String>)>,
+    /// Enum variants matched around the place being read.
+    guards: Vec<String>,
+}
+
+/// `Enum::Variant` when a pattern matches one variant of an enum.
+fn variant_of(pat: &Pat) -> Option<String> {
+    let path = match pat {
+        Pat::TupleStruct(tuple) => &tuple.path,
+        Pat::Struct(fields) => &fields.path,
+        Pat::Path(path) => &path.path,
+        Pat::Reference(reference) => return variant_of(&reference.pat),
+        Pat::Paren(inner) => return variant_of(&inner.pat),
+        _ => return None,
+    };
+    let names: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+    match names.as_slice() {
+        [.., owner, variant] => Some(format!("{owner}::{variant}")),
+        _ => None,
+    }
+}
+
+/// Every name a pattern binds inside a variant of an enum, with that
+/// variant. `Some` and `Ok` are looked through.
+fn variant_bindings(pat: &Pat, inside: Option<&str>, found: &mut Vec<(String, String)>) {
+    match pat {
+        Pat::Ident(ident) => {
+            if let Some(variant) = inside {
+                found.push((ident.ident.to_string(), variant.to_string()));
+            }
+        }
+        Pat::TupleStruct(tuple) => {
+            let own = variant_of(pat);
+            let inside = own.as_deref().or(inside);
+            for element in &tuple.elems {
+                variant_bindings(element, inside, found);
+            }
+        }
+        Pat::Tuple(tuple) => {
+            for element in &tuple.elems {
+                variant_bindings(element, inside, found);
+            }
+        }
+        Pat::Reference(reference) => variant_bindings(&reference.pat, inside, found),
+        Pat::Paren(inner) => variant_bindings(&inner.pat, inside, found),
+        Pat::Type(typed) => variant_bindings(&typed.pat, inside, found),
+        _ => {}
+    }
+}
+
+/// The type a value is declared as, looking through `Result`.
+fn declared_type(ty: &syn::Type) -> Option<String> {
+    if let syn::Type::Path(path) = ty {
+        let last = path.path.segments.last()?;
+        if last.ident == "Result" {
+            let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else {
+                return None;
+            };
+            let first = arguments.args.iter().find_map(|a| match a {
+                syn::GenericArgument::Type(ty) => Some(ty),
+                _ => None,
+            })?;
+            return innermost(first).map(|(name, _)| name);
+        }
+    }
+    innermost(ty).map(|(name, _)| name)
+}
+
+/// A call to one of `serde_json`'s parse functions, under `?`, `.await`
+/// and result-handling methods, with the type named by a turbofish if
+/// there is one.
+fn json_parse(expr: &Expr) -> Option<(&Expr, Option<String>)> {
+    match unwrapped(expr) {
+        Expr::MethodCall(call) => json_parse(&call.receiver),
+        Expr::Await(inner) => json_parse(&inner.base),
+        Expr::Call(call) if call.args.len() == 1 => {
+            let Expr::Path(path) = &*call.func else {
+                return None;
+            };
+            let segments = &path.path.segments;
+            let last = segments.last()?;
+            let parses = ["from_str", "from_slice", "from_value", "from_reader"]
+                .contains(&last.ident.to_string().as_str());
+            if !parses || !segments.iter().any(|s| s.ident == "serde_json") {
+                return None;
+            }
+            let named = match &last.arguments {
+                syn::PathArguments::AngleBracketed(arguments) => {
+                    arguments.args.iter().find_map(|a| match a {
+                        syn::GenericArgument::Type(ty) => declared_type(ty),
+                        _ => None,
+                    })
+                }
+                _ => None,
+            };
+            Some((&call.args[0], named))
+        }
+        _ => None,
+    }
 }
 
 #[derive(Default)]
@@ -384,10 +527,126 @@ impl FlowCollector {
         }
     }
 
+    /// As [`Self::origin`]; failing that, the last name of a field chain.
+    fn origin_or_named(&self, expr: &Expr) -> Option<Origin> {
+        self.origin(expr).or_else(|| match unwrapped(expr) {
+            Expr::Field(field) => match &field.member {
+                syn::Member::Named(name) => Some(Origin::Named(name.to_string())),
+                syn::Member::Unnamed(_) => None,
+            },
+            Expr::MethodCall(call) if SAME_VALUE.contains(&call.method.to_string().as_str()) => {
+                self.origin_or_named(&call.receiver)
+            }
+            // A constant, by the way it is written: MAX_EVENT_BYTES or
+            // limits::MAX_EVENT_BYTES. A lower-case name is a local whose
+            // value is not known, and is not matched by its name.
+            Expr::Path(path) => path
+                .path
+                .segments
+                .last()
+                .map(|s| s.ident.to_string())
+                .filter(|name| {
+                    name.chars().any(|c| c.is_ascii_uppercase())
+                        && name
+                            .chars()
+                            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                })
+                .map(Origin::Named),
+            _ => None,
+        })
+    }
+
+    fn length_check(&mut self, binary: &syn::ExprBinary) {
+        // The operator as written, and as read with the sides swapped.
+        let (as_written, swapped) = match binary.op {
+            BinOp::Lt(_) => ("<", ">"),
+            BinOp::Le(_) => ("<=", ">="),
+            BinOp::Gt(_) => (">", "<"),
+            BinOp::Ge(_) => (">=", "<="),
+            _ => return,
+        };
+        let length_of = |expr: &Expr| match unwrapped(expr) {
+            Expr::MethodCall(call) if call.method == "len" && call.args.is_empty() => {
+                self.origin(&call.receiver)
+            }
+            _ => None,
+        };
+        let found = match (length_of(&binary.left), length_of(&binary.right)) {
+            (Some(subject), None) => self
+                .origin_or_named(&binary.right)
+                .map(|limit| (subject, limit, as_written)),
+            (None, Some(subject)) => self
+                .origin_or_named(&binary.left)
+                .map(|limit| (subject, limit, swapped)),
+            _ => None,
+        };
+        if let (Some((subject, limit, operator)), Some(state)) = (found, self.open.last_mut()) {
+            state.function.length_checks.push(LengthChecked {
+                line: binary.span().start().line as u32,
+                subject,
+                limit,
+                operator: operator.to_string(),
+                within: state.guards.clone(),
+            });
+        }
+    }
+
+    fn parse_target(&mut self, value: &Expr, declared: Option<String>) {
+        let Some((text, named)) = json_parse(value) else {
+            return;
+        };
+        let (Some(type_name), Some(subject)) = (named.or(declared), self.origin(text)) else {
+            return;
+        };
+        if let Some(state) = self.open.last_mut() {
+            let parsed = ParsedAs {
+                line: text.span().start().line as u32,
+                subject,
+                type_name,
+            };
+            if !state.function.parsed_as.contains(&parsed) {
+                state.function.parsed_as.push(parsed);
+            }
+        }
+    }
+
+    /// Names bound inside an enum variant, where nothing else is known
+    /// about them, stand for that variant's payload.
+    fn bind_variants(&mut self, pat: &Pat) {
+        let mut found = Vec::new();
+        variant_bindings(pat, None, &mut found);
+        let Some(state) = self.open.last_mut() else {
+            return;
+        };
+        for (name, variant) in found {
+            // A field keeps its meaning; a bare parameter, or nothing,
+            // gives way to the variant the name was taken out of.
+            if matches!(state.names.get(&name), None | Some(Origin::Param(_))) {
+                state.types.remove(&name);
+                state.derived.remove(&name);
+                state.names.insert(name, Origin::Variant(variant));
+            }
+        }
+    }
+
+    fn guarded(&mut self, guard: Option<String>, visit: impl FnOnce(&mut Self)) {
+        let pushed = match (guard, self.open.last_mut()) {
+            (Some(guard), Some(state)) => {
+                state.guards.push(guard);
+                true
+            }
+            _ => false,
+        };
+        visit(self);
+        if let (true, Some(state)) = (pushed, self.open.last_mut()) {
+            state.guards.pop();
+        }
+    }
+
     fn pass<'a>(&mut self, arguments: impl Iterator<Item = &'a Expr>) -> Vec<Option<Origin>> {
         let mut origins = Vec::new();
         for argument in arguments {
-            let origin = self.origin(argument);
+            let origin = self.origin_or_named(argument);
             if let (Some(origin), Some(state)) = (&origin, self.open.last_mut()) {
                 state.function.passed.push(Passed {
                     line: argument.span().start().line as u32,
@@ -430,10 +689,14 @@ impl FlowCollector {
                 passed: Vec::new(),
                 used: Vec::new(),
                 returns: None,
+                length_checks: Vec::new(),
+                parsed_as: Vec::new(),
+                configured: Vec::new(),
             },
             names,
             types,
             derived: BTreeMap::new(),
+            guards: Vec::new(),
         });
     }
 
@@ -480,6 +743,13 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_local(&mut self, local: &'ast syn::Local) {
         // The value first: it is read before the name exists.
         visit::visit_local(self, local);
+        if let Some(init) = &local.init {
+            let declared = match &local.pat {
+                Pat::Type(typed) => declared_type(&typed.ty),
+                _ => None,
+            };
+            self.parse_target(&init.expr, declared);
+        }
         match &local.init {
             Some(init) => self.bind_value(&local.pat, &init.expr),
             None => self.bind(&local.pat, None),
@@ -489,6 +759,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_expr_let(&mut self, expr: &'ast syn::ExprLet) {
         self.visit_expr(&expr.expr);
         self.bind_value(&expr.pat, &expr.expr);
+        self.bind_variants(&expr.pat);
     }
 
     fn visit_expr_for_loop(&mut self, expr: &'ast syn::ExprForLoop) {
@@ -512,7 +783,45 @@ impl<'ast> Visit<'ast> for FlowCollector {
                 binary.span().start().line as u32,
             );
         }
+        self.length_check(binary);
         visit::visit_expr_binary(self, binary);
+    }
+
+    fn visit_expr_if(&mut self, expr: &'ast syn::ExprIf) {
+        let guard = match &*expr.cond {
+            Expr::Let(condition) => variant_of(&condition.pat),
+            _ => None,
+        };
+        self.visit_expr(&expr.cond);
+        self.guarded(guard, |this| this.visit_block(&expr.then_branch));
+        if let Some((_, otherwise)) = &expr.else_branch {
+            self.visit_expr(otherwise);
+        }
+    }
+
+    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        self.bind_variants(&arm.pat);
+        self.guarded(variant_of(&arm.pat), |this| visit::visit_arm(this, arm));
+    }
+
+    fn visit_expr_struct(&mut self, literal: &'ast syn::ExprStruct) {
+        if let Some(struct_name) = literal.path.segments.last().map(|s| s.ident.to_string()) {
+            for field in &literal.fields {
+                let syn::Member::Named(name) = &field.member else {
+                    continue;
+                };
+                let value = self.origin_or_named(&field.expr);
+                if let (Some(value), Some(state)) = (value, self.open.last_mut()) {
+                    state.function.configured.push(Configured {
+                        line: name.span().start().line as u32,
+                        struct_name: struct_name.clone(),
+                        field: name.to_string(),
+                        value,
+                    });
+                }
+            }
+        }
+        visit::visit_expr_struct(self, literal);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -549,6 +858,12 @@ impl<'ast> Visit<'ast> for FlowCollector {
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        // `serde_json::from_str::<T>(text)` names its type by itself.
+        let json = matches!(&*call.func, Expr::Path(path)
+            if path.path.segments.iter().any(|s| s.ident == "serde_json"));
+        if json {
+            self.parse_target(&Expr::Call(call.clone()), None);
+        }
         let arguments = self.pass(call.args.iter());
         if let Expr::Path(path) = &*call.func {
             let segments: Vec<String> = path
@@ -598,6 +913,12 @@ impl<'ast> Visit<'ast> for FlowCollector {
             }
             for argument in &arguments {
                 self.visit_expr(argument);
+            }
+        } else {
+            // A body that is not a list of expressions: `tokio::select!`
+            // and the like. The blocks inside it are read as code.
+            for block in macro_blocks(mac) {
+                self.visit_block(&block);
             }
         }
     }
@@ -870,5 +1191,163 @@ impl ReqFilter {
             .unwrap()
             .compared
             .is_empty());
+    }
+
+    const CONVERT: &str = r#"fn convert_to_msg(msg: &str, max_bytes: Option<usize>) -> Result<NostrMessage> {
+    let parsed_res: Result<NostrMessage> =
+        serde_json::from_str(msg).map_err(std::convert::Into::into);
+    match parsed_res {
+        Ok(m) => {
+            if let NostrMessage::EventMsg(_) = m {
+                if let Some(max_size) = max_bytes {
+                    if msg.len() > max_size && max_size > 0 {
+                        return Err(Error::EventMaxLengthError(msg.len()));
+                    }
+                }
+            }
+            Ok(m)
+        }
+        Err(e) => Err(Error::ProtoParseError),
+    }
+}
+
+fn handle(m: String, settings: &Settings) {
+    let _ = convert_to_msg(&m, settings.limits.max_event_bytes);
+}
+"#;
+
+    #[test]
+    fn a_length_checked_against_a_parameter_inside_a_variant() {
+        let functions = ParsedFile::parse(CONVERT).unwrap().functions();
+        assert_eq!(
+            functions[0].length_checks,
+            [LengthChecked {
+                line: 8,
+                subject: Origin::Param(0),
+                limit: Origin::Param(1),
+                operator: ">".to_string(),
+                within: vec!["NostrMessage::EventMsg".to_string()],
+            }]
+        );
+    }
+
+    #[test]
+    fn the_type_a_text_is_parsed_into_from_the_declaration_or_a_turbofish() {
+        let functions = ParsedFile::parse(CONVERT).unwrap().functions();
+        assert_eq!(
+            functions[0].parsed_as,
+            [ParsedAs {
+                line: 3,
+                subject: Origin::Param(0),
+                type_name: "NostrMessage".to_string()
+            }]
+        );
+        let source = "fn f(body: &str) {\n    let doc = serde_json::from_str::<Document>(body)?;\n    let n: u64 = other::from_str(body);\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.parsed_as,
+            [ParsedAs {
+                line: 2,
+                subject: Origin::Param(0),
+                type_name: "Document".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_limit_passed_as_a_field_of_something_keeps_its_name() {
+        let functions = ParsedFile::parse(CONVERT).unwrap().functions();
+        assert_eq!(
+            functions[1].calls[0].arguments,
+            [
+                Some(Origin::Param(0)),
+                Some(Origin::Named("max_event_bytes".to_string()))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_length_on_the_right_and_a_comparison_of_two_lengths() {
+        let source = "fn f(a: &str, b: &str, cap: usize) -> bool {\n    cap < a.len() || a.len() < b.len()\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.length_checks.len(), 1);
+        assert_eq!(
+            (
+                &f.length_checks[0].subject,
+                &f.length_checks[0].limit,
+                f.length_checks[0].operator.as_str()
+            ),
+            (&Origin::Param(0), &Origin::Param(2), ">")
+        );
+        assert!(f.length_checks[0].within.is_empty());
+    }
+
+    #[test]
+    fn code_inside_a_macro_that_is_not_a_list_of_expressions_is_read() {
+        let source = "async fn serve(settings: &Settings, mut stream: Stream) {\n    loop {\n        tokio::select! {\n            _ = shutdown.recv() => { break; },\n            next = stream.next() => {\n                let msg = match next {\n                    Some(Ok(Message::Text(m))) => {\n                        convert_to_msg(&m, settings.limits.max_event_bytes)\n                    },\n                    _ => continue,\n                };\n            },\n        }\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.calls.len(), 1);
+        assert_eq!(
+            (f.calls[0].callee.as_str(), f.calls[0].line),
+            ("convert_to_msg", 8)
+        );
+        assert_eq!(
+            f.calls[0].arguments[1],
+            Some(Origin::Named("max_event_bytes".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_name_bound_inside_a_variant_stands_for_its_payload() {
+        let source = "fn serve(next: Option<Result<Message, Error>>, settings: &Settings) {\n    match next {\n        Some(Ok(Message::Text(m))) => {\n            convert(&m, settings.limits.max_event_bytes);\n        }\n        Some(Ok(Message::Binary(_))) => {}\n        _ => {}\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.calls[0].arguments[0],
+            Some(Origin::Variant("Message::Text".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_name_that_already_stands_for_something_keeps_it() {
+        // `if let Wrapper::Key(k) = &note.signer` : k is the field.
+        let source = "fn f(note: &Note, other: &Reply) -> bool {\n    if let Wrapper::Key(k) = &note.signer {\n        return *k == other.signer;\n    }\n    false\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.compared[0].left, field("Note", "signer"));
+    }
+
+    #[test]
+    fn a_struct_literal_field_given_a_named_value() {
+        let source = "fn open(settings: &Settings) {\n    let config = WebSocketConfig {\n        max_send_queue: Some(1024),\n        max_message_size: settings.limits.max_ws_message_bytes,\n        ..Default::default()\n    };\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.configured,
+            [Configured {
+                line: 4,
+                struct_name: "WebSocketConfig".to_string(),
+                field: "max_message_size".to_string(),
+                value: Origin::Named("max_ws_message_bytes".to_string()),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_name_taken_out_of_a_variant_of_a_parameter_stands_for_the_variant() {
+        let source = "fn serve(next: Option<Result<Message, Error>>) {\n    if let Some(Ok(Message::Text(m))) = next {\n        receive(&m);\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.calls[0].arguments[0],
+            Some(Origin::Variant("Message::Text".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_length_checked_against_a_constant_names_the_constant() {
+        let source = "fn read(text: &str, cap: usize) -> bool {\n    let local = cap;\n    text.len() > limits::MAX_NOTE_BYTES || text.len() > unknown\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.length_checks.len(), 1);
+        assert_eq!(
+            f.length_checks[0].limit,
+            Origin::Named("MAX_NOTE_BYTES".to_string())
+        );
     }
 }

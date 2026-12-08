@@ -54,13 +54,25 @@ fn findings_table(record: &Record, decisions: &Decisions) -> String {
             let dash = || "-".to_string();
             rows.push(fixed(dash(), limits.join(" / "), dash(), dash(), dash()));
         }
+        // For a list under a limit the row gives the cost of one entry
+        // and, in place of a margin, how many entries fit.
+        let capacity = site.is_some_and(|s| s.multiplicity.collection.is_some());
         for row in &f.sizes {
+            let (before, after, margin) = if capacity {
+                (
+                    format!("{} per entry", grouped(row.before)),
+                    format!("{} per entry", grouped(row.after)),
+                    format!("{} fit", grouped(row.margin)),
+                )
+            } else {
+                (grouped(row.before), grouped(row.after), signed(row.margin))
+            };
             rows.push(fixed(
                 row.target.clone(),
                 constraint(&row.constraint).map_or("-".to_string(), constraint_text),
-                grouped(row.before),
-                grouped(row.after),
-                signed(row.margin),
+                before,
+                after,
+                margin,
             ));
         }
     }
@@ -192,8 +204,17 @@ fn coverage(record: &Record, decisions: &Decisions) -> String {
         vec![
             "Data tables".to_string(),
             format!(
-                "sizes `{}` · classical `{}` · limits `{}` · types `{}`",
-                d.pq_sizes, d.classical_sizes, d.default_limits, d.known_types
+                "sizes `{}` · classical `{}` · limits `{}` · types `{}`{}{}",
+                d.pq_sizes,
+                d.classical_sizes,
+                d.default_limits,
+                d.known_types,
+                d.protocols
+                    .as_ref()
+                    .map_or(String::new(), |p| format!(" · protocols `{p}`")),
+                d.library_limits
+                    .as_ref()
+                    .map_or(String::new(), |l| format!(" · library limits `{l}`"))
             ),
         ],
         vec![

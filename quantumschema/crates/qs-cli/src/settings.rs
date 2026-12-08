@@ -81,6 +81,7 @@ pub fn detect_config_limits(
                 Some(site) => site.clone(),
                 None => inventory.add_site(container_site(
                     location.clone(),
+                    &setting.key,
                     format!(
                         "Setting named {}: taken to be a size limit by its name",
                         setting.key

@@ -12,6 +12,8 @@ Target {{R.target.algorithm}}; also {{R.target.also}}. Sizes from table `{{R.too
 | {{id}} | {{use}} | {{impact_class}} | {{site.location}} | {{site.object}}, {{site.encoding}} | {{operator}} {{value}} {{unit}} | {{target}} | {{before}} | {{after}} | {{margin, signed}} | {{status, or "established" if D.check agrees}} | {{remediating_party}} |
 {{/each}}
 
+For a finding about a list under a size limit, Before and After are the cost of one entry ("N per entry") and Margin is how many entries fit ("N fit").
+
 ### Detail
 
 {{#each R.findings}}

@@ -48,6 +48,10 @@ impl ConstraintSource {
 pub struct Constraint {
     pub id: String,
     pub site: String,
+    /// How the limit was tied to the site, when it was found somewhere
+    /// else: the check, the call it was reached by, the types in between.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
     pub operator: Operator,
     pub value: u64,
     pub unit: Unit,

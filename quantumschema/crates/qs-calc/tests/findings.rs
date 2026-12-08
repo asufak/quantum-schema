@@ -59,6 +59,7 @@ fn table(
     Constraint {
         id: id.into(),
         site: site.into(),
+        basis: None,
         operator,
         value,
         unit,
@@ -86,6 +87,7 @@ fn stated(
     Constraint {
         id: id.into(),
         site: site.into(),
+        basis: None,
         operator: Operator::AtMost,
         value,
         unit: Unit::Bytes,
@@ -425,6 +427,152 @@ fn a5_authors_under_a_limit_are_counted_in_a_stop_not_a_finding() {
 }
 
 #[test]
+fn a4_p_tags_are_counted_after_the_events_own_key_and_signature() {
+    let (mut sites, mut constraints) = parses();
+    sites.push(named("S-3", Object::Container, Action::Validate));
+    constraints.push(stated(
+        "C-3",
+        "S-3",
+        262_144,
+        ConstraintSource::Code,
+        "src/config.rs",
+        328,
+    ));
+    constraints.push(stated(
+        "C-4",
+        "S-3",
+        131_072,
+        ConstraintSource::Config,
+        "config.toml",
+        150,
+    ));
+    // The event's own key and signature, and its list of p tags.
+    for (id, object) in [("S-4", Object::PublicKey), ("S-5", Object::Signature)] {
+        let mut field = site(id, object, Action::Transport, Encoding::Hex);
+        field.enclosing = Some("field of Event".into());
+        sites.push(field);
+    }
+    let mut tags = key_list("S-6");
+    tags.enclosing = Some("field of Event".into());
+    tags.multiplicity.collection = Some("tags (p tags)".into());
+    tags.multiplicity.overhead_per_entry = Some(9);
+    sites.push(tags);
+    // A field of another type is not part of this message.
+    let mut other = site("S-7", Object::Signature, Action::Transport, Encoding::Hex);
+    other.enclosing = Some("field of Receipt".into());
+    sites.push(other);
+
+    let out = build_findings(&sites, &constraints, &target());
+    let note = &out
+        .stops
+        .iter()
+        .find(|s| s.note.contains("p tags"))
+        .unwrap()
+        .note;
+    assert!(
+        note.contains("An entry is 64 + 9 = 73 today, 2,624 + 9 = 2,633 with ML-DSA-44"),
+        "{note}"
+    );
+    assert!(
+        note.contains("The same Event holds S-4 and S-5, taken off the limit first: 192 today, 7,464 with ML-DSA-44"),
+        "{note}"
+    );
+    // Both pilot assessors: 96 at the code's limit, 46 at the documented one.
+    assert!(
+        note.contains("under 131,072 bytes (S-3): 1,792 today, 46 with ML-DSA-44"),
+        "{note}"
+    );
+    assert!(
+        note.contains("under 262,144 bytes (S-3): 3,588 today, 96 with ML-DSA-44"),
+        "{note}"
+    );
+}
+
+/// The p-tag list of an event, with the limit tied to it by tracing.
+fn tied_tags() -> (Vec<Site>, Vec<Constraint>) {
+    let (mut sites, mut constraints) = parses();
+    sites.push(named("S-3", Object::Container, Action::Validate));
+    constraints.push(stated(
+        "C-3",
+        "S-3",
+        262_144,
+        ConstraintSource::Code,
+        "src/config.rs",
+        328,
+    ));
+    for (id, object) in [("S-4", Object::PublicKey), ("S-5", Object::Signature)] {
+        let mut field = site(id, object, Action::Transport, Encoding::Hex);
+        field.enclosing = Some("field of Event".into());
+        sites.push(field);
+    }
+    let mut tags = key_list("S-6");
+    tags.basis = Some("Protocol table: a p tag carries a public key.".into());
+    tags.enclosing = Some("field of Event".into());
+    tags.multiplicity.collection = Some("tags (p tags)".into());
+    tags.multiplicity.overhead_per_entry = Some(9);
+    tags.multiplicity.bounded_by = BoundedBy::Bytes;
+    sites.push(tags);
+    let mut tied = stated(
+        "C-4",
+        "S-6",
+        262_144,
+        ConstraintSource::Code,
+        "src/config.rs",
+        328,
+    );
+    tied.basis = Some("Checked at src/server.rs:1033.".into());
+    constraints.push(tied);
+    (sites, constraints)
+}
+
+#[test]
+fn a4_a_list_tied_to_its_limit_is_a_capacity_finding() {
+    let (sites, constraints) = tied_tags();
+    let out = build_findings(&sites, &constraints, &target());
+    let finding = out
+        .findings
+        .iter()
+        .find(|f| f.site == "S-6")
+        .expect("a finding for the list");
+    assert_eq!(finding.impact_class, "I4");
+    assert_eq!(finding.constraints, ["C-4"]);
+    // Per entry before and after, and how many fit.
+    let rows: Vec<(&str, i64, i64, i64, Option<bool>)> = finding
+        .sizes
+        .iter()
+        .map(|r| (r.target.as_str(), r.before, r.after, r.margin, r.violated))
+        .collect();
+    assert_eq!(rows[0], ("ML-DSA-44", 73, 2_633, 96, None));
+    assert_eq!(rows.len(), 3);
+    let text = &finding.arithmetic;
+    assert!(
+        text.contains("today: (262,144 - 192) / 73 = 3,588."),
+        "{text}"
+    );
+    assert!(
+        text.contains("ML-DSA-44: (262,144 - 7,464) / 2,633 = 96."),
+        "{text}"
+    );
+    assert!(text.contains("so fewer fit than this"));
+    // It rests on how the list and the limit were found: conditional.
+    assert_eq!(finding.status, Status::Conditional);
+    assert!(finding.assumptions[0].starts_with("How the list was found. Protocol table"));
+    assert!(finding.assumptions[1].starts_with("How the limit was tied to the list. Checked at"));
+    assert_eq!(finding.lines_to_read.len(), 2);
+}
+
+#[test]
+fn a_limit_tied_to_a_list_leaves_no_stop_behind() {
+    let (sites, constraints) = tied_tags();
+    let out = build_findings(&sites, &constraints, &target());
+    assert!(
+        out.stops.is_empty(),
+        "{:?}",
+        out.stops.iter().map(|s| &s.note).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn a_list_with_no_limit_in_sight_or_no_known_entry_cost_says_only_what_it_can() {
     let (mut sites, constraints) = parses();
     sites.push(key_list("S-5"));
@@ -483,4 +631,30 @@ fn nothing_is_ever_established_and_ids_run_in_order() {
         .findings
         .iter()
         .all(|f| matches!(f.status, Status::Conditional | Status::Provisional)));
+}
+
+#[test]
+fn a_tied_list_whose_entry_size_is_not_known_is_a_stop_not_silence() {
+    // Nothing is parsed, so the size of a key today is not known.
+    let (sites, constraints) = tied_tags();
+    let sites: Vec<Site> = sites
+        .into_iter()
+        .filter(|s| !["S-1", "S-2"].contains(&s.id.as_str()))
+        .collect();
+    let constraints: Vec<Constraint> = constraints
+        .into_iter()
+        .filter(|c| !["S-1", "S-2"].contains(&c.site.as_str()))
+        .collect();
+    let out = build_findings(&sites, &constraints, &target());
+    assert!(out.findings.iter().all(|f| f.site != "S-6"));
+    let stop = out
+        .stops
+        .iter()
+        .find(|s| {
+            s.location.as_ref() == Some(&sites.iter().find(|s| s.id == "S-6").unwrap().location)
+        })
+        .expect("a stop at the list");
+    assert!(stop.note.contains(
+        "is bounded by a limit of 262,144 bytes, but how many entries fit was not computed"
+    ));
 }

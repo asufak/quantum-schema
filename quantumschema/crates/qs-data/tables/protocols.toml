@@ -1,0 +1,35 @@
+# What a protocol says its messages hold, where the code that handles them
+# does not say it.
+#
+# A relay stores and forwards tags without parsing them, so nothing in its
+# code shows that a "p" tag carries a public key. That is the protocol's
+# rule. A row here supplies the rule; every site made from a row says so,
+# and says that the type was recognised by its field names.
+#
+# verified = true means the row was read in the source named, by the
+# assistant that wrote the engine. No second person has checked it.
+
+version = "draft-1-2026-12-08"
+
+[[protocol]]
+id = "nostr/event"
+name = "Nostr event"
+# A struct with all of these fields is taken to be one.
+recognised_by_fields = ["id", "pubkey", "created_at", "kind", "tags", "content", "sig"]
+verified = true
+source = "NIP-01, nostr-protocol/nips at commit 7b2b4633a305db26e8356bb5454a6c190ad6083e, 01.md lines 16 to 29 (sha256 of the file 3d1b0129c7b4798d7165033204fb9437a309b99cfa04bb57958a48386b7cbe7e)"
+
+[[protocol.entry]]
+id = "nostr/event/tag-p"
+list_field = "tags"
+what = "p tag"
+object = "public_key"
+encoding = "hex"
+# The shortest p tag in JSON: ["p","<key>"] and the comma after it. The
+# relay URL is optional in NIP-01. NIP-02 asks a follow list for a relay
+# URL and a pet name as well, which may be empty strings; either makes the
+# entry longer, so counting with the shortest form gives an upper bound.
+before = "[\"p\",\""
+after = "\"],"
+verified = true
+source = "NIP-01, same commit, 01.md line 79: [\"p\", <32-bytes lowercase hex of a pubkey>, <recommended relay URL, optional>]. NIP-02, 02.md lines 9 to 23: a follow list is a kind 3 event with one p tag per followed key"

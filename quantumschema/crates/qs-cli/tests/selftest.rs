@@ -22,9 +22,9 @@ fn found(test: &qs_cli::SelfTest, name: &str) -> bool {
 }
 
 #[test]
-fn all_sixteen_cases_are_planted_in_a_system_that_uses_a_known_library() {
+fn all_twenty_cases_are_planted_in_a_system_that_uses_a_known_library() {
     let test = run();
-    assert_eq!(test.results.len(), 16);
+    assert_eq!(test.results.len(), 20);
     assert!(test.not_planted.is_empty());
 }
 
@@ -62,12 +62,23 @@ fn the_form_known_to_be_missed_is_reported_as_missed() {
 }
 
 #[test]
+fn a_planted_protocol_list_is_found_and_tied_to_its_limit_in_two_forms_of_three() {
+    let test = run();
+    assert!(found(&test, "protocol-list"));
+    assert!(found(&test, "protocol-list-limited"));
+    assert!(found(&test, "protocol-list-limited-turbofish"));
+    // The type given only by the function's return, and the check inside
+    // assert!, is not read yet.
+    assert!(!found(&test, "protocol-list-limited-returned"), "now found");
+}
+
+#[test]
 fn the_miss_rate_counts_the_misses_and_is_self_graded() {
     let test = run();
     let rate = test.miss_rate();
-    assert_eq!(rate.planted, 16);
+    assert_eq!(rate.planted, 20);
     assert_eq!(rate.missed as usize, test.missed().len());
-    assert_eq!(rate.missed, 1);
+    assert_eq!(rate.missed, 2);
     assert!(rate.self_graded);
 }
 
@@ -111,7 +122,7 @@ fn the_result_goes_into_the_coverage_statement_and_the_record_stays_valid() {
     let tool = &record.coverage.tools[0];
     assert_eq!(tool.miss_rate, Some(test.miss_rate()));
     let last = tool.blind_spots.last().unwrap();
-    assert!(last.starts_with("Missed in the self-test on this system (1 of 16 planted cases):"));
+    assert!(last.starts_with("Missed in the self-test on this system (2 of 20 planted cases):"));
     assert!(last.contains("in a column named author"));
     assert_eq!(qs_model::validate(&record), Vec::<String>::new());
     // Nothing planted reaches the record of the system itself.
