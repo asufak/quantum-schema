@@ -1,6 +1,9 @@
 //! `quantumschema assess`: examine a system and write its record.
 
-use crate::{find_source_references, inventory_dependencies, SourceSummary, RECORD_FILE};
+use crate::{
+    detect_fixed_size_parses, find_source_references, inventory_dependencies, SourceSummary,
+    RECORD_FILE,
+};
 use qs_data::{classical_sizes, default_limits, known_types, pq_sizes};
 use qs_ledger::{git_revision, sha256_hex, LedgerBuilder};
 use qs_model::{
@@ -39,9 +42,11 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let mut builder =
         LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     let mut inventory = inventory_dependencies(&mut builder);
-    let (source, _sources) = find_source_references(&mut builder, &mut inventory);
+    let (source, sources) = find_source_references(&mut builder, &mut inventory);
+    detect_fixed_size_parses(&sources, &mut inventory);
 
     let ledger = builder.finish();
+    let incidental_count = inventory.incidental.len() as u64;
     let system = describe_system(root, &ledger);
 
     let impact_classes = impact_class_names()
@@ -95,17 +100,17 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         static_only: true,
         ledger,
         uses: inventory.uses,
-        sites: Vec::new(),
-        constraints: Vec::new(),
+        sites: inventory.sites,
+        constraints: inventory.constraints,
         findings: Vec::new(),
-        leads: Vec::new(),
-        incidental: Vec::new(),
+        leads: inventory.leads,
+        incidental: inventory.incidental,
         stops: inventory.stops,
         impact_classes,
         coverage: Coverage {
             asset_sources,
             findings_by_status: StatusCounts::default(),
-            incidental_count: 0,
+            incidental_count,
             tools: vec![ToolEntry {
                 name: TOOL_NAME.to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
