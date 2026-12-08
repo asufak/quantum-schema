@@ -22,6 +22,14 @@ pub struct SourceSummary {
 pub struct SourceFile {
     pub bytes: Vec<u8>,
     pub parsed: ParsedFile,
+    /// Lines inside test functions and test modules.
+    pub test_ranges: Vec<(u32, u32)>,
+}
+
+/// True for files that hold only tests, benchmarks or examples.
+pub fn is_test_path(path: &str) -> bool {
+    let first = path.split('/').next().unwrap_or(path);
+    ["tests", "benches", "examples"].contains(&first) || path.contains("/tests/")
 }
 
 /// Every Rust file that parsed, by path, and what the system's source may
@@ -34,6 +42,17 @@ pub struct Sources {
 }
 
 impl Sources {
+    /// True when a line is test code: the detectors do not take limits or
+    /// sites from it.
+    pub fn is_test_code(&self, path: &str, line: u32) -> bool {
+        is_test_path(path)
+            || self.files.get(path).is_some_and(|file| {
+                file.test_ranges
+                    .iter()
+                    .any(|(start, end)| *start <= line && line <= *end)
+            })
+    }
+
     /// A location for lines of a parsed file, with a hash of those lines.
     pub fn locate(&self, path: &str, start: u32, end: u32) -> Option<Location> {
         locate(path, &self.files.get(path)?.bytes, start, end)
@@ -85,7 +104,15 @@ pub fn find_source_references(
                         }
                     }
                 }
-                files.insert(path, SourceFile { bytes, parsed });
+                let test_ranges = parsed.test_ranges();
+                files.insert(
+                    path,
+                    SourceFile {
+                        bytes,
+                        parsed,
+                        test_ranges,
+                    },
+                );
             }
             Err(error) => {
                 summary.files_not_parsed += 1;

@@ -21,6 +21,9 @@ pub fn detect_fixed_size_parses(sources: &Sources, inventory: &mut Inventory) ->
             let Some(row) = known_types().match_path(&call.path) else {
                 continue;
             };
+            if sources.is_test_code(path, call.line) {
+                continue;
+            }
             let (Some((length, unit)), Some(location)) = (
                 row.accepted_length(),
                 sources.locate(path, call.line, call.line_end),

@@ -22,7 +22,7 @@ pub fn detect_length_leads(sources: &Sources, inventory: &mut Inventory) -> u64 
             let Some(location) = sources.locate(path, check.line, check.line) else {
                 continue;
             };
-            if readings.is_empty() {
+            if readings.is_empty() || sources.is_test_code(path, check.line) {
                 continue;
             }
             let mut described: Vec<String> = readings

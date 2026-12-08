@@ -81,8 +81,9 @@ pub fn detect_code_limits(
             else {
                 continue;
             };
-            // Zero commonly means "no limit"; it is not an upper bound.
-            if value == 0 {
+            // Zero commonly means "no limit"; it is not an upper bound. A value
+            // set in a test is not a default of the system.
+            if value == 0 || sources.is_test_code(path, named.line) {
                 continue;
             }
             let Some(location) = sources.locate(path, named.line, named.line_end) else {

@@ -21,3 +21,21 @@ pub fn fetch() {
     const RETRY_SECONDS: u64 = 64; // NEAR:const-not-a-limit
     let _ = (MAX_ALLOWED_RESPONSE_SIZE, RETRY_SECONDS);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use secp256k1::XOnlyPublicKey;
+
+    #[test]
+    fn limits_can_be_set() {
+        let limits = Limits {
+            max_event_bytes: Some(1000), // NEAR:test-value
+            max_blocking_threads: 1,
+            broadcast_buffer: 1,
+            max_body_bytes: 1,
+        };
+        assert!(XOnlyPublicKey::from_str("00").is_err()); // NEAR:test-parse
+        assert!(limits.max_event_bytes.is_some());
+    }
+}

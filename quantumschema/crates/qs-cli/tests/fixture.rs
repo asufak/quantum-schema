@@ -448,3 +448,25 @@ mod sql {
         assert_eq!(stop.reason, StopReason::UnsupportedForm);
     }
 }
+
+mod test_code {
+    use super::*;
+
+    const FILE: &str = "src/config.rs";
+
+    #[test]
+    fn values_and_parses_in_test_code_are_not_the_systems() {
+        let record = record();
+        no_site_at(&record, FILE, "NEAR:test-value");
+        no_site_at(&record, FILE, "NEAR:test-parse");
+        // The real default keeps exactly its two bounds.
+        assert_eq!(constraints_at(&record, FILE, "PLANT:code-limit").len(), 2);
+    }
+
+    #[test]
+    fn whole_directories_of_tests_are_recognised() {
+        assert!(qs_cli::is_test_path("tests/conn.rs"));
+        assert!(qs_cli::is_test_path("crates/a/tests/it.rs"));
+        assert!(!qs_cli::is_test_path("src/attestation.rs"));
+    }
+}
