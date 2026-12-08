@@ -140,7 +140,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
             }],
             completeness: Completeness {
                 estimate: "Not estimated".to_string(),
-                basis: "This version inventories dependencies and finds limits that are visible in one place; it traces nothing and computes no sizes".to_string(),
+                basis: "This version inventories dependencies, finds limits that are visible in one place and computes sizes against them; it traces nothing, so a limit an object reaches by another route is not found".to_string(),
             },
         },
     })

@@ -237,6 +237,7 @@ dependencies = [
  "qs-inventory",
  "qs-ledger",
  "qs-model",
+ "qs-report",
  "qs-rust",
  "qs-schema",
  "serde_json",
@@ -274,6 +275,17 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "qs-report"
+version = "0.0.1"
+dependencies = [
+ "qs-calc",
+ "qs-model",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

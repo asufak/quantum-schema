@@ -28,6 +28,11 @@ enum Command {
         #[arg(long, default_value = "quantumschema-out")]
         out: PathBuf,
     },
+    /// Write the documents again from record.json and decisions.toml.
+    Render {
+        /// Directory that holds record.json and decisions.toml.
+        dir: PathBuf,
+    },
     /// Validate the record in an output directory.
     Check {
         /// Directory that holds record.json.
@@ -65,7 +70,7 @@ fn main() -> ExitCode {
                         t.read_part, t.searched, t.skipped, t.not_examined
                     );
                     println!("wrote {}", out.join(qs_cli::RECORD_FILE).display());
-                    ExitCode::SUCCESS
+                    render(&out)
                 }
                 Err(message) => {
                     eprintln!("error: {message}");
@@ -73,6 +78,7 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Command::Render { dir } => render(&dir),
         Command::Check { dir } => match qs_cli::check_dir(&dir) {
             Ok(problems) if problems.is_empty() => {
                 println!("valid");
@@ -90,5 +96,30 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+    }
+}
+
+/// Writes the documents and says what was written.
+fn render(dir: &std::path::Path) -> ExitCode {
+    match qs_cli::render_dir(dir) {
+        Ok(rendered) => {
+            if rendered.created_decisions {
+                println!(
+                    "wrote {} with nothing decided: fill it in, then run `quantumschema render {}`",
+                    dir.join(qs_cli::DECISIONS_FILE).display(),
+                    dir.display()
+                );
+            }
+            println!(
+                "wrote {} documents in {}",
+                rendered.documents.len(),
+                dir.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::from(2)
+        }
     }
 }
