@@ -1,0 +1,8 @@
+//! Data types of the QuantumSchema record.
+//!
+//! The record is the engine's single output. Its shape is fixed by
+//! `spec/record.schema.json`; the vocabulary comes from PQ-Trace v0.4.
+//! This crate holds types and validation only.
+
+/// Version of the record format these types read and write.
+pub const SCHEMA_VERSION: &str = "0.1";

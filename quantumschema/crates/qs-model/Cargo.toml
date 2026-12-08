@@ -1,0 +1,17 @@
+[package]
+name = "qs-model"
+description = "Data types of the QuantumSchema record (PQ-Trace v0.4). No analysis logic."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
