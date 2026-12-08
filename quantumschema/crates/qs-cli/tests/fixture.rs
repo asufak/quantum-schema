@@ -36,6 +36,12 @@ fn line_of(file: &str, marker: &str) -> u32 {
     hits[0] as u32
 }
 
+/// The line just above the comment that carries a marker. Used where the
+/// marked line cannot hold a comment of its own.
+fn line_above(file: &str, marker: &str) -> u32 {
+    line_of(file, marker) - 1
+}
+
 /// The constraints on the site at a marked line.
 fn constraints_at<'a>(
     record: &'a Record,
@@ -250,5 +256,67 @@ mod size_limits {
         ] {
             no_site_at(&record, FILE, marker);
         }
+    }
+}
+
+mod configuration {
+    use super::*;
+    use qs_model::ConstraintSource;
+
+    #[test]
+    fn a_commented_default_joins_the_site_the_code_gave_the_setting() {
+        let record = record();
+        let on_code_site = constraints_at(&record, "src/config.rs", "PLANT:code-limit");
+        let values: Vec<(u64, ConstraintSource)> =
+            on_code_site.iter().map(|c| (c.value, c.source)).collect();
+        assert_eq!(
+            values,
+            [
+                (262_144, ConstraintSource::Code),
+                (131_072, ConstraintSource::Documentation)
+            ]
+        );
+        let documented = on_code_site[1].location.as_ref().unwrap();
+        assert_eq!(documented.file, "config.toml");
+        assert_eq!(
+            documented.line_start,
+            line_above("config.toml", "PLANT:config-limit")
+        );
+    }
+
+    #[test]
+    fn a_setting_with_no_counterpart_in_code_gets_its_own_site() {
+        let record = record();
+        let line = line_above("config.toml", "PLANT:config-only");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "config.toml" && s.location.line_start == line)
+            .expect("a site in config.toml");
+        let c = record
+            .constraints
+            .iter()
+            .find(|c| c.site == site.id)
+            .unwrap();
+        assert_eq!((c.value, c.source), (4096, ConstraintSource::Config));
+    }
+
+    #[test]
+    fn settings_that_are_not_size_limits_are_left_alone() {
+        let record = record();
+        let line = line_above("config.toml", "NEAR:config-not-a-size");
+        assert!(!record.constraints.iter().any(|c| {
+            c.location
+                .as_ref()
+                .is_some_and(|l| l.file == "config.toml" && l.line_start == line)
+        }));
+    }
+
+    #[test]
+    fn the_build_manifest_is_not_read_as_configuration() {
+        assert!(!qs_cli::is_configuration("Cargo.toml"));
+        assert!(!qs_cli::is_configuration("sub/rustfmt.toml"));
+        assert!(qs_cli::is_configuration("config.toml"));
+        assert!(qs_cli::is_configuration("deploy/.env"));
     }
 }

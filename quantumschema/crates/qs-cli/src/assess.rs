@@ -45,7 +45,8 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let (source, sources) = find_source_references(&mut builder, &mut inventory);
     detect_fixed_size_parses(&sources, &mut inventory);
     crate::detect_length_leads(&sources, &mut inventory);
-    let _code_limits = crate::detect_code_limits(&sources, &mut inventory);
+    let code_limits = crate::detect_code_limits(&sources, &mut inventory);
+    let settings = crate::detect_config_limits(&mut builder, &mut inventory, &code_limits);
 
     let ledger = builder.finish();
     let incidental_count = inventory.incidental.len() as u64;
@@ -72,6 +73,14 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
                 source: source_name.to_string(),
                 state: SourceState::PartlyExamined,
                 note: source_note(&source),
+            },
+            (_, "Configuration") if settings.files_searched > 0 => AssetSource {
+                source: source_name.to_string(),
+                state: SourceState::PartlyExamined,
+                note: format!(
+                    "{} configuration files searched for settings named as size limits: {} found. Other settings were not read",
+                    settings.files_searched, settings.limits_found
+                ),
             },
             _ => AssetSource {
                 source: source_name.to_string(),
