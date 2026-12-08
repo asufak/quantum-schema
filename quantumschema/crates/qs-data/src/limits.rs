@@ -66,7 +66,17 @@ mod tests {
             .unwrap();
         assert_eq!(row.value, 2704);
         assert!(row.hard);
-        assert!(!row.verified);
+        assert!(row.verified && row.source.as_deref().unwrap().contains("PostgreSQL 17.0"));
+    }
+
+    #[test]
+    fn the_strict_url_figure_has_no_primary_source_and_stays_unverified() {
+        assert!(!default_limits().get("http/url-low").unwrap().verified);
+        let high = default_limits().get("http/url-high").unwrap();
+        assert!(
+            high.verified && !high.hard,
+            "RFC 9110 gives a floor, not a ceiling"
+        );
     }
 
     #[test]

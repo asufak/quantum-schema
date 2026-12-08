@@ -1,14 +1,20 @@
 # Common default limits. PQ-Trace Annex A.
 #
-# STATUS: commonly cited figures written from general knowledge. None has
-# been checked against the product's documentation for a stated version.
-# Used only where the system under examination does not state its own
-# limit; a finding that rests on one is Conditional.
+# STATUS: commonly cited figures written from general knowledge, then
+# checked row by row. Rows with verified = true were read in the source
+# named in `source` on 2026-12-08, by the assistant that wrote the engine,
+# not by a second person. The rest have not been checked. Used only where
+# the system under examination does not state its own limit; a finding
+# that rests on an unverified row is Conditional.
+#
+# A verified row is true of the product version and build named in its
+# source. Whether the system runs that version and build is a separate
+# assumption, which the finding states.
 #
 # hard = true: exceeding it is an error. hard = false: it costs performance
 # or changes behaviour (a second packet, a further round trip).
 
-version = "annex-a-unverified-2026-12-08"
+version = "annex-a-2-2026-12-08"
 
 [[limit]]
 id = "http/cookie"
@@ -42,9 +48,10 @@ id = "http/url-high"
 place = "URL and query string, most permissive common limit"
 value = 8000
 unit = "bytes"
-hard = true
-note = "See http/url-low"
-verified = false
+hard = false
+note = "A floor implementations are asked to support, not a ceiling: a longer URL may or may not be accepted. See http/url-low"
+verified = true
+source = "RFC 9110 (HTTP Semantics), section 4.1: senders and recipients are recommended to support, at a minimum, URIs of 8,000 octets. A longer URI is not guaranteed to be accepted; this is a floor that implementations are asked to meet, not a ceiling they enforce"
 
 [[limit]]
 id = "tcp/initial-flight"
@@ -89,7 +96,8 @@ value = 2704
 unit = "bytes"
 hard = true
 note = "The insert fails. Applies to primary keys and unique constraints. The whole entry counts, including other columns and overhead"
-verified = false
+verified = true
+source = "PostgreSQL 17.0, src/include/access/nbtree.h:164-168 (BTMaxItemSize): for an 8,192-byte page and 8-byte alignment, (8192 - 40 - 16) / 3 = 2,712, less 8 for the heap TID = 2,704. Page header and special space sizes from src/include/storage/bufpage.h:155-168 and nbtree.h:62-69"
 
 [[limit]]
 id = "mysql/innodb_index_key"

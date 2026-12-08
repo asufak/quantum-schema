@@ -377,7 +377,7 @@ mod sql {
             found[0].table_row.as_deref(),
             Some("postgresql/btree_index_entry")
         );
-        assert_eq!(found[0].table_row_verified, Some(false));
+        assert_eq!(found[0].table_row_verified, Some(true));
     }
 
     #[test]
@@ -515,7 +515,9 @@ mod urls {
             .map(|c| (c.table_row.as_deref().unwrap(), c.value))
             .collect();
         assert_eq!(rows, [("http/url-low", 2000), ("http/url-high", 8000)]);
-        assert!(found.iter().all(|c| c.table_row_verified == Some(false)));
+        // The strict figure is folklore; the permissive one is RFC 9110's.
+        let verified: Vec<_> = found.iter().map(|c| c.table_row_verified).collect();
+        assert_eq!(verified, [Some(false), Some(true)]);
     }
 
     #[test]
