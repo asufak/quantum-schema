@@ -103,4 +103,8 @@ fn output_inside_the_system_is_refused() {
     let record = assess(&s.system(), target()).unwrap();
     let error = write_record(&record, &s.system(), &s.system().join("out")).unwrap_err();
     assert!(error.contains("inside the system"));
+    assert!(
+        !s.system().join("out").exists(),
+        "a refused run must not write into the system"
+    );
 }

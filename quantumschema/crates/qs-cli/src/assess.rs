@@ -9,7 +9,7 @@ use qs_model::{
     Tool, ToolEntry, SCHEMA_VERSION,
 };
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Name under which the engine records itself.
 pub const TOOL_NAME: &str = "quantumschema";
@@ -147,21 +147,49 @@ fn describe_system(root: &Path, ledger: &qs_model::Ledger) -> System {
 /// output would then be counted in the next run's ledger, and the engine
 /// must not write into what it examines.
 pub fn write_record(record: &Record, root: &Path, out: &Path) -> Result<(), String> {
-    fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     let root_abs = root
         .canonicalize()
         .map_err(|e| format!("{}: {e}", root.display()))?;
-    let out_abs = out
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", out.display()))?;
-    if out_abs.starts_with(&root_abs) {
+    // Decide before creating anything, so that a refused run leaves the
+    // examined system untouched.
+    if resolve_existing_part(out)?.starts_with(&root_abs) {
         return Err(format!(
             "the output directory {} is inside the system being examined; choose one outside it with --out",
             out.display()
         ));
     }
+    fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     let mut text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
     text.push('\n');
-    let path = out_abs.join(RECORD_FILE);
+    let path = out.join(RECORD_FILE);
     fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// The absolute path `out` will have once created: its nearest existing
+/// ancestor with links resolved, plus the parts that do not exist yet.
+fn resolve_existing_part(out: &Path) -> Result<PathBuf, String> {
+    let absolute = if out.is_absolute() {
+        out.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join(out)
+    };
+    let mut missing = Vec::new();
+    let mut existing = absolute.as_path();
+    loop {
+        if let Ok(resolved) = existing.canonicalize() {
+            return Ok(missing
+                .iter()
+                .rev()
+                .fold(resolved, |path, part| path.join(part)));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_os_string());
+                existing = parent;
+            }
+            _ => return Err(format!("cannot resolve {}", out.display())),
+        }
+    }
 }
