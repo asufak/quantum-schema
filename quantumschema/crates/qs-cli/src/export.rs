@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 pub enum ExportFormat {
     /// CycloneDX 1.6: packages and cryptographic assets.
     Cyclonedx,
+    /// SARIF 2.1.0: findings and stops as results.
+    Sarif,
 }
 
 impl ExportFormat {
@@ -15,6 +17,7 @@ impl ExportFormat {
     pub fn file_name(self) -> &'static str {
         match self {
             ExportFormat::Cyclonedx => "quantumschema.cdx.json",
+            ExportFormat::Sarif => "quantumschema.sarif",
         }
     }
 }
@@ -26,6 +29,7 @@ pub fn export_dir(dir: &Path, format: ExportFormat, out: Option<&Path>) -> Resul
     let record = read_record(dir)?;
     let document = match format {
         ExportFormat::Cyclonedx => qs_export::cyclonedx(&record),
+        ExportFormat::Sarif => qs_export::sarif(&record),
     };
     let path = out.map_or_else(|| dir.join(format.file_name()), Path::to_path_buf);
     let mut text = serde_json::to_string_pretty(&document)

@@ -52,3 +52,35 @@ fn another_file_can_be_named_and_an_invalid_record_is_not_exported() {
     assert!(!named.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn sarif_is_written_next_to_the_record() {
+    let dir = output_dir("sarif");
+    let path = export_dir(&dir, ExportFormat::Sarif, None).unwrap();
+    assert_eq!(path, dir.join("quantumschema.sarif"));
+    let log: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(log["version"], "2.1.0");
+    // Three findings and one stop in the example.
+    assert_eq!(log["runs"][0]["results"].as_array().unwrap().len(), 4);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The command itself, as a person runs it.
+#[test]
+fn the_command_says_what_it_wrote_and_refuses_a_format_it_does_not_know() {
+    let dir = output_dir("command");
+    let run = |format: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_quantumschema"))
+            .args(["export", format])
+            .arg(&dir)
+            .output()
+            .unwrap()
+    };
+    let done = run("sarif");
+    assert!(done.status.success());
+    assert!(String::from_utf8_lossy(&done.stdout).contains("quantumschema.sarif"));
+    let unknown = run("spdx");
+    assert!(!unknown.status.success());
+    assert!(!dir.join("quantumschema.spdx").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
