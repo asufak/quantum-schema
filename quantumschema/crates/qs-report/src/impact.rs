@@ -54,13 +54,25 @@ fn findings_table(record: &Record, decisions: &Decisions) -> String {
             let dash = || "-".to_string();
             rows.push(fixed(dash(), limits.join(" / "), dash(), dash(), dash()));
         }
+        // For a list under a limit the row gives the cost of one entry
+        // and, in place of a margin, how many entries fit.
+        let capacity = site.is_some_and(|s| s.multiplicity.collection.is_some());
         for row in &f.sizes {
+            let (before, after, margin) = if capacity {
+                (
+                    format!("{} per entry", grouped(row.before)),
+                    format!("{} per entry", grouped(row.after)),
+                    format!("{} fit", grouped(row.margin)),
+                )
+            } else {
+                (grouped(row.before), grouped(row.after), signed(row.margin))
+            };
             rows.push(fixed(
                 row.target.clone(),
                 constraint(&row.constraint).map_or("-".to_string(), constraint_text),
-                grouped(row.before),
-                grouped(row.after),
-                signed(row.margin),
+                before,
+                after,
+                margin,
             ));
         }
     }

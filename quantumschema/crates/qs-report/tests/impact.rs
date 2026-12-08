@@ -124,3 +124,34 @@ fn the_file_totals_are_written_as_a_sum() {
         t.in_scope, t.read_full
     )));
 }
+
+#[test]
+fn a_capacity_finding_shows_the_cost_of_an_entry_and_how_many_fit() {
+    let mut record = example();
+    // Turn the first finding that has sizes into one about a list.
+    let finding = record
+        .findings
+        .iter()
+        .find(|f| !f.sizes.is_empty())
+        .unwrap()
+        .clone();
+    let site = record
+        .sites
+        .iter_mut()
+        .find(|s| s.id == finding.site)
+        .unwrap();
+    site.multiplicity.collection = Some("authors".into());
+    let text = impact_report(&record, &decisions(""));
+    let line = text
+        .lines()
+        .find(|l| l.starts_with(&format!("| {} |", finding.id)))
+        .unwrap();
+    let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+    // Before, after, and in place of the margin how many fit.
+    assert!(cells[8].ends_with(" per entry"), "{line}");
+    assert!(cells[9].ends_with(" per entry"), "{line}");
+    assert!(
+        cells[10].ends_with(" fit") && !cells[10].starts_with('+'),
+        "{line}"
+    );
+}
