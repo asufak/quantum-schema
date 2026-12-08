@@ -132,6 +132,70 @@ Project licence MIT. All engine code is written from scratch. Third-party crates
 | SQL | Hand-written reader for `CREATE TABLE`, `CREATE INDEX`, `ALTER TABLE ADD` | Avoids an Apache-only dependency and covers what migrations contain. Default unless the owner prefers a library |
 | CLI, JSON, hashing | `clap`, `serde`, `serde_json`, `sha2` | Licences to confirm |
 
+### 5.6 Tracing from sources to sinks (decided 2026-12-08, replaces the tracing of sprints 4 to 8)
+
+Sprint 9 measured the engine on systems it was not built against and found none of the impacts on the answer sheets (`measurement-sprint-9.md`). The tracing built so far has one starting point, a parse into a fixed-size library type, and reports only where a limit is found. The owner chose to rebuild it. This section is the design; code follows it.
+
+**The question the engine answers.** For each cryptographic object the system makes or receives: where does it go, in what encoding, how many at once, and what bounds it there? A place with a limit gives a margin. A place without one gives a growth figure. Both are findings. A place the engine cannot reach is a stop.
+
+**Sources.** A source is a call that produces an object:
+
+| Kind | Example | Comes from |
+|---|---|---|
+| Made | a signing call; a key generation | sources table, per package |
+| Parsed | a parse into a fixed-size library type | known-types table (as today) |
+| Received | a field of a protocol message; a token read from a header | protocol table (as today) |
+
+A source row names the package, the function or method, the object and, where the algorithm fixes it, the size today. A function is matched by its path through the file's imports. A method is matched only when the value it is called on is known, from a declared type, to come from the same package; the site says how the match was made. Types are not inferred beyond declarations.
+
+**The value-flow graph.** Built once per function from the syntax tree. Nodes are places a value can be: a local name, a parameter, a field of a named type, the result of a call, an argument position of a call, the function's result. Edges say the value at one place is the value at another, or is made from it by a named step. Closures are read as part of the function that holds them.
+
+**Steps along the way**, each from a table and each changing what is known:
+
+| Step | Effect |
+|---|---|
+| Same value (`clone`, `as_ref`, `?`, a borrow, a conversion between byte containers) | nothing |
+| Encoder (hex, Base64, base64url, Base58, PEM) | the size is recomputed for the encoding |
+| Formatted or joined into text | the object is now part of a longer value; the literal text around it is counted where it is written, and the finding says the rest is not |
+| Collected or repeated (`map` over a list, a join with a separator) | a multiplicity: how many, and what bounds the number, if a bound is found |
+| Placed in a struct field | every read of that field of that type carries it (by field, not by instance: stated as an assumption) |
+| Passed to one of the system's own functions | continues in the callee's parameter |
+| Returned | continues at every call of the function |
+
+**Sinks.** Where the value leaves the code the engine reads:
+
+| Sink | Recognised by | Limit set against it |
+|---|---|---|
+| HTTP header | an insert into a header map, a header on a request or response builder | the system's own, if any; else the Annex A default for a header, marked as another party's |
+| URL | as today | the system's own; else the Annex A default |
+| Query parameter, then column | as today (the query's text names the column) | the column's type, an index entry |
+| Response or request body | a value serialised into a body | the system's own limit, if any |
+| Log, cache, file, queue | a table of calls | none by default: growth |
+
+**Stops.** The value is passed to a function the engine cannot read, a method is called on it that no table names, it enters a trait object or a generic, or a type would have to be inferred. The stop names the object, the place and the call. No guess is made about what happens beyond it.
+
+**Findings.**
+
+- At a sink or a holder with a limit: size before and after, margin, as today.
+- At a sink with no limit: size before and after and the factor, status conditional, saying that nothing bounds it there. New.
+- At a fixed-size holder: as today.
+
+**What is kept.** The inventory, the limit finders, the size arithmetic, the protocol table, the SQL reader, the documents, the exports and the MCP server. The per-detector fact collection in `qs-rust/src/flow.rs` stays until each detector is moved onto the graph; nothing is removed before its replacement passes the same tests on the first system.
+
+**What is not attempted in this design.** Closed lists of algorithms (#110) are a separate detector. Lifetimes, certificates and configuration are outside a size engine.
+
+**How it is judged.** Svix and rauthy are graded again after each stage, knowing work is aimed at them. A fourth system, Radicle Heartwood, has an answer sheet written before the rebuild; the engine is not run on it until the owner asks.
+
+**Order of work.**
+
+1. Sources table; every source call is a site (#116, #117).
+2. The value-flow graph (#118).
+3. Forward following through locals, same-value steps, encoders and formatting, inside one function (#119).
+4. Across the system's own functions: arguments and results (#119).
+5. Sinks, with default limits for headers; findings without a limit (#120, #109, #111).
+6. Struct fields; multiplicity.
+7. The older detectors moved onto the graph.
+
 ## 6. Milestones and tasks
 
 Each milestone ends with: tests passing, a short note of what was built and what was not, and the owner's review before the next starts.
