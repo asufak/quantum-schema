@@ -1,0 +1,30 @@
+# Packages that appear in a lock file but are only built when a feature of
+# another package is enabled.
+#
+# Cargo.lock lists the optional dependencies of every package whether or
+# not their feature is on, so presence in the lock file does not show that
+# a package is built.
+#
+# STATUS: written from general knowledge of these crates' manifests; not
+# verified. `in_default` says whether the gating feature is among the
+# parent's default features.
+
+version = "draft-1-unverified-2026-12-08"
+
+[[gate]]
+package = "sqlx-mysql"
+parent = "sqlx"
+feature = "mysql"
+in_default = false
+
+[[gate]]
+package = "sqlx-postgres"
+parent = "sqlx"
+feature = "postgres"
+in_default = false
+
+[[gate]]
+package = "sqlx-sqlite"
+parent = "sqlx"
+feature = "sqlite"
+in_default = false
