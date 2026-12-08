@@ -850,26 +850,26 @@ mod fields {
     }
 
     #[test]
-    fn field_sites_make_no_findings_by_themselves() {
+    fn field_sites_make_no_findings_unless_a_limit_is_tied_to_them() {
         let record = record();
-        let ids: Vec<&str> = record
+        let fields: Vec<&qs_model::Site> = record
             .sites
             .iter()
             .filter(|s| matches!(s.action, Action::Transport | Action::Log))
-            .map(|s| s.id.as_str())
             .collect();
         // Four fields, three uses of them, and the protocol table's list.
-        assert_eq!(ids.len(), 8);
-        assert!(!record
-            .findings
-            .iter()
-            .any(|f| ids.contains(&f.site.as_str())));
+        assert_eq!(fields.len(), 8);
+        for site in fields {
+            let limited = record.constraints.iter().any(|c| c.site == site.id);
+            let found = record.findings.iter().any(|f| f.site == site.id);
+            assert_eq!(limited, found, "{}", site.id);
+        }
     }
 }
 
 mod protocol {
     use super::*;
-    use qs_model::{Action, BoundedBy, Encoding, Object};
+    use qs_model::{Action, Encoding, Object};
 
     const FILE: &str = "src/nostr.rs";
 
@@ -891,7 +891,6 @@ mod protocol {
             Some("tags (p tags)")
         );
         assert_eq!(site.multiplicity.overhead_per_entry, Some(9));
-        assert_eq!(site.multiplicity.bounded_by, BoundedBy::Unknown);
         assert_eq!(site.enclosing.as_deref(), Some("field of Note"));
         // It says where the rule comes from, and that the code does not say it.
         let basis = site.basis.as_deref().unwrap();
@@ -923,22 +922,153 @@ mod protocol {
     }
 
     #[test]
-    fn the_p_tag_list_gets_a_capacity_stop_not_a_finding() {
+    fn a_list_tied_to_no_limit_gets_a_capacity_stop_not_a_finding() {
+        // Nothing parses a text into a type that holds the Filter of
+        // src/filter.rs, so its authors list is tied to no limit.
         let record = record();
-        let line = line_of(FILE, "PLANT:protocol-p-tags");
+        let line = line_of("src/filter.rs", "PLANT:list-compared");
         let stop = record
             .stops
             .iter()
             .find(|s| {
                 s.location
                     .as_ref()
-                    .is_some_and(|l| l.file == FILE && l.line_start == line)
+                    .is_some_and(|l| l.file == "src/filter.rs" && l.line_start == line)
             })
             .expect("a stop at the list");
         assert!(stop
             .note
-            .contains("An entry is 64 + 9 = 73 today, 2,624 + 9 = 2,633 with ML-DSA-44"));
+            .contains("An entry is 64 + 3 = 67 today, 2,624 + 3 = 2,627 with ML-DSA-44"));
         assert!(stop.note.contains("so this is not a finding"));
+    }
+}
+
+mod limit_links {
+    use super::*;
+    use qs_model::{BoundedBy, ConstraintSource, Status};
+
+    fn tags(record: &qs_model::Record) -> &qs_model::Site {
+        let line = line_of("src/nostr.rs", "PLANT:protocol-p-tags");
+        record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/nostr.rs" && s.location.line_start == line)
+            .unwrap()
+    }
+
+    #[test]
+    fn the_limit_checked_on_the_message_is_tied_to_the_list_inside_it() {
+        let record = record();
+        let tags = tags(&record);
+        assert_eq!(tags.multiplicity.bounded_by, BoundedBy::Bytes);
+        let tied: Vec<&qs_model::Constraint> = record
+            .constraints
+            .iter()
+            .filter(|c| c.site == tags.id)
+            .collect();
+        let code = tied
+            .iter()
+            .find(|c| c.source == ConstraintSource::Code)
+            .expect("the code's limit");
+        assert_eq!(code.value, 262_144);
+        assert_eq!(
+            code.location.as_ref().unwrap().line_start,
+            line_of("src/config.rs", "PLANT:code-limit")
+        );
+        // The chain names every step it took.
+        let basis = code.basis.as_deref().unwrap();
+        let at = |marker: &str| format!("src/inbox.rs:{}", line_of("src/inbox.rs", marker));
+        assert!(basis.starts_with("Limit max_event_bytes ("), "{basis}");
+        assert!(
+            basis.contains(&format!("passed on at {}", at("PLANT:limit-passed"))),
+            "{basis}"
+        );
+        assert!(
+            basis.contains(&format!(
+                "compared with it at {} (length > limit)",
+                at("PLANT:length-check")
+            )),
+            "{basis}"
+        );
+        assert!(
+            basis.contains("inside a match on Incoming::Post"),
+            "{basis}"
+        );
+        assert!(
+            basis.contains(&format!(
+                "parsed into Incoming at {}",
+                at("PLANT:parsed-into")
+            )),
+            "{basis}"
+        );
+        assert!(
+            basis.contains("Incoming holds Note through Incoming::Post, then PostCmd.note"),
+            "{basis}"
+        );
+        assert!(basis.contains("Taken on trust"));
+    }
+
+    #[test]
+    fn the_tied_list_is_a_conditional_capacity_finding() {
+        let record = record();
+        let tags = tags(&record);
+        let findings: Vec<&qs_model::Finding> = record
+            .findings
+            .iter()
+            .filter(|f| f.site == tags.id)
+            .collect();
+        assert!(!findings.is_empty());
+        for finding in &findings {
+            assert_eq!(finding.status, Status::Conditional);
+            assert_eq!(finding.impact_class, "I4");
+        }
+        // Nothing parses the Note's own key, so only the entries count:
+        // 262,144 / 2,633 = 99.
+        let code = findings
+            .iter()
+            .find(|f| f.arithmetic.contains("Limit: 262,144 bytes"))
+            .unwrap();
+        assert_eq!(
+            (
+                code.sizes[0].before,
+                code.sizes[0].after,
+                code.sizes[0].margin
+            ),
+            (73, 2_633, 99)
+        );
+        // The stops that said nothing was computed are gone.
+        let line = line_of("src/nostr.rs", "PLANT:protocol-p-tags");
+        assert!(!record.stops.iter().any(|s| s
+            .location
+            .as_ref()
+            .is_some_and(|l| l.file == "src/nostr.rs" && l.line_start == line)));
+    }
+
+    #[test]
+    fn a_draft_is_not_inside_the_variant_the_check_is_made_on() {
+        // Incoming::Save carries a Draft, but the length is checked only
+        // for Incoming::Post. Draft has no list site anyway; the point is
+        // that no constraint is tied to a site outside Note.
+        let record = record();
+        let tied: Vec<&str> = record
+            .constraints
+            .iter()
+            .filter(|c| c.basis.is_some())
+            .map(|c| c.site.as_str())
+            .collect();
+        let tags = tags(&record);
+        assert!(!tied.is_empty());
+        assert!(tied.iter().all(|site| *site == tags.id));
+    }
+
+    #[test]
+    fn a_length_check_on_a_text_nothing_parses_ties_nothing() {
+        let record = record();
+        let line = line_of("src/inbox.rs", "NEAR:length-check-on-a-text-nothing-parses");
+        assert!(!record.constraints.iter().any(|c| c
+            .basis
+            .as_deref()
+            .is_some_and(|b| b.contains(&format!("src/inbox.rs:{line} ")))));
     }
 }
 

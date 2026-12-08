@@ -66,12 +66,14 @@ fits_at_131072 = 46
 needs_tracing = true
 # The relay's code does not say that a tag holds a key; that is the
 # protocol's rule. Since sprint 5 the protocol table supplies it (owner's
-# decision, 2026-12-08) and 2633, 96 and 46 are computed. They are reported
-# in a stop at src/event.rs:55 until the limit is tied to the event.
+# decision, 2026-12-08), and the limit is traced from config.rs:328 to the
+# check at server.rs:1033 and down to Event. Two conditional findings at
+# src/event.rs:55: 96 at the code's limit, 46 at the documented one.
 needs_protocol_knowledge = true
-reported_as = "stop"
-stop_file = "src/event.rs"
-stop_line = 55
+reported_as = "finding"
+finding_file = "src/event.rs"
+finding_line = 55
+status = "conditional"
 
 [[test]]
 id = "A5"

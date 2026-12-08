@@ -96,15 +96,9 @@ fn plural(object: Object) -> &'static str {
     }
 }
 
-/// Records a site for every field tied to a key or signature.
-pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> FieldSummary {
-    let mut summary = FieldSummary::default();
-
-    // The system's own functions and structs, test code left out.
-    let mut functions: Vec<(&str, Function)> = Vec::new();
-    let mut structs: BTreeMap<String, Vec<(&str, StructDef)>> = BTreeMap::new();
-    // Methods that hand out a field, anywhere in the system, so that
-    // `event.author()` reads as the field in every file.
+/// The system's own functions with the file each is in, test code left
+/// out. A call to a method that hands out a field reads as that field.
+pub(crate) fn system_functions(sources: &Sources) -> Vec<(&str, Function)> {
     let getters = {
         let first: Vec<Function> = sources
             .files
@@ -113,12 +107,60 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
             .collect();
         qs_rust::getters(first.iter())
     };
+    let mut functions = Vec::new();
     for (path, file) in &sources.files {
         for function in file.parsed.functions_with(&getters) {
             if !sources.is_test_code(path, function.line) {
-                functions.push((path, function));
+                functions.push((path.as_str(), function));
             }
         }
+    }
+    functions
+}
+
+/// Which function a call means: a method of the same type, or the one
+/// free function of that name (the one in the same file, if several).
+/// `Err` when the name is shared and nothing settles it.
+pub(crate) fn callee_of(
+    functions: &[(&str, Function)],
+    caller: usize,
+    name: &str,
+    on_self: bool,
+) -> Result<Option<usize>, ()> {
+    let (caller_path, caller_fn) = &functions[caller];
+    let named: Vec<usize> = functions
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, f))| {
+            f.name == name
+                && if on_self {
+                    f.self_type.is_some() && f.self_type == caller_fn.self_type
+                } else {
+                    f.self_type.is_none()
+                }
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let same_file: Vec<usize> = named
+        .iter()
+        .copied()
+        .filter(|i| functions[*i].0 == *caller_path)
+        .collect();
+    match (named.as_slice(), same_file.as_slice()) {
+        ([], _) => Ok(None),
+        ([one], _) | (_, [one]) => Ok(Some(*one)),
+        _ => Err(()),
+    }
+}
+
+/// Records a site for every field tied to a key or signature.
+pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> FieldSummary {
+    let mut summary = FieldSummary::default();
+
+    // The system's own functions and structs, test code left out.
+    let functions = system_functions(sources);
+    let mut structs: BTreeMap<String, Vec<(&str, StructDef)>> = BTreeMap::new();
+    for (path, file) in &sources.files {
         for definition in file.parsed.structs() {
             if !sources.is_test_code(path, definition.line) {
                 structs
@@ -170,34 +212,8 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
         }
     }
 
-    // Which function a call means: a method of the same type, or the one
-    // free function of that name (the one in the same file, if several).
-    let callee_of = |caller: usize, name: &str, on_self: bool| -> Result<Option<usize>, ()> {
-        let (caller_path, caller_fn) = &functions[caller];
-        let named: Vec<usize> = functions
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, f))| {
-                f.name == name
-                    && if on_self {
-                        f.self_type.is_some() && f.self_type == caller_fn.self_type
-                    } else {
-                        f.self_type.is_none()
-                    }
-            })
-            .map(|(index, _)| index)
-            .collect();
-        let same_file: Vec<usize> = named
-            .iter()
-            .copied()
-            .filter(|i| functions[*i].0 == *caller_path)
-            .collect();
-        match (named.as_slice(), same_file.as_slice()) {
-            ([], _) => Ok(None),
-            ([one], _) | (_, [one]) => Ok(Some(*one)),
-            _ => Err(()),
-        }
-    };
+    let callee_of =
+        |caller: usize, name: &str, on_self: bool| callee_of(&functions, caller, name, on_self);
 
     // Carry facts about parameters up to the callers, a few levels.
     let mut ambiguous: BTreeSet<(usize, String)> = BTreeSet::new();

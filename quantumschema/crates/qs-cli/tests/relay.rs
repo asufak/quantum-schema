@@ -374,41 +374,59 @@ fn a3_the_two_values_of_the_event_size_limit_are_contradictory() {
 }
 
 #[test]
-fn a4_p_tags_per_event_are_counted_from_the_protocol_table() {
-    // Nothing in the relay's code says that a tag holds a key. The
-    // protocol table does (NIP-01), and Event is recognised by its fields.
-    // The figures of both pilot assessors come out; they stay in a stop
-    // until the limit is tied to the event.
+fn a4_p_tags_per_event_are_a_finding() {
+    // That a tag holds a key comes from the protocol table (NIP-01); Event
+    // is recognised by its fields. The limit is followed from
+    // config.rs:328 through the call at server.rs:1267 to the check at
+    // server.rs:1033, and from NostrMessage::EventMsg down to Event.
+    // Both pilot assessors: 96 at the code's limit, 46 at the documented.
+    use qs_model::Status;
     let Some(path) = relay() else { return };
     let record = record(&path);
     let tags = site_at(&record, "src/event.rs", 55);
     assert_eq!(tags.multiplicity.overhead_per_entry, Some(9));
+    assert_eq!(tags.multiplicity.bounded_by, qs_model::BoundedBy::Bytes);
     assert!(tags
         .basis
         .as_deref()
         .unwrap()
         .contains("row nostr/event/tag-p"));
-    let stop = record
-        .stops
+
+    let found = findings_at(&record, "src/event.rs", 55);
+    assert_eq!(found.len(), 2);
+    let fits = |limit: &str| {
+        let finding = found
+            .iter()
+            .find(|f| f.arithmetic.contains(&format!("Limit: {limit} bytes")))
+            .unwrap_or_else(|| panic!("no finding for {limit}"));
+        assert_eq!(finding.status, Status::Conditional);
+        assert_eq!(finding.impact_class, "I4");
+        (
+            finding.sizes[0].before,
+            finding.sizes[0].after,
+            finding.sizes[0].margin,
+        )
+    };
+    assert_eq!(fits("262,144"), (73, 2_633, 96));
+    assert_eq!(fits("131,072"), (73, 2_633, 46));
+
+    let chain = record
+        .constraints
         .iter()
-        .find(|s| {
-            s.location
-                .as_ref()
-                .is_some_and(|l| l.file == "src/event.rs" && l.line_start == 55)
-        })
-        .expect("a stop at the tags field");
-    assert!(stop.note.contains("2,624 + 9 = 2,633 with ML-DSA-44"));
-    assert!(stop.note.contains("The same Event holds S-21 and S-22, taken off the limit first: 192 today, 7,464 with ML-DSA-44"));
-    assert!(stop
-        .note
-        .contains("under 131,072 bytes (S-5, S-6, S-7): 1,792 today, 46 with ML-DSA-44"));
-    assert!(stop
-        .note
-        .contains("under 262,144 bytes (S-5, S-6, S-7): 3,588 today, 96 with ML-DSA-44"));
-    assert!(!record
-        .findings
-        .iter()
-        .any(|f| f.arithmetic.contains("2,633")));
+        .find(|c| c.site == tags.id && c.value == 262_144)
+        .and_then(|c| c.basis.clone())
+        .unwrap();
+    assert!(chain.contains("defined at src/config.rs:328"), "{chain}");
+    assert!(chain.contains("passed on at src/server.rs:1267"), "{chain}");
+    assert!(
+        chain.contains("compared with it at src/server.rs:1033"),
+        "{chain}"
+    );
+    assert!(chain
+        .contains("NostrMessage holds Event through NostrMessage::EventMsg, then EventCmd.event"));
+    // The limit at line 328 is no longer a stop; the two WebSocket limits are.
+    assert!(!stop_at(&record, "src/config.rs", 328));
+    assert!(stop_at(&record, "src/config.rs", 329) && stop_at(&record, "src/config.rs", 330));
 }
 
 #[test]
@@ -543,7 +561,7 @@ fn the_documents_render_from_the_relay_record() {
     assert_eq!(rendered.documents.len(), 5);
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
-    assert!(report.contains("| Findings | 0 established · 4 provisional · 4 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains("| Findings | 0 established · 4 provisional · 6 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
         "57 in scope = 2 read in full + 0 in part + 38 searched + 0 skipped + 17 not examined"
     ));
