@@ -6,3 +6,6 @@
 
 /// Version of the record format these types read and write.
 pub const SCHEMA_VERSION: &str = "0.1";
+
+mod common;
+pub use common::*;
