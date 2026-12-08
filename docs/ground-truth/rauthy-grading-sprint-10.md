@@ -38,7 +38,7 @@ The self-test on the same run: 26 planted, 2 missed.
 
 F-3, F-4 and F-5 say that an ML-DSA signature or public key does not fit the fixed-size Ed25519 type it is parsed into, at `src/data/src/entity/jwk.rs:955` and `src/data/src/entity/jwk_token_validation.rs:36-37`. They are new: the table rows for this library were added this sprint (#107). The figures are right and the object and the limit are at those lines, so by the rules they are not false alarms.
 
-The sheet says they are not an impact: each parse is inside the branch for Ed25519, and ML-DSA has a branch of its own a few lines below. The engine does not see that. A reader taking the three findings at their word would count three breaks that are not there. Counted that way, four of the five distinct findings mislead. The rules have no grade for this case; both figures are given, and the gap is recorded as an issue.
+The sheet says they are not an impact: each parse is inside the branch for Ed25519, and ML-DSA has a branch of its own a few lines below. The engine does not see that. A reader taking the three findings at their word would count three breaks that are not there. Counted that way, four of the five distinct findings mislead. The rules have no grade for this case; both figures are given, and the gap is recorded as #123.
 
 ## The entries that changed
 

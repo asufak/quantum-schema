@@ -48,15 +48,15 @@ The gradings are `ground-truth/svix-grading-sprint-10.md` and `ground-truth/raut
 | A limit in a pattern, a validator attribute or a declared column type (#112) | 3 |
 | Lifecycle, configuration, dependencies and other things not looked for | 7 |
 
-The first row is the nearest: in each case a stop already marks the line where the value was lost.
+The first row is the nearest (#124): in each case a stop already marks the line where the value was lost. The older detectors were not moved onto the graph (#127).
 
 ## New weaknesses the rebuild brought
 
-- **Calls are resolved by name and number of arguments.** Types are used only where they are written on a parameter, a local or `self`. Where two things share a name the engine either leaves the call undecided and says so, or, if only one candidate is visible, takes it.
-- **A value placed in a field is taken to be in every value of that type.** On Svix this reports the Ed25519 key as reaching the HMAC call, because one field holds either kind. These are stops, not findings, but they are wrong paths a reader has to rule out.
-- **A fixed-size parse inside a branch for one algorithm is reported as a break** even where the other algorithm has its own branch. Three such findings on rauthy.
+- **Calls are resolved by name and number of arguments** (#126). Types are used only where they are written on a parameter, a local or `self`. Where two things share a name the engine either leaves the call undecided and says so, or, if only one candidate is visible, takes it.
+- **A value placed in a field is taken to be in every value of that type** (#122). On Svix this reports the Ed25519 key as reaching the HMAC call, because one field holds either kind. These are stops, not findings, but they are wrong paths a reader has to rule out.
+- **A fixed-size parse inside a branch for one algorithm is reported as a break** (#123) even where the other algorithm has its own branch. Three such findings on rauthy.
 - **More stops.** 24 more on rauthy, 8 more on Svix.
-- **The self-test does not exercise the follower.** Its 26 cases are the old ones.
+- **The self-test does not exercise the follower** (#125). Its 26 cases are the old ones.
 
 ## What decides whether this was worth it
 
