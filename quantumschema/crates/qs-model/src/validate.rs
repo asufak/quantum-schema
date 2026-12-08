@@ -5,6 +5,7 @@
 //! invalid").
 
 use crate::{Examined, LedgerTotals, Record};
+use std::collections::BTreeSet;
 
 /// Runs every check and returns one message per problem found.
 /// An empty list means the record is valid.
@@ -12,6 +13,7 @@ pub fn validate(record: &Record) -> Vec<String> {
     let mut problems = Vec::new();
     check_header(record, &mut problems);
     check_ledger(record, &mut problems);
+    check_references(record, &mut problems);
     problems
 }
 
@@ -59,6 +61,94 @@ fn check_ledger(record: &Record, problems: &mut Vec<String>) {
     for pair in paths.windows(2) {
         if pair[0] == pair[1] {
             problems.push(format!("ledger: {} is listed twice", pair[0]));
+        }
+    }
+}
+
+/// Reports ids that are used twice.
+fn unique<'a>(
+    kind: &str,
+    ids: impl Iterator<Item = &'a str>,
+    problems: &mut Vec<String>,
+) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            problems.push(format!("{kind}: id {id} is used twice"));
+        }
+    }
+    seen
+}
+
+fn check_references(record: &Record, problems: &mut Vec<String>) {
+    let uses = unique("uses", record.uses.iter().map(|u| u.id.as_str()), problems);
+    let sites = unique(
+        "sites",
+        record.sites.iter().map(|s| s.id.as_str()),
+        problems,
+    );
+    let constraints = unique(
+        "constraints",
+        record.constraints.iter().map(|c| c.id.as_str()),
+        problems,
+    );
+    unique(
+        "findings",
+        record.findings.iter().map(|f| f.id.as_str()),
+        problems,
+    );
+
+    for site in &record.sites {
+        if !uses.contains(site.use_id.as_str()) {
+            problems.push(format!("site {}: unknown use {}", site.id, site.use_id));
+        }
+    }
+    for constraint in &record.constraints {
+        if !sites.contains(constraint.site.as_str()) {
+            problems.push(format!(
+                "constraint {}: unknown site {}",
+                constraint.id, constraint.site
+            ));
+        }
+        if constraint.source.is_table() && constraint.table_row.is_none() {
+            problems.push(format!(
+                "constraint {}: comes from a table but names no row",
+                constraint.id
+            ));
+        }
+    }
+    for finding in &record.findings {
+        if !uses.contains(finding.use_id.as_str()) {
+            problems.push(format!(
+                "finding {}: unknown use {}",
+                finding.id, finding.use_id
+            ));
+        }
+        if !sites.contains(finding.site.as_str()) {
+            problems.push(format!(
+                "finding {}: unknown site {}",
+                finding.id, finding.site
+            ));
+        }
+        for id in &finding.constraints {
+            if !constraints.contains(id.as_str()) {
+                problems.push(format!("finding {}: unknown constraint {id}", finding.id));
+            }
+        }
+        for row in &finding.sizes {
+            if !finding.constraints.contains(&row.constraint) {
+                problems.push(format!(
+                    "finding {}: a size row compares against {}, which the finding does not list",
+                    finding.id, row.constraint
+                ));
+            }
+        }
+    }
+    for stop in &record.stops {
+        if let Some(use_id) = &stop.use_id {
+            if !uses.contains(use_id.as_str()) {
+                problems.push(format!("stop {}: unknown use {use_id}", stop.id));
+            }
         }
     }
 }
