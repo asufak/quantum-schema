@@ -12,6 +12,17 @@ Revision `{{R.system.revision}}` · PQ-Trace {{R.method.version}} · from static
 {{/each}}
 {{/each}}
 
+## Sites found by name
+
+Tied to no use: nothing was traced to them. Same columns as above.
+
+{{#each R.sites that have no use}}
+| {{site.id}} | … |
+{{/each}}
+{{#each R.sites that have no use}}
+- {{id}}: {{basis}}
+{{/each}}
+
 ## Stops
 
 | ID | Use | Location | Reason | Note |

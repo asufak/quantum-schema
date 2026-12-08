@@ -94,3 +94,60 @@ mod inventory {
         assert!(inventory(&record, &blank()).contains("| not measured | - | - |"));
     }
 }
+
+mod flow_map {
+    use super::*;
+    use qs_report::flow_map;
+
+    #[test]
+    fn every_site_appears_once_per_constraint() {
+        let record = example();
+        let text = flow_map(&record, &blank());
+        for s in &record.sites {
+            let constraints = record.constraints.iter().filter(|c| c.site == s.id).count();
+            let rows = text
+                .lines()
+                .filter(|l| l.starts_with(&format!("| {} |", s.id)))
+                .count();
+            assert_eq!(rows, constraints.max(1), "{}", s.id);
+        }
+    }
+
+    #[test]
+    fn sites_found_by_name_are_set_apart_with_their_basis() {
+        let mut record = example();
+        let mut site = record.sites[0].clone();
+        site.id = "S-99".into();
+        site.use_id = None;
+        site.basis = Some("Column pubkey: taken to hold a public key by its name".into());
+        record.sites.push(site);
+        let text = flow_map(&record, &blank());
+        let (_, tail) = text.split_once("## Sites found by name").unwrap();
+        assert!(tail.contains("| S-99 |"));
+        assert!(tail.contains("- S-99: Column pubkey: taken to hold a public key by its name"));
+    }
+
+    #[test]
+    fn stops_and_leads_are_listed() {
+        let record = example();
+        let text = flow_map(&record, &blank());
+        for s in &record.stops {
+            assert!(text.contains(&format!("| {} |", s.id)));
+        }
+        for l in &record.leads {
+            assert!(text.contains(&format!("| {} |", l.id)));
+        }
+    }
+
+    #[test]
+    fn a_use_with_neither_site_nor_stop_fails_the_exit_criterion() {
+        let mut record = example();
+        record.sites.iter_mut().for_each(|s| s.use_id = None);
+        record.stops.iter_mut().for_each(|s| s.use_id = None);
+        let text = flow_map(&record, &blank());
+        assert!(
+            text.contains("- Every use has a flow map or a stop: no:"),
+            "{text}"
+        );
+    }
+}
