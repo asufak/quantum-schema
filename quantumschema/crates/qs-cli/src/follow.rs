@@ -72,7 +72,14 @@ pub struct Fact {
     pub repeated: Option<Option<u64>>,
     /// How the value got here, in words, oldest first.
     pub steps: Vec<String>,
+    /// The calls it was passed into and has not come back from, as
+    /// function and call node. A value that comes back from a function it
+    /// was passed into returns to that call and to no other.
+    entered: Vec<(usize, NodeId)>,
 }
+
+/// How many calls deep a value is followed before that is given up.
+const DEPTH: usize = 12;
 
 /// A source call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,11 +387,12 @@ impl Program<'_> {
 impl Follower<'_, '_> {
     fn push(&mut self, made: usize, unit: usize, node: NodeId, fact: Fact) {
         let key = format!(
-            "{:?}/{:?}/{}/{}",
+            "{:?}/{:?}/{}/{}/{:?}",
             fact.object,
             fact.encoding,
             fact.embedded.is_some(),
-            fact.repeated.is_some()
+            fact.repeated.is_some(),
+            fact.entered
         );
         if self.seen.insert((made, unit, node, key)) {
             self.queue.push_back((made, unit, node, fact));
@@ -531,6 +539,7 @@ impl Follower<'_, '_> {
                     holder,
                     embedded: None,
                     repeated: None,
+                    entered: Vec::new(),
                     steps: vec![format!(
                         "made in {} at {}",
                         program.name_of(unit),
@@ -553,8 +562,24 @@ impl Follower<'_, '_> {
         let program = self.program;
         let graph = &program.units[unit].graph;
 
-        // The function's result: on to every call of the function.
-        if graph.returns.contains(&node) {
+        // The function's result. A value that was passed in goes back to
+        // the call it came in by; one that was made here, or read from a
+        // field here, goes on to every call of the function.
+        if let (true, Some((caller, call))) =
+            (graph.returns.contains(&node), fact.entered.last().copied())
+        {
+            let mut next = fact.clone();
+            next.entered.pop();
+            if let Node::Call { line, .. } = &program.units[caller].graph.nodes[call] {
+                next.steps.push(format!(
+                    "handed back by {} to {} at {}",
+                    program.name_of(unit),
+                    program.name_of(caller),
+                    program.place(caller, *line)
+                ));
+            }
+            self.push(made, caller, call, next);
+        } else if graph.returns.contains(&node) {
             let mut called = false;
             for (caller, other) in program.units.iter().enumerate() {
                 for (id, call) in other.graph.nodes.iter().enumerate() {
@@ -742,6 +767,9 @@ impl Follower<'_, '_> {
                 }
                 read = true;
                 let mut next = fact.clone();
+                // Read somewhere else: the calls it came in by are not
+                // the ones it leaves by.
+                next.entered.clear();
                 next.steps.push(format!(
                     "placed in {type_name}.{field} at {}, and read from that field in {} (every value of that type is taken to carry it)",
                     program.place(unit, line),
@@ -817,6 +845,7 @@ impl Follower<'_, '_> {
                         holder: None,
                         embedded: None,
                         repeated: None,
+                        entered: Vec::new(),
                         steps: vec![format!("made in {} at {place}", program.name_of(unit))],
                     };
                     self.push(new, unit, call, next);
@@ -861,8 +890,22 @@ impl Follower<'_, '_> {
                     .iter()
                     .position(|n| matches!(n, Node::SelfValue)),
             };
+            if fact.entered.len() >= DEPTH {
+                self.lose(
+                    made,
+                    unit,
+                    line,
+                    format!(
+                        "passed to {}, {DEPTH} calls deep: following was given up here",
+                        program.name_of(target)
+                    ),
+                    &fact,
+                );
+                return;
+            }
             if let Some(to) = to {
                 let mut next = fact.clone();
+                next.entered.push((unit, call));
                 next.steps
                     .push(format!("passed to {} at {place}", program.name_of(target)));
                 self.push(made, target, to, next);
@@ -1345,6 +1388,25 @@ mod tests {
             .iter()
             .any(|s| s == "returned by Mine::bytes to f at src/a.rs:23"));
         assert!(!at.fact.steps.iter().any(|s| s.contains("src/a.rs:22")));
+    }
+
+    #[test]
+    fn a_value_passed_into_a_function_comes_back_to_that_call_only() {
+        let (followed, _) = run(&[(
+            "src/a.rs",
+            "use ed25519_compact::KeyPair;\n\nfn same(bytes: Vec<u8>) -> Vec<u8> {\n    bytes\n}\n\nfn key(seed: Seed, request: Request) -> Request {\n    let public = same(KeyPair::from_seed(seed).pk.to_vec());\n    request.header(X_KEY, hex::encode(public))\n}\n\nfn other(body: Vec<u8>, request: Request) -> Request {\n    let copy = same(body);\n    request.header(X_BODY, hex::encode(copy))\n}\n",
+        )]);
+        // The key goes through `same` and back to `key`. It does not come
+        // out of the other call of `same`, in `other`.
+        let headers: Vec<&Sink> = followed.reached.iter().map(|r| &r.sink).collect();
+        assert_eq!(headers, [&Sink::Header("X_KEY".to_string())]);
+        let steps = &followed.reached[0].fact.steps;
+        assert!(
+            steps
+                .iter()
+                .any(|s| s == "handed back by same to key at src/a.rs:8"),
+            "{steps:#?}"
+        );
     }
 
     #[test]
