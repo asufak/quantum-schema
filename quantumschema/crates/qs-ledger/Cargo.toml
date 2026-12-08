@@ -1,0 +1,15 @@
+[package]
+name = "qs-ledger"
+description = "Walks the boundary, hashes every file and tracks how each was examined."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+qs-model = { path = "../qs-model" }
+sha2.workspace = true
+
+[lints]
+workspace = true
