@@ -13,3 +13,6 @@ pub use walk::{walk, Entry, ALWAYS_IGNORED};
 
 mod revision;
 pub use revision::git_revision;
+
+mod builder;
+pub use builder::*;
