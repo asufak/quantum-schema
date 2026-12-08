@@ -8,9 +8,9 @@
 //! calls.
 //!
 //! It is not a compiler. Types are not inferred: a field is known only on
-//! `self` and on a parameter whose type is written out. Names are followed
-//! through `let`, `if let`, `for` and the parameter of a closure passed to
-//! a method; a name bound twice keeps its latest meaning for the rest of
+//! `self`, on a parameter whose type is written out, and in a pattern that
+//! names the type. Names are followed through `let`, `if let`, `for` and
+//! the parameter of a closure passed to a method; a name bound twice keeps its latest meaning for the rest of
 //! the function, whatever the scope. A list and its entries are not told
 //! apart. What is not understood is left out, never guessed.
 
@@ -269,7 +269,41 @@ impl FlowCollector {
         }
     }
 
+    /// `let Event { pubkey, sig: s, .. } = …`: the pattern names the type,
+    /// so each name it binds is that type's field, whatever the value.
+    fn bind_fields(&mut self, pat: &Pat) -> bool {
+        let pat = match pat {
+            Pat::Reference(reference) => &*reference.pat,
+            other => other,
+        };
+        let (Pat::Struct(fields), Some(state)) = (pat, self.open.last_mut()) else {
+            return false;
+        };
+        let Some(owner) = fields.path.segments.last().map(|s| s.ident.to_string()) else {
+            return false;
+        };
+        for field in &fields.fields {
+            let (syn::Member::Named(member), Some(name)) = (&field.member, bound_name(&field.pat))
+            else {
+                continue;
+            };
+            state.types.remove(&name);
+            state.derived.remove(&name);
+            state.names.insert(
+                name,
+                Origin::Field {
+                    owner: owner.clone(),
+                    name: member.to_string(),
+                },
+            );
+        }
+        true
+    }
+
     fn bind_value(&mut self, pat: &Pat, value: &Expr) {
+        if self.bind_fields(pat) {
+            return;
+        }
         let origin = self.origin(value);
         let derived = if origin.is_none() {
             self.carried(value)
@@ -715,5 +749,20 @@ impl ReqFilter {
             "fn f(e: &Event, q: Query) {\n    q.bind(e.kind as i64).bind(shorten(&e.pubkey));\n}\n";
         let f = &ParsedFile::parse(source).unwrap().functions()[0];
         assert!(f.used.is_empty());
+    }
+
+    #[test]
+    fn a_pattern_that_names_the_type_binds_its_fields() {
+        let source = "impl Filter {\n    fn matches(&self, note: &Note) -> bool {\n        let Note { signer, id: number, .. } = note;\n        self.owners.contains(signer) || self.ids.contains(number)\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let compared: Vec<(&Origin, &Origin)> =
+            f.compared.iter().map(|c| (&c.left, &c.right)).collect();
+        assert_eq!(
+            compared,
+            [
+                (&field("Filter", "owners"), &field("Note", "signer")),
+                (&field("Filter", "ids"), &field("Note", "id")),
+            ]
+        );
     }
 }
