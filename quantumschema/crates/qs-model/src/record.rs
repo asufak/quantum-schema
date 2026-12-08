@@ -50,6 +50,10 @@ pub struct System {
     pub revision_kind: RevisionKind,
     /// Commit id, or a hash over the ledger when there is no repository.
     pub revision: String,
+    /// Where the system lies inside the repository the commit is of,
+    /// when it is not the whole of it: `server`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

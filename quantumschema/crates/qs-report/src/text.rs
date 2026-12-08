@@ -66,8 +66,13 @@ pub fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
 /// nothing was observed.
 pub fn header_line(record: &Record) -> String {
     format!(
-        "Revision `{}` · {} {} · {} {} · **from static sources only**",
+        "Revision `{}`{} · {} {} · {} {} · **from static sources only**",
         record.system.revision,
+        record
+            .system
+            .directory
+            .as_ref()
+            .map_or(String::new(), |d| format!(", directory `{d}`")),
         record.method.name,
         record.method.version,
         record.tool.name,

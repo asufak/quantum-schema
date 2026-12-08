@@ -163,3 +163,32 @@ mod naming {
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 }
+
+/// A system that is one directory of a repository.
+#[test]
+fn a_system_inside_a_repository_is_pinned_to_the_commit_and_names_its_directory() {
+    const ID: &str = "09b0499f2156e1026d8f5ecd065e54e479526523";
+    let repo = std::env::temp_dir().join(format!("qs-inside-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&repo);
+    let system = repo.join("server");
+    fs::create_dir_all(system.join("src")).unwrap();
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::write(repo.join(".git/HEAD"), format!("{ID}\n")).unwrap();
+    fs::write(system.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    fs::write(system.join("Cargo.lock"), "version = 3\n").unwrap();
+    fs::write(system.join("src/lib.rs"), "pub fn nothing() {}\n").unwrap();
+
+    let record = assess(&system, target()).unwrap();
+    let _ = fs::remove_dir_all(&repo);
+    assert_eq!(validate(&record), Vec::<String>::new());
+    assert_eq!(record.system.revision_kind, RevisionKind::Git);
+    assert_eq!(record.system.revision, ID);
+    assert_eq!(record.system.directory.as_deref(), Some("server"));
+    // Files of the repository outside the system are not in scope.
+    assert!(record.ledger.files.iter().all(|f| !f.path.contains(".git")));
+    let text = qs_report::impact_report(&record, &qs_report::Decisions::default());
+    assert!(
+        text.contains(&format!("Revision `{ID}`, directory `server`")),
+        "{text}"
+    );
+}

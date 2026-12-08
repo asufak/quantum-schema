@@ -5,7 +5,7 @@ use crate::{
     RECORD_FILE,
 };
 use qs_data::{classical_sizes, default_limits, known_types, pq_sizes};
-use qs_ledger::{git_revision, sha256_hex, LedgerBuilder};
+use qs_ledger::{git_revision_above, sha256_hex, LedgerBuilder};
 use qs_model::{
     impact_class_names, AssetSource, ClassState, Completeness, Coverage, DataTables, Finding,
     ImpactClassEntry, Method, Record, RevisionKind, SourceState, Status, StatusCounts, System,
@@ -200,11 +200,12 @@ fn describe_system(root: &Path, ledger: &qs_model::Ledger, given: Option<&str>) 
         .or_else(from_manifest)
         .or_else(from_directory)
         .unwrap_or_else(|| "unnamed".to_string());
-    match git_revision(root) {
-        Some(revision) => System {
+    match git_revision_above(root) {
+        Some((revision, directory)) => System {
             name,
             revision_kind: RevisionKind::Git,
             revision,
+            directory: (!directory.is_empty()).then_some(directory),
         },
         None => {
             let mut listing = String::new();
@@ -218,6 +219,7 @@ fn describe_system(root: &Path, ledger: &qs_model::Ledger, given: Option<&str>) 
                 name,
                 revision_kind: RevisionKind::None,
                 revision: format!("ledger-sha256:{}", sha256_hex(listing.as_bytes())),
+                directory: None,
             }
         }
     }
