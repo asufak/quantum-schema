@@ -324,7 +324,10 @@ fn source_note(source: &SourceSummary, detected: &Detected) -> String {
 fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
     let mut spots = vec![
         "Reads the manifest and lock file at the root only; other manifests, and dependencies of other languages, are not read".to_string(),
-        "What a package does, and the size a library type accepts, come from built-in tables; the package's own source is not read".to_string(),
+        format!(
+            "What a package does, and the size a library type accepts, come from built-in tables; the package's own source is not read. The package table is a list of {} known packages: a package that performs cryptography and is not in it is not seen at all, and nothing in the record shows that it was missed",
+            qs_data::crypto_packages().packages.len()
+        ),
         "Tracing goes one step: from a library parse to the field it reads, and from that field to a field it is compared with, through direct calls between the system's own functions. Such a field is followed to query parameters, log lines and formatted text in functions that name its type, and, where the query's text is a literal at the head of the .bind chain and is a plain INSERT or a comparison with =, to the column it is written to; no further: not into other functions, not through a local variable of unwritten type. Query parameters are recognised at .bind, .push_bind and in a params! list given to a method call; a prepared statement's text is not carried to where it is executed, and other ways of passing parameters are not seen. Types are not inferred; calls through traits, closures stored in variables and function pointers are not followed".to_string(),
         "Finds names, not values: a method called on a value whose type came from a cryptographic package is not seen".to_string(),
         "A local name that shadows an import is taken for the import".to_string(),
