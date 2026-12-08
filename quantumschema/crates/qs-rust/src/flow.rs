@@ -73,6 +73,16 @@ pub struct LengthChecked {
     pub within: Vec<String>,
 }
 
+/// A value taken apart at a separator: `token.split('.')`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitOn {
+    pub line: u32,
+    /// What is split.
+    pub subject: Origin,
+    /// The separator, where it is written as a character or a string.
+    pub separator: String,
+}
+
 /// Text parsed into one of the system's types by `serde_json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedAs {
@@ -211,11 +221,24 @@ pub struct Function {
     /// Methods called on something other than `self`, by name and line.
     /// Whose method each is, is not known: types are not inferred.
     pub methods_called: Vec<(u32, String)>,
+    /// Values split at a separator written in the call.
+    pub splits: Vec<SplitOn>,
 }
 
 /// Methods that hand out a field of their own type: (type, method) to
 /// the field's name.
 pub type Getters = BTreeMap<(String, String), String>;
+
+/// Methods that take a string apart at a separator.
+const SPLITS: &[&str] = &[
+    "split",
+    "rsplit",
+    "splitn",
+    "rsplitn",
+    "split_once",
+    "rsplit_once",
+    "split_terminator",
+];
 
 /// Methods whose result is still the value they were called on, as far as
 /// its origin goes.
@@ -855,6 +878,7 @@ impl FlowCollector {
                 parsed_as: Vec::new(),
                 configured: Vec::new(),
                 methods_called: Vec::new(),
+                splits: Vec::new(),
             },
             names,
             types,
@@ -1029,6 +1053,30 @@ impl<'ast> Visit<'ast> for FlowCollector {
                 if let Some(first) = closure.inputs.first() {
                     self.bind(first, receiver.clone());
                 }
+            }
+        }
+        // `token.split('.')`, `rsplitn(2, ".")`, `split_once('.')`: the
+        // separator is the last argument.
+        if SPLITS.contains(&method.as_str()) {
+            let separator = call.args.last().and_then(|a| match unwrapped(a) {
+                Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Char(c),
+                    ..
+                }) => Some(c.value().to_string()),
+                Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(s),
+                    ..
+                }) => Some(s.value()),
+                _ => None,
+            });
+            if let (Some(subject), Some(separator), Some(state)) =
+                (receiver.clone(), separator, self.open.last_mut())
+            {
+                state.function.splits.push(SplitOn {
+                    line,
+                    subject,
+                    separator,
+                });
             }
         }
         if COMPARISONS.contains(&method.as_str()) && call.args.len() == 1 {
@@ -1780,5 +1828,29 @@ fn handle(m: String, settings: &Settings) {
         let other = &functions[1].length_checks[0];
         assert_eq!(other.limit, Origin::Named("MAX_BODY".to_string()));
         assert_eq!(other.operator, ">");
+    }
+
+    #[test]
+    fn a_value_split_at_a_written_separator_is_recorded() {
+        let source = "fn parts(token: &str, e: &Event, sep: char) {\n    let mut split = token.split('.');\n    let pair = e.content.rsplitn(2, \"::\");\n    let unknown = token.split(sep);\n    let words = token.split_whitespace();\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.splits,
+            [
+                SplitOn {
+                    line: 2,
+                    subject: Origin::Param(0),
+                    separator: ".".to_string()
+                },
+                SplitOn {
+                    line: 3,
+                    subject: Origin::Field {
+                        owner: "Event".to_string(),
+                        name: "content".to_string()
+                    },
+                    separator: "::".to_string()
+                },
+            ]
+        );
     }
 }
