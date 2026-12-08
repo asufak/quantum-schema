@@ -425,6 +425,68 @@ fn a5_authors_under_a_limit_are_counted_in_a_stop_not_a_finding() {
 }
 
 #[test]
+fn a4_p_tags_are_counted_after_the_events_own_key_and_signature() {
+    let (mut sites, mut constraints) = parses();
+    sites.push(named("S-3", Object::Container, Action::Validate));
+    constraints.push(stated(
+        "C-3",
+        "S-3",
+        262_144,
+        ConstraintSource::Code,
+        "src/config.rs",
+        328,
+    ));
+    constraints.push(stated(
+        "C-4",
+        "S-3",
+        131_072,
+        ConstraintSource::Config,
+        "config.toml",
+        150,
+    ));
+    // The event's own key and signature, and its list of p tags.
+    for (id, object) in [("S-4", Object::PublicKey), ("S-5", Object::Signature)] {
+        let mut field = site(id, object, Action::Transport, Encoding::Hex);
+        field.enclosing = Some("field of Event".into());
+        sites.push(field);
+    }
+    let mut tags = key_list("S-6");
+    tags.enclosing = Some("field of Event".into());
+    tags.multiplicity.collection = Some("tags (p tags)".into());
+    tags.multiplicity.overhead_per_entry = Some(9);
+    sites.push(tags);
+    // A field of another type is not part of this message.
+    let mut other = site("S-7", Object::Signature, Action::Transport, Encoding::Hex);
+    other.enclosing = Some("field of Receipt".into());
+    sites.push(other);
+
+    let out = build_findings(&sites, &constraints, &target());
+    let note = &out
+        .stops
+        .iter()
+        .find(|s| s.note.contains("p tags"))
+        .unwrap()
+        .note;
+    assert!(
+        note.contains("An entry is 64 + 9 = 73 today, 2,624 + 9 = 2,633 with ML-DSA-44"),
+        "{note}"
+    );
+    assert!(
+        note.contains("The same Event holds S-4 and S-5, taken off the limit first: 192 today, 7,464 with ML-DSA-44"),
+        "{note}"
+    );
+    // Both pilot assessors: 96 at the code's limit, 46 at the documented one.
+    assert!(
+        note.contains("under 131,072 bytes (S-3): 1,792 today, 46 with ML-DSA-44"),
+        "{note}"
+    );
+    assert!(
+        note.contains("under 262,144 bytes (S-3): 3,588 today, 96 with ML-DSA-44"),
+        "{note}"
+    );
+}
+
+#[test]
 fn a_list_with_no_limit_in_sight_or_no_known_entry_cost_says_only_what_it_can() {
     let (mut sites, constraints) = parses();
     sites.push(key_list("S-5"));
