@@ -39,6 +39,7 @@ fn the_forms_the_detectors_were_built_for_are_found() {
         "key-index-sql-file",
         "url-placeholder",
         "length-literal",
+        "length-constant",
         "parse-type-alias",
     ] {
         assert!(found(&test, name), "{name} was missed");
@@ -50,12 +51,7 @@ fn the_forms_known_to_be_missed_are_reported_as_missed() {
     // If one of these starts to be found, the engine got better: move it
     // to the test above.
     let test = run();
-    for name in [
-        "limit-yaml",
-        "key-column-other-name",
-        "url-concatenation",
-        "length-constant",
-    ] {
+    for name in ["limit-yaml", "key-column-other-name", "url-concatenation"] {
         assert!(!found(&test, name), "{name} is now found");
     }
 }
@@ -66,7 +62,7 @@ fn the_miss_rate_counts_the_misses_and_is_self_graded() {
     let rate = test.miss_rate();
     assert_eq!(rate.planted, 12);
     assert_eq!(rate.missed as usize, test.missed().len());
-    assert_eq!(rate.missed, 4);
+    assert_eq!(rate.missed, 3);
     assert!(rate.self_graded);
 }
 
@@ -110,7 +106,7 @@ fn the_result_goes_into_the_coverage_statement_and_the_record_stays_valid() {
     let tool = &record.coverage.tools[0];
     assert_eq!(tool.miss_rate, Some(test.miss_rate()));
     let last = tool.blind_spots.last().unwrap();
-    assert!(last.starts_with("Missed in the self-test on this system (4 of 12 planted cases):"));
+    assert!(last.starts_with("Missed in the self-test on this system (3 of 12 planted cases):"));
     assert!(last.contains("The same limit in a YAML configuration file"));
     assert_eq!(qs_model::validate(&record), Vec::<String>::new());
     // Nothing planted reaches the record of the system itself.

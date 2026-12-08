@@ -22,6 +22,8 @@ pub struct LengthCheck {
 
 #[derive(Default)]
 struct LengthCollector {
+    /// Constants of the same file, by name.
+    known: BTreeMap<String, i128>,
     found: Vec<LengthCheck>,
 }
 
@@ -59,13 +61,12 @@ fn comparison(op: &BinOp) -> Option<(&'static str, &'static str)> {
 impl<'ast> Visit<'ast> for LengthCollector {
     fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
         if let Some((written, swapped)) = comparison(&binary.op) {
-            let none = BTreeMap::new();
             let found = match (length_subject(&binary.left), length_subject(&binary.right)) {
                 (Some(subject), None) => {
-                    evaluate(&binary.right, &none).map(|value| (subject, written, value))
+                    evaluate(&binary.right, &self.known).map(|value| (subject, written, value))
                 }
                 (None, Some(subject)) => {
-                    evaluate(&binary.left, &none).map(|value| (subject, swapped, value))
+                    evaluate(&binary.left, &self.known).map(|value| (subject, swapped, value))
                 }
                 _ => None,
             };
@@ -92,8 +93,20 @@ impl<'ast> Visit<'ast> for LengthCollector {
 
 impl ParsedFile {
     /// Every comparison of a `.len()` against a number, in source order.
+    /// The number may be written as a literal, as a constant defined in
+    /// the same file, or as arithmetic on those. A constant from another
+    /// file is not resolved.
     pub fn length_checks(&self) -> Vec<LengthCheck> {
-        let mut collector = LengthCollector::default();
+        let known = self
+            .named_values()
+            .into_iter()
+            .filter(|v| v.kind == crate::ValueKind::Constant)
+            .map(|v| (v.name, v.value))
+            .collect();
+        let mut collector = LengthCollector {
+            known,
+            found: Vec::new(),
+        };
         collector.visit_file(&self.file);
         collector.found.sort_by_key(|c| c.line);
         collector.found
@@ -145,6 +158,18 @@ mod tests {
     #[test]
     fn comparisons_without_a_number_or_without_len_are_ignored() {
         let source = "fn f(a: &str, b: &str, n: usize) {\n    let _ = a.len() == b.len();\n    let _ = a.len() == n;\n    let _ = n == 64;\n    let _ = a.len_of(1) == 64;\n}\n";
+        assert!(checks(source).is_empty());
+    }
+
+    #[test]
+    fn a_length_compared_with_a_constant_of_the_same_file() {
+        let source = "const HEX_LEN: usize = 32 * 2;\nfn f(key: &str) -> bool {\n    key.len() == HEX_LEN\n}\n";
+        assert_eq!(checks(source), [(3, "key".to_string(), "==", 64)]);
+    }
+
+    #[test]
+    fn a_constant_the_file_does_not_define_is_not_guessed() {
+        let source = "fn f(key: &str) -> bool {\n    key.len() == other::HEX_LEN || key.len() == ELSEWHERE\n}\n";
         assert!(checks(source).is_empty());
     }
 }
