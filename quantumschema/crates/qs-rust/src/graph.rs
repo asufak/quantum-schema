@@ -88,9 +88,27 @@ pub enum Node {
     /// A name that is not a local: a constant, a static, a unit value.
     Path(String),
     Literal,
+    /// `base.field = value`.
+    Stored {
+        line: u32,
+        base: NodeId,
+        field: String,
+        value: NodeId,
+    },
+    /// An expression that uses values and is not followed through: an
+    /// operator, a comparison, an assignment to something other than a
+    /// name or a field. `what` says which, in words.
+    Other {
+        line: u32,
+        what: &'static str,
+        inputs: Vec<NodeId>,
+    },
     /// Something this reader does not follow.
     Unknown,
 }
+
+/// `what` of an [`Node::Other`] that compares two values.
+pub const COMPARISON: &str = "a comparison";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionGraph {
@@ -130,6 +148,8 @@ pub fn inputs(node: &Node) -> Vec<NodeId> {
         Node::Group(items) | Node::Merge(items) => items.clone(),
         Node::Macro { args, .. } => args.clone(),
         Node::Closure { params, body } => params.iter().chain(body).copied().collect(),
+        Node::Stored { value, .. } => vec![*value],
+        Node::Other { inputs, .. } => inputs.clone(),
         Node::Param { .. }
         | Node::SelfValue
         | Node::ClosureParam { .. }
@@ -148,6 +168,8 @@ pub const CALL_OF_A_VALUE: &str = "<call>";
 const TRANSPARENT_VARIANTS: &[&str] = &["Some", "Ok", "Err"];
 
 struct Builder {
+    /// The type of the `impl` block, for `Self { … }`.
+    self_type: Option<String>,
     nodes: Vec<Node>,
     scopes: Vec<BTreeMap<String, NodeId>>,
     returns: Vec<NodeId>,
@@ -465,6 +487,11 @@ impl Builder {
                     .last()
                     .map(|s| s.ident.to_string())
                     .unwrap_or_default();
+                // `Self { … }` is the type of the block it is written in.
+                let type_name = match (&self.self_type, type_name.as_str()) {
+                    (Some(own), "Self") => own.clone(),
+                    _ => type_name,
+                };
                 let fields = literal
                     .fields
                     .iter()
@@ -553,8 +580,26 @@ impl Builder {
                         let name = path.path.get_ident().unwrap().to_string();
                         self.reassign(&name, value);
                     }
+                    Expr::Field(field) => {
+                        let base = self.expr(&field.base);
+                        let name = match &field.member {
+                            syn::Member::Named(name) => name.to_string(),
+                            syn::Member::Unnamed(index) => index.index.to_string(),
+                        };
+                        return self.push(Node::Stored {
+                            line: assign.span().start().line as u32,
+                            base,
+                            field: name,
+                            value,
+                        });
+                    }
                     other => {
                         self.expr(other);
+                        return self.push(Node::Other {
+                            line: assign.span().start().line as u32,
+                            what: "an assignment to something other than a name or a field",
+                            inputs: vec![value],
+                        });
                     }
                 }
                 self.push(Node::Unknown)
@@ -587,9 +632,22 @@ impl Builder {
                 self.push(Node::Unknown)
             }
             Expr::Binary(binary) => {
-                self.expr(&binary.left);
-                self.expr(&binary.right);
-                self.push(Node::Unknown)
+                let left = self.expr(&binary.left);
+                let right = self.expr(&binary.right);
+                let what = match binary.op {
+                    syn::BinOp::Eq(_)
+                    | syn::BinOp::Ne(_)
+                    | syn::BinOp::Lt(_)
+                    | syn::BinOp::Le(_)
+                    | syn::BinOp::Gt(_)
+                    | syn::BinOp::Ge(_) => COMPARISON,
+                    _ => "an operator",
+                };
+                self.push(Node::Other {
+                    line: binary.span().start().line as u32,
+                    what,
+                    inputs: vec![left, right],
+                })
             }
             _ => self.push(Node::Unknown),
         }
@@ -630,6 +688,7 @@ struct Collector {
 impl Collector {
     fn function(&mut self, signature: &syn::Signature, block: &syn::Block, span_end: u32) {
         let mut builder = Builder {
+            self_type: self.self_types.last().cloned().flatten(),
             nodes: Vec::new(),
             scopes: vec![BTreeMap::new()],
             returns: Vec::new(),
@@ -956,5 +1015,42 @@ mod tests {
             .position(|n| matches!(n, Node::Closure { .. }))
             .unwrap();
         assert!(matches!(&g.nodes[closure], Node::Closure { body: Some(b), .. } if *b == out));
+    }
+
+    #[test]
+    fn self_in_a_literal_is_the_type_and_a_field_assignment_is_recorded() {
+        let g = ParsedFile::parse(
+            "impl Row {\n    fn new(key: Vec<u8>) -> Self {\n        Self { key }\n    }\n    fn set(&mut self, key: Vec<u8>, other: &[u8]) -> bool {\n        self.key = key;\n        self.key == other\n    }\n}\n",
+        )
+        .unwrap()
+        .graphs();
+        assert!(g[0]
+            .nodes
+            .iter()
+            .any(|n| matches!(n, Node::Struct { type_name, .. } if type_name == "Row")));
+        let set = &g[1];
+        let stored = set
+            .nodes
+            .iter()
+            .find_map(|n| match n {
+                Node::Stored {
+                    base,
+                    field,
+                    value,
+                    line,
+                } => Some((*base, field.clone(), *value, *line)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(set.nodes[stored.0], Node::SelfValue);
+        assert_eq!(
+            (stored.1.as_str(), stored.2, stored.3),
+            ("key", set.params[0], 6)
+        );
+        // The comparison uses the second parameter and is not silent.
+        let compared = set.users(set.params[1]);
+        assert!(
+            matches!(&set.nodes[compared[0]], Node::Other { what, line: 7, .. } if *what == COMPARISON)
+        );
     }
 }
