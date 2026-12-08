@@ -1,0 +1,153 @@
+# Acceptance tests for version 0.1, as data.
+# System: nostr-rs-relay at dbf922f5c13b44e96b8509e111a96db37784b9e1. Target: ML-DSA-44.
+#
+# Source of the expected values: two AI assessors reading the code (pilots/nostr-rs-relay/).
+# Nothing here has been confirmed by running the relay. If a ground-truth run
+# contradicts a value, the value changes.
+#
+# needs_tracing = true: may be reported as a stop in 0.1 and moved to milestone 6.
+
+[system]
+revision = "dbf922f5c13b44e96b8509e111a96db37784b9e1"
+target   = "ML-DSA-44"
+also     = ["ML-DSA-65", "ML-DSA-87"]
+
+[[test]]
+id = "A1a"
+what = "Fixed-size parse of the event signature"
+file = "src/event.rs"
+line = 360
+object = "signature"
+encoding = "hex"
+before = 128
+after = 4840
+margin = -4712
+status = "conditional"      # rests on the known-types table row for secp256k1 schnorr::Signature
+status_when_row_verified = "provisional"
+
+[[test]]
+id = "A1b"
+what = "Fixed-size parse of the event public key"
+file = "src/event.rs"
+line = 362
+object = "public_key"
+encoding = "hex"
+before = 64
+after = 2624
+margin = -2560
+status = "conditional"
+status_when_row_verified = "provisional"
+
+[[test]]
+id = "A2"
+what = "unwrap() directly on a signature parse"
+file = "src/delegation.rs"
+line = 116
+in_incidental_list = true
+also_a_finding = true
+
+[[test]]
+id = "A3"
+what = "Default size limit contradicts the sample configuration"
+code_file = "src/config.rs"
+code_lines = [328, 330]
+code_value = 262144
+config_file = "config.toml"
+config_lines = [135, 138, 141]
+config_value = 131072
+status = "contradictory"
+
+[[test]]
+id = "A4"
+what = "Follow-list capacity: p tags per event"
+per_entry_before = 73
+per_entry_after = 2633
+fits_at_262144 = 96
+fits_at_131072 = 46
+needs_tracing = true
+
+[[test]]
+id = "A5"
+what = "Authors per subscription request"
+per_entry_after = 2627
+fits_at_262144 = 99
+needs_tracing = true
+
+[[test]]
+id = "A6"
+what = "PostgreSQL account primary key holds the public key as hex text"
+file = "src/repo/postgres_migration.rs"
+lines = [293, 298]
+limit = 2704
+limit_source = "default_limits_table"
+entry_ml_dsa_44 = 2640
+margin_ml_dsa_44 = 64
+entry_ml_dsa_65 = 3920
+margin_ml_dsa_65 = -1216
+entry_ml_dsa_87 = 5200
+margin_ml_dsa_87 = -2496
+status = "conditional"
+
+[[test]]
+id = "A7"
+what = "PostgreSQL text tag index: a composite tag embedding the key"
+files = ["src/repo/postgres.rs", "src/repo/postgres_migration.rs"]
+flagged_at = "ML-DSA-44"
+needs_tracing = true
+
+[[test]]
+id = "A8"
+what = "Public key in a URL query string"
+file = "src/server.rs"
+path_and_query_after = 2640
+status = "conditional"
+
+[[test]]
+id = "A9"
+what = "NIP-05 response cap"
+file = "src/nip05.rs"
+line = 227
+limit = 1048576
+names_fit_about = 397
+names_fit_tolerance = 5
+needs_tracing = true
+
+[[test]]
+id = "A10"
+what = "len() == 64 is a lead, not a finding"
+file = "src/repo/sqlite.rs"
+line = 208
+in_leads = true
+in_findings = false
+
+[[test]]
+id = "A11"
+what = "RSA packages attributed to their parent"
+package = "rsa"
+parent = "sqlx-mysql"
+built = "not_built"
+
+[[test]]
+id = "A12"
+what = "TLS stack"
+outbound_https = { package = "rustls", version = "0.21.12", via = "hyper-rustls" }
+postgres = { package = "rustls", version = "0.23.46", provider = "ring" }
+
+[[test]]
+id = "A13"
+what = "Ledger adds up"
+files_in_scope = 57
+
+[[test]]
+id = "A14"
+what = "Classes the engine does not check are deferred"
+deferred = ["I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I14"]
+
+[[test]]
+id = "A15"
+what = "No finding is established before a human check"
+established = 0
+
+[[test]]
+id = "A16"
+what = "Two runs give byte-identical record.json"
