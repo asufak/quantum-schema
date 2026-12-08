@@ -53,6 +53,7 @@ pub(crate) fn upper_bound(
     Constraint {
         id: String::new(),
         site,
+        basis: None,
         operator: Operator::AtMost,
         value,
         unit,

@@ -110,6 +110,7 @@ mod tests {
         Constraint {
             id: id.into(),
             site: site.into(),
+            basis: None,
             operator: Operator::Exactly,
             value: 0,
             unit: Unit::Characters,

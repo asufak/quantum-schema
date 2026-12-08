@@ -57,6 +57,7 @@ pub fn detect_fixed_size_parses(sources: &Sources, inventory: &mut Inventory) ->
             inventory.add_constraint(Constraint {
                 id: String::new(),
                 site,
+                basis: None,
                 operator: Operator::Exactly,
                 value: length,
                 unit,

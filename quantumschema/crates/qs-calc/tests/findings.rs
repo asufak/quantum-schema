@@ -59,6 +59,7 @@ fn table(
     Constraint {
         id: id.into(),
         site: site.into(),
+        basis: None,
         operator,
         value,
         unit,
@@ -86,6 +87,7 @@ fn stated(
     Constraint {
         id: id.into(),
         site: site.into(),
+        basis: None,
         operator: Operator::AtMost,
         value,
         unit: Unit::Bytes,
