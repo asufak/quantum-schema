@@ -100,9 +100,19 @@ impl LedgerBuilder {
     /// The finished ledger. Its totals are counted from the entries, so they
     /// always add up.
     pub fn finish(self) -> Ledger {
-        let files: Vec<LedgerFile> = self.files.into_values().collect();
+        self.snapshot()
+    }
+
+    /// The ledger as it stands, for a run that goes on reading after it.
+    pub fn snapshot(&self) -> Ledger {
+        let files: Vec<LedgerFile> = self.files.values().cloned().collect();
         let totals = LedgerTotals::count(&files);
         Ledger { files, totals }
+    }
+
+    /// How a file stands in the ledger, if it is in it.
+    pub fn file(&self, path: &str) -> Option<&LedgerFile> {
+        self.files.get(path)
     }
 }
 
@@ -158,6 +168,24 @@ mod tests {
         builder.mark("README.md", Examined::Searched, None);
         let ledger = builder.finish();
         assert_eq!(ledger.totals.read_full, 1);
+    }
+
+    #[test]
+    fn a_snapshot_leaves_the_builder_usable() {
+        let dir = sample();
+        let mut builder = LedgerBuilder::scan(&dir.0).unwrap();
+        builder.mark("README.md", Examined::Searched, None);
+        let before = builder.snapshot();
+        assert_eq!(before.totals.searched, 1);
+        builder.mark("README.md", Examined::ReadFull, None);
+        assert_eq!(
+            builder.file("README.md").unwrap().examined,
+            Examined::ReadFull
+        );
+        assert_eq!(builder.file("nope.rs"), None);
+        // The earlier snapshot is a copy: it did not move.
+        assert_eq!(before.totals.searched, 1);
+        assert_eq!(builder.finish().totals.read_full, 1);
     }
 
     #[test]

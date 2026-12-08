@@ -13,7 +13,7 @@ pub const LOCK_FILE: &str = "Cargo.lock";
 pub const MANIFEST_FILE: &str = "Cargo.toml";
 
 /// What the dependency inventory produced.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Inventory {
     pub uses: Vec<Use>,
     pub stops: Vec<Stop>,

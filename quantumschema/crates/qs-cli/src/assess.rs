@@ -47,6 +47,42 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
 /// name of the directory. The name is a label for people; the revision
 /// is what identifies the system.
 pub fn assess_named(root: &Path, target: Target, name: Option<&str>) -> Result<Record, String> {
+    Ok(conclude(&gather(root, name)?, target, &Added::default()))
+}
+
+/// What the engine read in a system, before any arithmetic: the ledger
+/// as it stands and everything the detectors recorded. Kept apart from
+/// the record so that facts can be added and the findings computed
+/// again, as often as needed.
+pub struct Gathered {
+    pub root: PathBuf,
+    pub name: Option<String>,
+    pub builder: LedgerBuilder,
+    pub inventory: crate::Inventory,
+    source: SourceSummary,
+    settings: crate::SettingsSummary,
+    detected: Detected,
+}
+
+/// Facts that did not come from the engine's own reading, to be set
+/// beside it when the record is made. Each already has its id, which
+/// continues the engine's numbering.
+#[derive(Debug, Default, Clone)]
+pub struct Added {
+    pub uses: Vec<qs_model::Use>,
+    pub sites: Vec<qs_model::Site>,
+    pub constraints: Vec<qs_model::Constraint>,
+    pub stops: Vec<qs_model::Stop>,
+    /// Who added them, for the coverage statement.
+    pub tool: Option<ToolEntry>,
+    /// What to add to the note of an asset source, by the source's name.
+    /// A source with a note here was at least partly examined.
+    pub notes: Vec<(String, String)>,
+}
+
+/// Reads the system at `root`: the ledger, the dependencies and what
+/// every detector finds. Computes nothing.
+pub fn gather(root: &Path, name: Option<&str>) -> Result<Gathered, String> {
     let mut builder =
         LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     let mut inventory = inventory_dependencies(&mut builder);
@@ -89,6 +125,34 @@ pub fn assess_named(root: &Path, target: Target, name: Option<&str>) -> Result<R
         followed,
     };
 
+    Ok(Gathered {
+        root: root.to_path_buf(),
+        name: name.map(str::to_string),
+        builder,
+        inventory,
+        source,
+        settings,
+        detected,
+    })
+}
+
+/// Makes the record from what was gathered and what was added: the
+/// arithmetic, the statuses and the coverage statement. What was
+/// gathered is left as it was, so this can be done again.
+pub fn conclude(gathered: &Gathered, target: Target, added: &Added) -> Record {
+    let root = gathered.root.as_path();
+    let name = gathered.name.as_deref();
+    let (source, settings, detected) = (&gathered.source, &gathered.settings, &gathered.detected);
+    let mut inventory = gathered.inventory.clone();
+    inventory.uses.extend(added.uses.iter().cloned());
+    inventory.sites.extend(added.sites.iter().cloned());
+    inventory
+        .constraints
+        .extend(added.constraints.iter().cloned());
+    // Before the stops of the arithmetic, which are worked out anew each
+    // time and so must not take numbers that the added ones hold.
+    inventory.stops.extend(added.stops.iter().cloned());
+
     let defined = crate::protocol_references(&inventory.sites);
     let outcome =
         qs_calc::build_findings_given(&inventory.sites, &inventory.constraints, &target, &defined);
@@ -98,7 +162,7 @@ pub fn assess_named(root: &Path, target: Target, name: Option<&str>) -> Result<R
     let findings = outcome.findings;
     let findings_by_status = count_statuses(&findings);
 
-    let ledger = builder.finish();
+    let ledger = gathered.builder.snapshot();
     let incidental_count = inventory.incidental.len() as u64;
     let system = describe_system(root, &ledger, name);
 
@@ -115,7 +179,7 @@ pub fn assess_named(root: &Path, target: Target, name: Option<&str>) -> Result<R
             (_, "Source code") if source.files_searched > 0 => AssetSource {
                 source: source_name.to_string(),
                 state: SourceState::PartlyExamined,
-                note: source_note(&source, &detected),
+                note: source_note(source, detected),
             },
             (_, "Configuration") if settings.files_searched > 0 => AssetSource {
                 source: source_name.to_string(),
@@ -131,9 +195,27 @@ pub fn assess_named(root: &Path, target: Target, name: Option<&str>) -> Result<R
                 note: "Not examined by this version of the engine".to_string(),
             },
         })
+        .map(|mut entry: AssetSource| {
+            for (_, note) in added.notes.iter().filter(|(to, _)| *to == entry.source) {
+                if entry.state == SourceState::NotExamined {
+                    entry.state = SourceState::PartlyExamined;
+                    entry.note = note.clone();
+                } else {
+                    entry.note = format!("{}. {note}", entry.note.trim_end_matches('.'));
+                }
+            }
+            entry
+        })
         .collect();
+    let mut tools = vec![ToolEntry {
+        name: TOOL_NAME.to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        blind_spots: blind_spots(source, detected),
+        miss_rate: None,
+    }];
+    tools.extend(added.tool.iter().cloned());
 
-    Ok(Record {
+    Record {
         schema_version: SCHEMA_VERSION.to_string(),
         method: Method {
             name: "PQ-Trace".to_string(),
@@ -167,18 +249,13 @@ pub fn assess_named(root: &Path, target: Target, name: Option<&str>) -> Result<R
             asset_sources,
             findings_by_status,
             incidental_count,
-            tools: vec![ToolEntry {
-                name: TOOL_NAME.to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-                blind_spots: blind_spots(&source, &detected),
-                miss_rate: None,
-            }],
+            tools,
             completeness: Completeness {
                 estimate: "Not estimated".to_string(),
                 basis: "This version inventories dependencies, finds limits that are visible in one place and computes sizes against them; it traces one step from a parse and ties a limit to a list only through the forms named in the blind spots, so a limit an object reaches by another route is not found".to_string(),
             },
         },
-    })
+    }
 }
 
 /// Names the system and pins its revision.
