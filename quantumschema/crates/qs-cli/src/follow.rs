@@ -26,7 +26,7 @@
 
 use qs_data::{known_types, sources};
 use qs_model::{Encoding, Object};
-use qs_rust::{Callee, FunctionGraph, Node, NodeId, CALL_OF_A_VALUE};
+use qs_rust::{Callee, FunctionGraph, Node, NodeId, CALL_OF_A_VALUE, COMPARISON};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// One function of the system with the file it is in.
@@ -76,6 +76,9 @@ pub struct Fact {
     /// function and call node. A value that comes back from a function it
     /// was passed into returns to that call and to no other.
     entered: Vec<(usize, NodeId)>,
+    /// Set when the value was written into a buffer by this call: only
+    /// what uses the buffer after the call carries it.
+    written_by: Option<NodeId>,
 }
 
 /// How many calls deep a value is followed before that is given up.
@@ -196,6 +199,12 @@ const ENDS_QUIETLY: &[&str] = &[
     "validate",
     "verify",
     "zeroize",
+    // Adding to a buffer that already holds the value changes nothing
+    // about where the value is.
+    "push",
+    "push_str",
+    "extend_from_slice",
+    "reserve",
 ];
 
 /// Methods that give the value, or each element of it, to a closure.
@@ -387,12 +396,13 @@ impl Program<'_> {
 impl Follower<'_, '_> {
     fn push(&mut self, made: usize, unit: usize, node: NodeId, fact: Fact) {
         let key = format!(
-            "{:?}/{:?}/{}/{}/{:?}",
+            "{:?}/{:?}/{}/{}/{:?}/{:?}",
             fact.object,
             fact.encoding,
             fact.embedded.is_some(),
             fact.repeated.is_some(),
-            fact.entered
+            fact.entered,
+            fact.written_by
         );
         if self.seen.insert((made, unit, node, key)) {
             self.queue.push_back((made, unit, node, fact));
@@ -540,6 +550,7 @@ impl Follower<'_, '_> {
                     embedded: None,
                     repeated: None,
                     entered: Vec::new(),
+                    written_by: None,
                     steps: vec![format!(
                         "made in {} at {}",
                         program.name_of(unit),
@@ -558,9 +569,46 @@ impl Follower<'_, '_> {
     }
 
     /// Everything that takes the value at `node` as an input.
-    fn step(&mut self, made: usize, unit: usize, node: NodeId, fact: Fact) {
+    fn step(&mut self, made: usize, unit: usize, node: NodeId, mut fact: Fact) {
         let program = self.program;
         let graph = &program.units[unit].graph;
+
+        // Written into a buffer. If the buffer is a parameter, the
+        // caller's buffer holds it too, after the call.
+        let written_by = fact.written_by.take();
+        if let (Some(_), Some(index)) = (written_by, graph.params.iter().position(|p| *p == node)) {
+            let back = fact.entered.last().copied();
+            for (caller, other) in program.units.iter().enumerate() {
+                for (id, call) in other.graph.nodes.iter().enumerate() {
+                    let Node::Call {
+                        callee,
+                        args,
+                        line,
+                        receiver,
+                    } = call
+                    else {
+                        continue;
+                    };
+                    if back.is_some_and(|b| b != (caller, id))
+                        || program.resolve(caller, callee, args.len(), *receiver) != Some(unit)
+                    {
+                        continue;
+                    }
+                    let mut next = fact.clone();
+                    if back.is_some() {
+                        next.entered.pop();
+                    }
+                    next.written_by = Some(id);
+                    next.steps.push(format!(
+                        "written by {} into the buffer it was given, in {} at {}",
+                        program.name_of(unit),
+                        program.name_of(caller),
+                        program.place(caller, *line)
+                    ));
+                    self.push(made, caller, args[index], next);
+                }
+            }
+        }
 
         // The function's result. A value that was passed in goes back to
         // the call it came in by; one that was made here, or read from a
@@ -621,7 +669,36 @@ impl Follower<'_, '_> {
         }
 
         for user in graph.users(node) {
+            // Nodes are numbered in the order the code is written.
+            if written_by.is_some_and(|by| user <= by) {
+                continue;
+            }
             match &graph.nodes[user] {
+                Node::Stored {
+                    line, base, field, ..
+                } => {
+                    let of = match &graph.nodes[*base] {
+                        Node::SelfValue => graph.self_type.clone(),
+                        Node::Param { type_name, .. } => type_name.clone(),
+                        _ => graph.declared.get(base).cloned(),
+                    };
+                    match of {
+                        Some(of) => self.held_in_field(made, unit, *line, &of, field, &fact),
+                        None => self.lose(
+                            made,
+                            unit,
+                            *line,
+                            format!(
+                                "assigned to the field {field} of a value whose type is not written"
+                            ),
+                            &fact,
+                        ),
+                    }
+                }
+                Node::Other { what, .. } if *what == COMPARISON => {}
+                Node::Other { line, what, .. } => {
+                    self.lose(made, unit, *line, format!("used in {what}"), &fact);
+                }
                 Node::Merge(_) | Node::Group(_) | Node::Element { .. } => {
                     self.push(made, unit, user, fact.clone());
                 }
@@ -846,6 +923,7 @@ impl Follower<'_, '_> {
                         embedded: None,
                         repeated: None,
                         entered: Vec::new(),
+                        written_by: None,
                         steps: vec![format!("made in {} at {place}", program.name_of(unit))],
                     };
                     self.push(new, unit, call, next);
@@ -1000,6 +1078,23 @@ impl Follower<'_, '_> {
                     "encoded by {engine}.{method} at {place}, taken to be {} from its name",
                     encoding_word(encoding)
                 ));
+                // `encode_string(input, &mut buffer)`: the text goes into
+                // the buffer, which may hold more than it.
+                if let (Some(0), [_, buffer], true) = (
+                    position,
+                    args,
+                    method.ends_with("_string") || method.ends_with("_buf"),
+                ) {
+                    let mut into = next.clone();
+                    into.embedded = Some(into.embedded.unwrap_or(0));
+                    into.written_by = Some(call);
+                    into.steps.push(
+                        "written into a buffer; what else the buffer holds is not counted"
+                            .to_string(),
+                    );
+                    self.push(made, unit, *buffer, into);
+                    return;
+                }
                 self.push(made, unit, call, next);
                 return;
             }
@@ -1407,6 +1502,64 @@ mod tests {
                 .any(|s| s == "handed back by same to key at src/a.rs:8"),
             "{steps:#?}"
         );
+    }
+
+    /// A token built in a buffer: the signature is encoded into it by a
+    /// helper that takes the buffer as an argument.
+    const TOKEN: &str = "use ed25519_compact::{Noise, SecretKey};\n\npub fn encode_buf(input: &[u8], buf: &mut String) {\n    B64_URL_SAFE_NO_PAD.encode_string(input, buf);\n}\n\nimpl Pair {\n    pub fn sign(&self, input: &[u8]) -> Result<Vec<u8>, Error> {\n        let key = SecretKey::from_der(&self.bytes)?;\n        let sig = key.sign(input, Some(Noise::generate()));\n        Ok(sig.to_vec())\n    }\n}\n\npub fn build(jwk: &Pair, claims: &str) -> Result<String, Error> {\n    let mut token = String::with_capacity(1024);\n    encode_buf(claims.as_bytes(), &mut token);\n    let sig = jwk.sign(token.as_bytes())?;\n    token.push('.');\n    encode_buf(&sig, &mut token);\n    Ok(token)\n}\n\npub fn respond(jwk: &Pair, claims: &str, response: Response) -> Response {\n    let token = build(jwk, claims).unwrap();\n    response.insert_header(AUTHORIZATION, format!(\"Bearer {token}\"))\n}\n";
+
+    #[test]
+    fn text_written_into_a_buffer_argument_is_followed_from_the_buffer() {
+        let (followed, _) = run(&[("src/token.rs", TOKEN)]);
+        let signature = followed
+            .made
+            .iter()
+            .position(|m| m.object == Object::Signature)
+            .unwrap();
+        let reached: Vec<&Reached> = followed
+            .reached
+            .iter()
+            .filter(|r| r.made == signature)
+            .collect();
+        assert_eq!(reached.len(), 1, "{followed:#?}");
+        let at = reached[0];
+        assert_eq!(at.sink, Sink::Header("AUTHORIZATION".to_string()));
+        assert_eq!(at.fact.encoding, Encoding::Base64Url);
+        // `Bearer ` is written around it; the rest of the token is not
+        // counted, and the steps say so.
+        assert_eq!(at.fact.embedded, Some(7));
+        let trail = at.fact.steps.join(" | ");
+        assert!(
+            trail.contains("written into a buffer; what else the buffer holds is not counted"),
+            "{trail}"
+        );
+        assert!(
+            trail.contains(
+                "written by encode_buf into the buffer it was given, in build at src/token.rs:20"
+            ),
+            "{trail}"
+        );
+        // The buffer is signed before the signature is written into it:
+        // that earlier use does not carry the signature.
+        assert!(
+            !followed.lost.iter().any(|l| l.made == signature),
+            "{:#?}",
+            followed.lost
+        );
+    }
+
+    #[test]
+    fn a_value_assigned_to_a_field_is_read_from_that_field_and_an_operator_is_not_silent() {
+        let (followed, _) = run(&[(
+            "src/a.rs",
+            "use ed25519_compact::KeyPair;\n\nimpl Row {\n    fn fill(&mut self, seed: Seed) {\n        let pair = KeyPair::from_seed(seed);\n        self.public = hex::encode(pair.pk);\n        let both = pair.sk + 1;\n    }\n    fn send(&self, request: Request) -> Request {\n        request.header(X_KEY, self.public.clone())\n    }\n}\n",
+        )]);
+        assert_eq!(followed.reached.len(), 1, "{followed:#?}");
+        assert_eq!(followed.reached[0].sink, Sink::Header("X_KEY".to_string()));
+        assert!(followed
+            .lost
+            .iter()
+            .any(|l| l.at == "used in an operator" && l.line == 7));
     }
 
     #[test]
