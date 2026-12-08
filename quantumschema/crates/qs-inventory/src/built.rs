@@ -126,7 +126,11 @@ fn decide_uncached(
         if let Some(dep) = manifest.any(&package.name) {
             return match (dep.section, dep.optional) {
                 (Section::Normal, false) => {
-                    BuiltStatus::new(Built::Built, "Listed in [dependencies] of Cargo.toml", false)
+                    BuiltStatus::new(
+                        Built::Built,
+                        format!("Listed in [dependencies] of {}", dep.file()),
+                        false,
+                    )
                 }
                 (Section::Normal, true) => BuiltStatus::new(
                     Built::Unknown,

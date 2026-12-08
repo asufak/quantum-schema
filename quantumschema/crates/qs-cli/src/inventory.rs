@@ -147,6 +147,7 @@ pub fn inventory_dependencies(builder: &mut LedgerBuilder) -> Inventory {
             Manifest {
                 package_name: None,
                 dependencies: Vec::new(),
+                workspace: None,
             }
         }
         None => {
@@ -158,6 +159,7 @@ pub fn inventory_dependencies(builder: &mut LedgerBuilder) -> Inventory {
             Manifest {
                 package_name: None,
                 dependencies: Vec::new(),
+                workspace: None,
             }
         }
     };
