@@ -234,6 +234,7 @@ dependencies = [
  "clap",
  "qs-calc",
  "qs-data",
+ "qs-export",
  "qs-inventory",
  "qs-ledger",
  "qs-mcp",
