@@ -7,3 +7,6 @@
 
 mod hash;
 pub use hash::*;
+
+mod walk;
+pub use walk::{walk, Entry, ALWAYS_IGNORED};
