@@ -12,3 +12,6 @@ pub use refs::*;
 
 mod calls;
 pub use calls::*;
+
+mod eval;
+pub use eval::evaluate;
