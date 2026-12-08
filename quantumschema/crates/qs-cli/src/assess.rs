@@ -1,7 +1,7 @@
 //! `quantumschema assess`: examine a system and write its record.
 
 use crate::{find_source_references, inventory_dependencies, SourceSummary, RECORD_FILE};
-use qs_data::{classical_sizes, default_limits, pq_sizes};
+use qs_data::{classical_sizes, default_limits, known_types, pq_sizes};
 use qs_ledger::{git_revision, sha256_hex, LedgerBuilder};
 use qs_model::{
     impact_class_names, AssetSource, ClassState, Completeness, Coverage, DataTables,
@@ -87,7 +87,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
                 pq_sizes: pq_sizes().version.clone(),
                 classical_sizes: classical_sizes().version.clone(),
                 default_limits: default_limits().version.clone(),
-                known_types: "none: not used in this version".to_string(),
+                known_types: known_types().version.clone(),
             },
         },
         system,
