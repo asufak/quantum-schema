@@ -1,0 +1,912 @@
+{
+  "constraints": [
+    {
+      "evidence": {
+        "located": false,
+        "meaning": "E3",
+        "text": "E3"
+      },
+      "id": "C-1",
+      "kind": "fixed",
+      "operator": "exactly",
+      "site": "S-1",
+      "source": "known_types_table",
+      "table_row": "secp256k1/schnorr::Signature/from_str",
+      "table_row_verified": false,
+      "unit": "characters",
+      "value": 128
+    },
+    {
+      "evidence": {
+        "capable_or_observed": "capable",
+        "located": true,
+        "meaning": "E3",
+        "text": "E1"
+      },
+      "id": "C-2",
+      "kind": "upper_bound",
+      "location": {
+        "file": "src/config.rs",
+        "line_end": 330,
+        "line_start": 328,
+        "text_sha256": "c202e3525f7e1d5f0edb9ffa5708a0355fb88f53b3ef2258396a79868ceec6f0"
+      },
+      "operator": "at_most",
+      "site": "S-2",
+      "source": "code",
+      "unit": "bytes",
+      "value": 262144
+    },
+    {
+      "evidence": {
+        "capable_or_observed": "capable",
+        "located": true,
+        "meaning": "E3",
+        "text": "E1"
+      },
+      "id": "C-3",
+      "kind": "upper_bound",
+      "location": {
+        "file": "config.toml",
+        "line_end": 135,
+        "line_start": 135,
+        "text_sha256": "f9ac98fd4d0c83828e485696d4d662d455a7e671fd98a10250a314980e3145c0"
+      },
+      "operator": "at_most",
+      "site": "S-2",
+      "source": "config",
+      "unit": "bytes",
+      "value": 131072
+    },
+    {
+      "evidence": {
+        "located": false,
+        "meaning": "E3",
+        "text": "E3"
+      },
+      "id": "C-4",
+      "kind": "upper_bound",
+      "operator": "at_most",
+      "site": "S-3",
+      "source": "default_limits_table",
+      "table_row": "postgresql/btree_index_entry",
+      "table_row_verified": false,
+      "unit": "bytes",
+      "value": 2704
+    }
+  ],
+  "coverage": {
+    "asset_sources": [
+      {
+        "note": "Six files read in part",
+        "source": "Source code",
+        "state": "partly_examined"
+      },
+      {
+        "note": "Lock file consulted for one package",
+        "source": "Dependencies",
+        "state": "partly_examined"
+      },
+      {
+        "note": "Static only",
+        "source": "Observed network traffic and active probing",
+        "state": "not_examined"
+      }
+    ],
+    "completeness": {
+      "basis": "Three findings chosen from the pilot",
+      "estimate": "Not an assessment: an example of the format."
+    },
+    "findings_by_status": {
+      "conditional": 2,
+      "contradictory": 1,
+      "established": 0,
+      "no_impact_found": 0,
+      "provisional": 0,
+      "unresolved": 0
+    },
+    "incidental_count": 1,
+    "tools": [
+      {
+        "blind_spots": [
+          "Covers three findings only",
+          "Everything not cited"
+        ],
+        "miss_rate": null,
+        "name": "hand-written example",
+        "version": "0"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "arithmetic": "Hex doubles the bytes. ML-DSA-44 signature 2,420 bytes x 2 = 4,840 characters. Limit exactly 128. Margin 128 - 4,840 = -4,712.",
+      "assumptions": [
+        "Known-types row secp256k1/schnorr::Signature/from_str (exactly 64 bytes, 128 hex characters) is not verified against the library at version 0.21.3",
+        "Post-quantum sizes come from an Annex C row not yet verified against FIPS 204"
+      ],
+      "constraints": [
+        "C-1"
+      ],
+      "id": "F-1",
+      "impact_class": "I1",
+      "lines_to_read": [
+        {
+          "file": "src/event.rs",
+          "line_end": 360,
+          "line_start": 360,
+          "text_sha256": "4cc4fea885b7487c9ec5caa2265bf9c0b90b03df508523ddb46739ecb8341e0d"
+        }
+      ],
+      "remediating_party": "own_system",
+      "site": "S-1",
+      "sizes": [
+        {
+          "after": 4840,
+          "before": 128,
+          "constraint": "C-1",
+          "margin": -4712,
+          "target": "ML-DSA-44",
+          "unit": "characters",
+          "violated": true
+        },
+        {
+          "after": 6618,
+          "before": 128,
+          "constraint": "C-1",
+          "margin": -6490,
+          "target": "ML-DSA-65",
+          "unit": "characters",
+          "violated": true
+        },
+        {
+          "after": 9254,
+          "before": 128,
+          "constraint": "C-1",
+          "margin": -9126,
+          "target": "ML-DSA-87",
+          "unit": "characters",
+          "violated": true
+        }
+      ],
+      "status": "conditional",
+      "summary": "The event signature is parsed into a fixed-size library type; a longer signature is rejected.",
+      "use": "U-1"
+    },
+    {
+      "arithmetic": "Event = 160 framing + key hex + signature hex + N x (9 + key hex) - 1 characters. ML-DSA-44: 7,624 + N x 2,633 - 1 <= 262,144 gives N = 96; <= 131,072 gives N = 46. Today: 352 + N x 73 - 1 gives 3,586 and 1,790.",
+      "assumptions": [
+        "Event framing of 160 characters and 9 characters per tag are for a minimal event with only p tags",
+        "Post-quantum sizes come from an Annex C row not yet verified against FIPS 204"
+      ],
+      "constraints": [
+        "C-2",
+        "C-3"
+      ],
+      "id": "F-2",
+      "impact_class": "I13",
+      "lines_to_read": [
+        {
+          "file": "src/config.rs",
+          "line_end": 330,
+          "line_start": 328,
+          "text_sha256": "c202e3525f7e1d5f0edb9ffa5708a0355fb88f53b3ef2258396a79868ceec6f0"
+        },
+        {
+          "file": "config.toml",
+          "line_end": 135,
+          "line_start": 135,
+          "text_sha256": "f9ac98fd4d0c83828e485696d4d662d455a7e671fd98a10250a314980e3145c0"
+        }
+      ],
+      "remediating_party": "own_system",
+      "site": "S-2",
+      "sizes": [
+        {
+          "after": 96,
+          "before": 3586,
+          "constraint": "C-2",
+          "margin": 96,
+          "target": "ML-DSA-44",
+          "unit": "items"
+        },
+        {
+          "after": 46,
+          "before": 1790,
+          "constraint": "C-3",
+          "margin": 46,
+          "target": "ML-DSA-44",
+          "unit": "items"
+        },
+        {
+          "after": 64,
+          "before": 3586,
+          "constraint": "C-2",
+          "margin": 64,
+          "target": "ML-DSA-65",
+          "unit": "items"
+        },
+        {
+          "after": 30,
+          "before": 1790,
+          "constraint": "C-3",
+          "margin": 30,
+          "target": "ML-DSA-65",
+          "unit": "items"
+        },
+        {
+          "after": 47,
+          "before": 3586,
+          "constraint": "C-2",
+          "margin": 47,
+          "target": "ML-DSA-87",
+          "unit": "items"
+        },
+        {
+          "after": 22,
+          "before": 1790,
+          "constraint": "C-3",
+          "margin": 22,
+          "target": "ML-DSA-87",
+          "unit": "items"
+        }
+      ],
+      "status": "contradictory",
+      "summary": "The default message size limit in code disagrees with the sample configuration; under either, a list of public keys holds far fewer entries.",
+      "use": "U-1"
+    },
+    {
+      "arithmetic": "Index entry = 8 header + length prefix (1 up to 126 bytes, else 4) + hex characters, rounded up to a multiple of 8. ML-DSA-44: 8 + 4 + 2,624 = 2,636 -> 2,640. Limit 2,704. Margin +64. ML-DSA-65: 3,920, margin -1,216.",
+      "assumptions": [
+        "Default-limits row postgresql/btree_index_entry (2,704 bytes at the default page size) is not verified",
+        "Entry overhead and alignment are recalled, not verified",
+        "The key text is not compressed in the index",
+        "Post-quantum sizes come from an Annex C row not yet verified against FIPS 204"
+      ],
+      "constraints": [
+        "C-4"
+      ],
+      "id": "F-3",
+      "impact_class": "I1",
+      "lines_to_read": [
+        {
+          "file": "src/repo/postgres_migration.rs",
+          "line_end": 298,
+          "line_start": 293,
+          "text_sha256": "9f0da6289809301c0fee6443fbf284b669984acb63aac4347ce174fb4ebeb781"
+        }
+      ],
+      "remediating_party": "own_system",
+      "site": "S-3",
+      "sizes": [
+        {
+          "after": 2640,
+          "before": 80,
+          "constraint": "C-4",
+          "margin": 64,
+          "target": "ML-DSA-44",
+          "unit": "bytes",
+          "violated": false
+        },
+        {
+          "after": 3920,
+          "before": 80,
+          "constraint": "C-4",
+          "margin": -1216,
+          "target": "ML-DSA-65",
+          "unit": "bytes",
+          "violated": true
+        },
+        {
+          "after": 5200,
+          "before": 80,
+          "constraint": "C-4",
+          "margin": -2496,
+          "target": "ML-DSA-87",
+          "unit": "bytes",
+          "violated": true
+        }
+      ],
+      "status": "conditional",
+      "summary": "The account table's primary key is the public key as hex text; the index entry approaches or exceeds the database's limit.",
+      "use": "U-1"
+    }
+  ],
+  "impact_classes": [
+    {
+      "class": "I1",
+      "reason": "Checked for the three example findings only",
+      "state": "checked"
+    },
+    {
+      "class": "I2",
+      "reason": "Checked for the three example findings only",
+      "state": "checked"
+    },
+    {
+      "class": "I3",
+      "reason": "Checked for the three example findings only",
+      "state": "checked"
+    },
+    {
+      "class": "I4",
+      "reason": "Checked for the three example findings only",
+      "state": "checked"
+    },
+    {
+      "class": "I5",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    },
+    {
+      "class": "I6",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    },
+    {
+      "class": "I7",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    },
+    {
+      "class": "I8",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    },
+    {
+      "class": "I9",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    },
+    {
+      "class": "I10",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    },
+    {
+      "class": "I11",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    },
+    {
+      "class": "I12",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    },
+    {
+      "class": "I13",
+      "reason": "Checked for the three example findings only",
+      "state": "checked"
+    },
+    {
+      "class": "I14",
+      "reason": "Not checked by the engine; for the assessor",
+      "state": "deferred"
+    }
+  ],
+  "incidental": [
+    {
+      "description": "unwrap() directly on a signature parse of external input: a malformed value panics instead of being rejected",
+      "evidence": {
+        "capable_or_observed": "capable",
+        "located": true,
+        "meaning": "E3",
+        "text": "E1"
+      },
+      "id": "X-1",
+      "location": {
+        "file": "src/delegation.rs",
+        "line_end": 116,
+        "line_start": 116,
+        "text_sha256": "3ba6a91259f7a9eefa04b3342d7e3624c50a9563bfe98cc1495f16de0f160081"
+      }
+    }
+  ],
+  "leads": [
+    {
+      "id": "L-1",
+      "location": {
+        "file": "src/repo/sqlite.rs",
+        "line_end": 208,
+        "line_start": 208,
+        "text_sha256": "63a56c2531f27cd6fdbab4acb83c5af8d8db33c599ace70e2b4659f92e10dac1"
+      },
+      "note": "Length check equal to a classical size; not tied to a key or signature by the engine",
+      "unit": "characters",
+      "value": 64
+    }
+  ],
+  "ledger": {
+    "files": [
+      {
+        "examined": "not_examined",
+        "path": ".build.yml",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "fb8fd55fdebd20bb7e4a0e6c73a01054a0dcb5afbf5697427a6da896708ae5cf"
+      },
+      {
+        "examined": "not_examined",
+        "path": ".cargo/config.toml",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "0930127ef6c0d62981b5ae768b1ba7bf353dc4fd8f249622249e809bfca78279"
+      },
+      {
+        "examined": "not_examined",
+        "path": ".github/workflows/ci.yml",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "ca983092955b7382239bb4e380cab88076778683fda9bc1a5f777cb6b91a892d"
+      },
+      {
+        "examined": "not_examined",
+        "path": ".gitignore",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "f83a7aa738667c553e601543841ef5d4c81298e04d9b5bede0191f7caf242373"
+      },
+      {
+        "examined": "not_examined",
+        "path": ".pre-commit-config.yaml",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "382f3b6f4e0e72789ce46b2c34d0a2a49b8e571aa97ad7787f0608b74e56a767"
+      },
+      {
+        "examined": "read_part",
+        "path": "Cargo.lock",
+        "sha256": "961e6d81e01fbd71acf9171cedc86830bb214b5a8b1c6b9237d039d242feba3d"
+      },
+      {
+        "examined": "not_examined",
+        "path": "Cargo.toml",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "1b151a3642bdaca233d97d249bee002e484748ad131ad8a711c914ca68b7c934"
+      },
+      {
+        "examined": "not_examined",
+        "path": "Dockerfile",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "143ca1fc58183c2233417fa36d4953fc07328e9a6e5479fc5ed65007c492e9fa"
+      },
+      {
+        "examined": "not_examined",
+        "path": "LICENSE",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "1b72ef1150d6e43849da742d787cff5df5da0e33283db48f83d645396c715461"
+      },
+      {
+        "examined": "not_examined",
+        "path": "README.md",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "5c2aed91eee5ed1c4fe665435bb6288010fdf8e4b8d9c5fcde998d80435e534a"
+      },
+      {
+        "examined": "not_examined",
+        "path": "build.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "dfdc62b58424faa88379fd43b3f07f5f755efa40d8adcc2405368c50b07fbbb5"
+      },
+      {
+        "examined": "read_part",
+        "path": "config.toml",
+        "sha256": "60d3cce4c9c138ce54d4efc983d33e7f6e2273a634f47b1be6b74d0f6eb842c8"
+      },
+      {
+        "examined": "not_examined",
+        "path": "contrib/nostr-rs-relay.service",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "04e9a7bd89b132fa531afdd37bce55058298509b4903370a7df63d84a68e9491"
+      },
+      {
+        "examined": "not_examined",
+        "path": "docs/database-maintenance.md",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "a11be6a845c54d753b053002ff971088faa50163562a782724329d6e22fcab0d"
+      },
+      {
+        "examined": "not_examined",
+        "path": "docs/grpc-extensions.md",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "6390174c5e925747c219cc75ac33ee3f75aa038e1112ffa54aeda605e1c1db6c"
+      },
+      {
+        "examined": "not_examined",
+        "path": "docs/pay-to-relay.md",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "3e3c57da1c7cb89e665f6895de1a2a9c26ebba6e834df186df3eb2121e5765c8"
+      },
+      {
+        "examined": "not_examined",
+        "path": "docs/reverse-proxy.md",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "6dcd481612aba6d35a9d28863aec12e94d85d1524d348390bec017e39cd09941"
+      },
+      {
+        "examined": "not_examined",
+        "path": "docs/run-as-linux-system-process.md",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "4c7b85379e211ec825dbfc6df256aa9af4da1903ae3d9f6b19d3e076677dd3e0"
+      },
+      {
+        "examined": "not_examined",
+        "path": "docs/user-verification-nip05.md",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "983e0a67c64894f07def57933bd4f9a878189ddac276a268e852b1479c2f3c58"
+      },
+      {
+        "examined": "not_examined",
+        "path": "examples/nauthz/Cargo.lock",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "0c164da9e625736e31bb4f32b7344d8ead8cbcc0747a0fbb9260fce15640d7cf"
+      },
+      {
+        "examined": "not_examined",
+        "path": "examples/nauthz/Cargo.toml",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "85036f98a4ecf4a3afdd49566ebfe13eb6ba7de4dd8ad746431d4bfe95cfd627"
+      },
+      {
+        "examined": "not_examined",
+        "path": "examples/nauthz/build.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "3569b5e27af06868ab9f04a735aceba92a359bd54f0c1c0c09613d67d60831f3"
+      },
+      {
+        "examined": "not_examined",
+        "path": "examples/nauthz/src/main.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "0e932352049df4b3fd3e9137c63d0319a7fe990b5228c8b1a843411c1235a8ee"
+      },
+      {
+        "examined": "not_examined",
+        "path": "flake.lock",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "110dc652440e3ace42e0e3155e025ae2ad4e63e3bfeef2b5ac350e7d2fd61198"
+      },
+      {
+        "examined": "not_examined",
+        "path": "flake.nix",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "928f833b054be1bea82ddb38ecc4230a9bba2450a9ae3bd15ef2987f3a65a5ca"
+      },
+      {
+        "examined": "not_examined",
+        "path": "proto/nauthz.proto",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "a32e8deaa78b1826633ff33a10bb563d1707655521bab1c757dea33dfa399d39"
+      },
+      {
+        "examined": "not_examined",
+        "path": "rustfmt.toml",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "98eea2ed799f73233713db465505954cd19f605ff09cc493fb1ac629bea57427"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/bin/bulkloader.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "762eb4d34328405d8b50b42d9849053d0fc6c8d43bfa53d3eda8d921998dfcf2"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/cli.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "d4efccab71f676ce6eae0401b25b99446d25029d705f860d6f8f0bb37ffc89b9"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/close.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "6be898efb2e90ba2699ad7c11c40a21eb42bcff2c9eb355a6312a57dde5f3ddb"
+      },
+      {
+        "examined": "read_part",
+        "path": "src/config.rs",
+        "sha256": "326e276068c6ef9466898746b6757cb6d77a67f90d8a10830aa16764e757c104"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/conn.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "9b4ce088ee076afff85ca1e08e4e98a2051e8089eb45e8c25bfc4808dbacfb43"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/db.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "fc5e36222b485e099ec3edb5deeedefcf51e55ddb59ecf3eaaa13dee21eb1952"
+      },
+      {
+        "examined": "read_part",
+        "path": "src/delegation.rs",
+        "sha256": "dc96fa5eca642730613cc53f6e2eb14c05707b4eec47c81ce34deb130d509ace"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/error.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "31c54a65bc711075d7148cf493429d84e5ef103388f4118725f2370080f486f5"
+      },
+      {
+        "examined": "read_part",
+        "path": "src/event.rs",
+        "sha256": "49d822d14371007f7f8c670247df6eb109b04f0f4dd61e44c95e34bcdc384eeb"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/info.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "97b4eaebd7a6f4d0736eede719d840928518e57659bb135f0ef42f7f9710dba7"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/lib.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "9795cb4adf0a22c0f351e9488dfee3ae89628d2de2744619872b885a8badd8d4"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/main.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "62b88b3f14b0834add29c0b0c1fc81a88b2d73bccc45daa76c9567f443c1a88c"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/nauthz.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "98bf3c683c60897dc8d6c84c014efbc0f2d9846070055b32af1d6dcd45d7f5c5"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/nip05.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "fb9c441bf0cc300f54003c2e3b2f2a5193b1e9354c8d7cf2c80120e7f6f8487f"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/notice.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "c231b900db889f53f8b50d392e02efd54000606d07ab19e962dd3797e50c0541"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/payment/cln_rest.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "2b52e8ee011631db325947f314ae31652fd3978613f8769aa8c27eb6eb68d8ad"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/payment/lnbits.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "dcf5204d11c4efe051c1db16f0a3ba73f21116d4180869bfcaf9b9f7781a7a7b"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/payment/mod.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "8917bbe26653443b2ab269875511c77eb61a247454e99a081a20a0149bdb837c"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/repo/mod.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "c3901fbf524ea5d16e4c1371b7892ad0cceeed5f933a12a6f1e27c8307dccd33"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/repo/postgres.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "32977c6fdbc58dfa93c3bc23b51426aacf4266a180c0a88f76d315083b63e850"
+      },
+      {
+        "examined": "read_part",
+        "path": "src/repo/postgres_migration.rs",
+        "sha256": "1f8524e2a49d8564f0f7663332c45a095575859a9f4196f2065b6e98cd9f05b7"
+      },
+      {
+        "examined": "read_part",
+        "path": "src/repo/sqlite.rs",
+        "sha256": "b66388cbfa6d5b4db34ac38fa347e7343d0187259f26d55a32f077ed8fdd7757"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/repo/sqlite_migration.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "73869524e245230da68b0eb94b41ab06272f5f6b482c5bb52d9c869062ad446a"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/server.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "0d72d4c15e8c3607eab036f6b9bfd329afa626dc95e69bbaffb2531f99e8bba8"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/subscription.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "814691eb678bcb79789291b80fe023ac161e030cbccd31d18d2227c54d7220c4"
+      },
+      {
+        "examined": "not_examined",
+        "path": "src/utils.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "795dd9f403bfd93559fe1ca39f2d481d05641b3ce0f7894cfd06e18375f7c86d"
+      },
+      {
+        "examined": "not_examined",
+        "path": "tests/cli.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "0494944d229be0087352a4e1528260d40c5cac2fcb79452783417a1c92b8897f"
+      },
+      {
+        "examined": "not_examined",
+        "path": "tests/common/mod.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "f98b24a8110a98e6ef2119aa816594125f17dfbebbace75c895fd29ac941b02b"
+      },
+      {
+        "examined": "not_examined",
+        "path": "tests/conn.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "b1be1657a65147313100992584f00bdf65422d37b2ae0abdad88555ead6ab481"
+      },
+      {
+        "examined": "not_examined",
+        "path": "tests/integration_test.rs",
+        "reason": "Hand-written example covering three findings only",
+        "sha256": "315a4a41894fae6540c5fe5ddd797ed64c022f0a8b9ad8fc330afe5cd05d7476"
+      }
+    ],
+    "totals": {
+      "in_scope": 57,
+      "not_examined": 50,
+      "read_full": 0,
+      "read_part": 7,
+      "searched": 0,
+      "skipped": 0
+    }
+  },
+  "method": {
+    "name": "PQ-Trace",
+    "version": "0.4"
+  },
+  "schema_version": "0.1",
+  "sites": [
+    {
+      "action": "parse",
+      "encoding": "hex",
+      "evidence": {
+        "capable_or_observed": "capable",
+        "located": true,
+        "meaning": "E3",
+        "text": "E1"
+      },
+      "id": "S-1",
+      "location": {
+        "file": "src/event.rs",
+        "line_end": 360,
+        "line_start": 360,
+        "text_sha256": "4cc4fea885b7487c9ec5caa2265bf9c0b90b03df508523ddb46739ecb8341e0d"
+      },
+      "multiplicity": {
+        "bounded_by": "single",
+        "per_item": 1
+      },
+      "object": "signature",
+      "use": "U-1"
+    },
+    {
+      "action": "transport",
+      "encoding": "hex",
+      "evidence": {
+        "capable_or_observed": "capable",
+        "located": true,
+        "meaning": "E3",
+        "text": "E1"
+      },
+      "id": "S-2",
+      "location": {
+        "file": "src/config.rs",
+        "line_end": 330,
+        "line_start": 328,
+        "text_sha256": "c202e3525f7e1d5f0edb9ffa5708a0355fb88f53b3ef2258396a79868ceec6f0"
+      },
+      "multiplicity": {
+        "bounded_by": "bytes",
+        "collection": "p tags in one event",
+        "overhead_per_entry": 9,
+        "per_item": 1
+      },
+      "object": "public_key",
+      "use": "U-1"
+    },
+    {
+      "action": "index",
+      "enclosing": "primary key of table account",
+      "encoding": "hex",
+      "evidence": {
+        "capable_or_observed": "capable",
+        "located": true,
+        "meaning": "E3",
+        "text": "E1"
+      },
+      "id": "S-3",
+      "location": {
+        "file": "src/repo/postgres_migration.rs",
+        "line_end": 298,
+        "line_start": 293,
+        "text_sha256": "9f0da6289809301c0fee6443fbf284b669984acb63aac4347ce174fb4ebeb781"
+      },
+      "multiplicity": {
+        "bounded_by": "single",
+        "per_item": 1
+      },
+      "object": "public_key",
+      "use": "U-1"
+    }
+  ],
+  "static_only": true,
+  "stops": [
+    {
+      "id": "T-1",
+      "location": {
+        "file": "src/event.rs",
+        "line_end": 360,
+        "line_start": 360,
+        "text_sha256": "4cc4fea885b7487c9ec5caa2265bf9c0b90b03df508523ddb46739ecb8341e0d"
+      },
+      "note": "The size accepted by the library type is taken from the known-types table; the library source at the locked version was not read",
+      "reason": "opaque_component",
+      "use": "U-1"
+    }
+  ],
+  "system": {
+    "name": "nostr-rs-relay",
+    "revision": "dbf922f5c13b44e96b8509e111a96db37784b9e1",
+    "revision_kind": "git"
+  },
+  "target": {
+    "algorithm": "ML-DSA-44",
+    "also": [
+      "ML-DSA-65",
+      "ML-DSA-87"
+    ]
+  },
+  "tool": {
+    "data_tables": {
+      "classical_sizes": "annex-b-2026-12-08",
+      "default_limits": "annex-a-unverified-2026-12-08",
+      "known_types": "draft-0",
+      "pq_sizes": "annex-c-unverified-2026-12-08"
+    },
+    "name": "hand-written example",
+    "version": "0"
+  },
+  "uses": [
+    {
+      "algorithm": "Schnorr over secp256k1 (BIP-340)",
+      "evidence": {
+        "capable_or_observed": "capable",
+        "located": true,
+        "meaning": "E3",
+        "text": "E1"
+      },
+      "id": "U-1",
+      "locations": [
+        {
+          "file": "src/event.rs",
+          "line_end": 364,
+          "line_start": 360,
+          "text_sha256": "ac9834afa54c2c41dde381c793b48589b8e3a87faf14caa1acd89161d4669e5b"
+        }
+      ],
+      "negotiated": "no",
+      "operation": "Verify event signature",
+      "package": {
+        "built": "built",
+        "name": "secp256k1",
+        "parents": [],
+        "version": "0.21.3"
+      },
+      "role": "signature",
+      "side": "consumer"
+    }
+  ]
+}
