@@ -22,12 +22,14 @@ State: version 0.1, with the first step of tracing on `main` (see `CHANGELOG.md`
 | The size of the target's object at each site, against each limit | Finding with before, after, margin and the arithmetic in words, per target |
 | Two different values for one limit | Contradictory finding |
 | A limit whose contents were not traced | Stop |
+| A list of keys tied to the limit that bounds it | Conditional finding (I4): cost of an entry before and after, and how many fit. The chain from the limit to the list is written out, with what was taken on trust |
 | A traced list of keys whose bound is not known | Stop with the entry cost and how many fit under each byte limit found. Not a finding: nothing says the limit applies |
 
 What to know before relying on a report:
 
 - **No finding is established.** The engine cannot emit that status. A document shows it only after a named person read the lines and agreed, in `decisions.toml`.
 - **A finding is provisional only when nothing is assumed.** That needs every table row it uses to be verified against its source: the library row for the exact version the system locks, the size row against the standard. Rows verified so far: `secp256k1` 0.21.3, ML-DSA (FIPS 204), the PostgreSQL index-entry limit (17.0 source), the RFC 9110 URL figure, two `sqlx` 0.8.6 feature gates. They were read by the assistant that wrote the engine, not by a second person. Everything else is conditional and lists what it rests on.
+- **A list is tied to a limit in two forms only.** Where the system compares the length of a text with the limit and parses the same text into a type that holds the list; and where the system hands the limit to a library setting the library-limits table has a row for. That a list holds keys can also come from the protocol table (a Nostr event's p tags), which is knowledge of the protocol, not something read in the code.
 - **It traces one step.** From a library parse to the field it reads, from that field to a field it is compared with, and to the places the same function text binds it to a query, logs it or formats it. It does not follow a value into the column it is stored in, through the result of a function, or through a variable whose type is not written. A key that reaches a limit by a route it does not follow is not found. The absence of a finding is not the absence of an impact.
 - **It measures its own miss rate** on each system by planting sixteen cases in a copy. On the pilot system it misses one. Version 0.1 planted twelve and missed five; every case fixed since was fixed because the self-test showed it. The cases were written by the authors of the detectors, so the figure is marked self-graded and says little about forms nobody planted.
 - Impact classes I1, I3 and I4 are checked at the sites found. The other eleven are deferred to the assessor.
