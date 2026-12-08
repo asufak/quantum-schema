@@ -1,6 +1,6 @@
 //! `quantumschema assess`: examine a system and write its record.
 
-use crate::RECORD_FILE;
+use crate::{find_source_references, inventory_dependencies, SourceSummary, RECORD_FILE};
 use qs_data::{classical_sizes, default_limits, pq_sizes};
 use qs_ledger::{git_revision, sha256_hex, LedgerBuilder};
 use qs_model::{
@@ -36,8 +36,10 @@ pub const ASSET_SOURCES: &[&str] = &[
 
 /// Examines the system at `root` and returns its record.
 pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
-    let builder =
+    let mut builder =
         LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
+    let mut inventory = inventory_dependencies(&mut builder);
+    let source = find_source_references(&mut builder, &mut inventory);
 
     let ledger = builder.finish();
     let system = describe_system(root, &ledger);
@@ -53,10 +55,22 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
 
     let asset_sources = ASSET_SOURCES
         .iter()
-        .map(|source| AssetSource {
-            source: source.to_string(),
-            state: SourceState::NotExamined,
-            note: "Not examined by this version of the engine".to_string(),
+        .map(|source_name| match (&inventory.note, *source_name) {
+            (Some(note), "Dependencies") => AssetSource {
+                source: source_name.to_string(),
+                state: SourceState::Examined,
+                note: note.clone(),
+            },
+            (_, "Source code") if source.files_searched > 0 => AssetSource {
+                source: source_name.to_string(),
+                state: SourceState::PartlyExamined,
+                note: source_note(&source),
+            },
+            _ => AssetSource {
+                source: source_name.to_string(),
+                state: SourceState::NotExamined,
+                note: "Not examined by this version of the engine".to_string(),
+            },
         })
         .collect();
 
@@ -80,13 +94,13 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         target,
         static_only: true,
         ledger,
-        uses: Vec::new(),
+        uses: inventory.uses,
         sites: Vec::new(),
         constraints: Vec::new(),
         findings: Vec::new(),
         leads: Vec::new(),
         incidental: Vec::new(),
-        stops: Vec::new(),
+        stops: inventory.stops,
         impact_classes,
         coverage: Coverage {
             asset_sources,
@@ -95,14 +109,12 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
             tools: vec![ToolEntry {
                 name: TOOL_NAME.to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
-                blind_spots: vec![
-                    "Builds the file ledger only; reads no file for cryptography".to_string(),
-                ],
+                blind_spots: blind_spots(&source),
                 miss_rate: None,
             }],
             completeness: Completeness {
                 estimate: "Not estimated".to_string(),
-                basis: "This version lists and hashes files and examines none".to_string(),
+                basis: "This version inventories dependencies and where source names them; it traces nothing".to_string(),
             },
         },
     })
@@ -192,4 +204,36 @@ fn resolve_existing_part(out: &Path) -> Result<PathBuf, String> {
             _ => return Err(format!("cannot resolve {}", out.display())),
         }
     }
+}
+
+fn source_note(source: &SourceSummary) -> String {
+    format!(
+        "{} Rust files parsed and searched for names from directly used cryptographic packages: {} places found; {} files could not be parsed. Nothing else was read from them",
+        source.files_searched, source.references, source.files_not_parsed
+    )
+}
+
+/// What this version cannot see, with the counts that this run produced.
+fn blind_spots(source: &SourceSummary) -> Vec<String> {
+    let mut spots = vec![
+        "Reads the manifest and lock file at the root only; other manifests, and dependencies of other languages, are not read".to_string(),
+        "What a package does comes from a built-in table; the package's own source is not read".to_string(),
+        "Finds names, not values: a method called on a value whose type came from a cryptographic package is not seen".to_string(),
+        "A local name that shadows an import is taken for the import".to_string(),
+        "Packages renamed in the manifest, and cryptography reached through another package's re-export, are not recognised in source".to_string(),
+        "Only Rust source is searched; SQL, configuration and documentation are not".to_string(),
+    ];
+    if source.opaque_macros > 0 {
+        spots.push(format!(
+            "{} macro calls in {} files could not be read; code inside them was not examined",
+            source.opaque_macros, source.files_with_opaque_macros
+        ));
+    }
+    if source.glob_imports > 0 {
+        spots.push(format!(
+            "{} glob imports from cryptographic packages: names they bring in are not recognised",
+            source.glob_imports
+        ));
+    }
+    spots
 }

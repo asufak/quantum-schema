@@ -1,0 +1,15 @@
+[package]
+name = "qs-rust"
+description = "Finds where Rust source refers to packages that perform cryptography."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+syn.workspace = true
+proc-macro2.workspace = true
+
+[lints]
+workspace = true
