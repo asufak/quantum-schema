@@ -1,0 +1,110 @@
+# Common default limits. PQ-Trace Annex A.
+#
+# STATUS: commonly cited figures written from general knowledge. None has
+# been checked against the product's documentation for a stated version.
+# Used only where the system under examination does not state its own
+# limit; a finding that rests on one is Conditional.
+#
+# hard = true: exceeding it is an error. hard = false: it costs performance
+# or changes behaviour (a second packet, a further round trip).
+
+version = "annex-a-unverified-2026-12-08"
+
+[[limit]]
+id = "http/cookie"
+place = "HTTP cookie"
+value = 4096
+unit = "bytes"
+hard = true
+note = "Browsers may drop a larger cookie without an error"
+verified = false
+
+[[limit]]
+id = "http/header"
+place = "HTTP request header or header block, common web servers and proxies"
+value = 8192
+unit = "bytes"
+hard = true
+note = "Configurable; delivery networks and firewalls set their own"
+verified = false
+
+[[limit]]
+id = "http/url-low"
+place = "URL and query string, strictest common limit"
+value = 2000
+unit = "bytes"
+hard = true
+note = "Commonly cited range is 2,000 to 8,000 depending on server, proxy and client"
+verified = false
+
+[[limit]]
+id = "http/url-high"
+place = "URL and query string, most permissive common limit"
+value = 8000
+unit = "bytes"
+hard = true
+note = "See http/url-low"
+verified = false
+
+[[limit]]
+id = "tcp/initial-flight"
+place = "TCP initial flight (ten segments)"
+value = 14600
+unit = "bytes"
+hard = false
+note = "Beyond it the exchange costs a further round trip"
+verified = false
+
+[[limit]]
+id = "dns/udp"
+place = "DNS over UDP"
+value = 1232
+unit = "bytes"
+hard = false
+note = "Larger answers fall back to TCP"
+verified = false
+
+[[limit]]
+id = "net/tcp-segment-ipv4"
+place = "One TCP segment over IPv4 on Ethernet"
+value = 1460
+unit = "bytes"
+hard = false
+note = "Objects above this span more than one packet"
+verified = false
+
+[[limit]]
+id = "net/ipv6-minimum-link"
+place = "IPv6 minimum link size"
+value = 1280
+unit = "bytes"
+hard = false
+note = ""
+verified = false
+
+[[limit]]
+id = "postgresql/btree_index_entry"
+place = "PostgreSQL b-tree index entry at the default 8 KB page"
+value = 2704
+unit = "bytes"
+hard = true
+note = "The insert fails. Applies to primary keys and unique constraints. The whole entry counts, including other columns and overhead"
+verified = false
+
+[[limit]]
+id = "mysql/innodb_index_key"
+place = "MySQL InnoDB index key"
+value = 3072
+unit = "bytes"
+hard = true
+note = "Depends on row format and character set"
+verified = false
+
+[[limit]]
+id = "qr/binary-low-correction"
+place = "QR code, binary mode, lowest error correction"
+value = 2953
+unit = "bytes"
+hard = true
+note = "Less at higher correction levels"
+verified = false
