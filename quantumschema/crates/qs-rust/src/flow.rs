@@ -143,7 +143,7 @@ pub struct Bound {
 
 /// Where a chain of `.bind` calls starts and how many come before this
 /// one. `receiver` is what this `.bind` is called on.
-fn bound(receiver: &Expr) -> Bound {
+fn bound(receiver: &Expr, texts: &BTreeMap<String, (String, u32)>) -> Bound {
     let mut position = 1;
     let mut at = unwrapped(receiver);
     loop {
@@ -162,6 +162,10 @@ fn bound(receiver: &Expr) -> Bound {
                         lit: syn::Lit::Str(text),
                         ..
                     })) if named_query => Some((text.value(), text.span().start().line as u32)),
+                    // A local given the text by `let` before.
+                    Some(other) if named_query => {
+                        single_name(other).and_then(|name| texts.get(&name).cloned())
+                    }
                     _ => None,
                 };
                 return Bound { position, sql };
@@ -279,6 +283,9 @@ struct State {
     derived: BTreeMap<String, (Origin, Vec<String>)>,
     /// Enum variants matched around the place being read.
     guards: Vec<String>,
+    /// Local names given a string literal by `let`, with the literal's
+    /// line: `q` after `let q = "INSERT …";`.
+    texts: BTreeMap<String, (String, u32)>,
 }
 
 /// `Enum::Variant` when a pattern matches one variant of an enum.
@@ -767,6 +774,7 @@ impl FlowCollector {
             types,
             derived: BTreeMap::new(),
             guards: Vec::new(),
+            texts: BTreeMap::new(),
         });
     }
 
@@ -821,6 +829,22 @@ impl<'ast> Visit<'ast> for FlowCollector {
                 _ => None,
             };
             self.parse_target(&init.expr, declared);
+        }
+        // A name given a string literal, or given something else later.
+        if let (Some(name), Some(state)) = (bound_name(&local.pat), self.open.last_mut()) {
+            match local.init.as_ref().map(|init| unwrapped(&init.expr)) {
+                Some(Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(text),
+                    ..
+                })) => {
+                    state
+                        .texts
+                        .insert(name, (text.value(), text.span().start().line as u32));
+                }
+                _ => {
+                    state.texts.remove(&name);
+                }
+            }
         }
         match &local.init {
             Some(init) => self.bind_value(&local.pat, &init.expr),
@@ -913,7 +937,9 @@ impl<'ast> Visit<'ast> for FlowCollector {
             self.compare(&call.receiver, &call.args[0], &method, line);
         }
         if method == "bind" {
-            let query = Some(bound(&call.receiver));
+            let none = BTreeMap::new();
+            let texts = self.open.last().map_or(&none, |state| &state.texts);
+            let query = Some(bound(&call.receiver, texts));
             self.put_to_use_in(UseKind::QueryParameter, call.args.iter(), query);
         } else if method == "push_bind" {
             self.put_to_use(UseKind::QueryParameter, call.args.iter());
@@ -1487,6 +1513,21 @@ fn handle(m: String, settings: &Settings) {
                 // push_bind appends to a query built in pieces.
                 (10, None),
             ]
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_query_held_in_a_local() {
+        let source = "async fn write(e: &Event) {\n    let q = \"INSERT INTO t (a) VALUES ($1)\";\n    sqlx::query(q).bind(&e.sig).execute(db).await;\n    let q = other();\n    sqlx::query(q).bind(&e.sig).execute(db).await;\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let texts: Vec<Option<(String, u32)>> = f
+            .used
+            .iter()
+            .map(|u| u.query.clone().unwrap().sql)
+            .collect();
+        assert_eq!(
+            texts,
+            [Some(("INSERT INTO t (a) VALUES ($1)".to_string(), 2)), None]
         );
     }
 }
