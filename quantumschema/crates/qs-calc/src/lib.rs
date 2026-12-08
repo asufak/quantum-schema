@@ -15,3 +15,6 @@ pub use entry::*;
 
 mod reference;
 pub use reference::*;
+
+mod findings;
+pub use findings::*;
