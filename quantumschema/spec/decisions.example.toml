@@ -1,0 +1,74 @@
+# decisions.toml — everything PQ-Trace reserves for people.
+#
+# The engine creates this file once, with the ids filled in and the values blank,
+# and never overwrites it. `quantumschema render` merges it with record.json.
+# An empty string means "not decided yet" and is rendered as such.
+#
+# This example is filled in with the pilot's values for illustration.
+# None of them has been decided or signed by the system owner.
+
+format_version = "0.1"
+record_revision = "dbf922f5c13b44e96b8509e111a96db37784b9e1"   # must match record.json, or render refuses
+
+# ---------------------------------------------------------------- stage 1
+[scope]
+boundary_notes   = "The relay's own repository. Reverse proxy, database server, payment processors and clients are outside."
+external_parties = ["Nostr clients", "operator's reverse proxy", "PostgreSQL server", "payment API", "NIP-05 hosts"]
+planning_year    = ""            # Z; empty = reduced path (PQ-Trace section 9)
+deadline         = ""            # D; empty = none applies
+read_all_threshold_files = 300   # stage 2: below this, every file is read
+miss_rate_threshold      = 0.10  # section 4.7
+
+# ---------------------------------------------------------------- stages 4 and 5
+# One block per use id in record.json.
+[[use]]
+id          = "U-1"
+x           = "high"             # low | medium | high, or years when a planning year is set
+x_basis     = "Events are stored indefinitely"
+y           = "high"
+y_basis     = "Scheme fixed by the protocol; every client must change first"
+exposure    = "high"
+class       = "B"                # A | B | C | D
+disposition = "await"            # migrate | retire | isolate | delegate | redesign | await | accept
+target      = ""                 # for migrate
+candidate_target = "ML-DSA-44"   # for await: used for stage 6
+hybrid      = ""                 # "and" | "or" | "none"
+hybrid_exit = ""
+fallback    = ""
+awaited     = "A Nostr specification defining a post-quantum event signature"
+watcher     = ""
+preparatory_steps = ["R1", "R2"]
+review_date = ""                 # YYYY-MM-DD
+reason      = ""
+approved_by = ""                 # required for accept or await on class A or B
+
+# ---------------------------------------------------------------- checks of findings
+# A person who is not the originator reads the lines listed in the finding.
+# agrees = true moves a provisional finding to established.
+# agrees = false withdraws it; say why in note.
+# Conditional findings are not moved by a check here: their assumptions must be
+# confirmed first (see [[assumption]]).
+[[check]]
+finding = "F-2"
+reader  = ""
+date    = ""
+agrees  = false
+note    = ""
+
+# A confirmed assumption, with where it was confirmed.
+[[assumption]]
+finding   = "F-3"
+text      = "PostgreSQL b-tree index entries are limited to 2,704 bytes at the default page size"
+confirmed = false
+source    = ""                   # document, version and section
+by        = ""
+date      = ""
+
+# ---------------------------------------------------------------- sign-offs
+[signoff]
+stage_1 = { name = "", role = "system owner", date = "" }
+stage_2 = { name = "", role = "assessor",     date = "" }
+stage_3 = { name = "", role = "assessor",     date = "" }
+stage_4 = { name = "", role = "system owner", date = "" }
+stage_5 = { name = "", role = "system owner", date = "" }
+stage_6 = { name = "", role = "reviewer",     date = "" }   # must differ from the assessor
