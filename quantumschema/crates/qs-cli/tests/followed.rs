@@ -183,3 +183,51 @@ fn growth_without_a_limit_is_a_finding_and_a_lost_value_is_a_stop() {
     );
     assert_eq!(stop.location.as_ref().unwrap().line_start, 11);
 }
+
+/// A parse the older detector does not see: the type comes in by a glob
+/// import. The public half of the parsed key goes to a header.
+const GLOB: &str = "use ed25519_compact::*;\n\npub struct Held(pub KeyPair);\n\nimpl Held {\n    pub fn from_slice(bytes: &[u8]) -> Result<Self, Error> {\n        Ok(Held(KeyPair::from_slice(bytes)?))\n    }\n}\n\npub fn announce(bytes: &[u8], request: Request) -> Request {\n    let held = Held::from_slice(bytes).unwrap();\n    request.header(X_KEY, hex::encode(held.0.pk))\n}\n";
+
+#[test]
+fn a_parse_seen_only_by_following_is_a_site_and_what_is_parsed_is_followed() {
+    let record = assess_source("glob", GLOB);
+    let parse = record
+        .sites
+        .iter()
+        .find(|s| s.action == Action::Parse)
+        .expect("the parse is a site");
+    assert_eq!(
+        (parse.object, parse.location.line_start),
+        (Object::PrivateKey, 7)
+    );
+    let fixed = record.findings.iter().find(|f| f.site == parse.id).unwrap();
+    assert_eq!(fixed.impact_class, "I1");
+    assert!(
+        fixed.arithmetic.contains("Limit exactly 64"),
+        "{}",
+        fixed.arithmetic
+    );
+    // One parse site, not two.
+    assert_eq!(
+        record
+            .sites
+            .iter()
+            .filter(|s| s.action == Action::Parse)
+            .count(),
+        1
+    );
+    let header = record
+        .sites
+        .iter()
+        .find(|s| s.action == Action::Transport)
+        .expect("the header is a site");
+    assert_eq!(
+        (header.object, header.encoding),
+        (Object::PublicKey, Encoding::Hex)
+    );
+    assert!(header
+        .basis
+        .as_deref()
+        .unwrap()
+        .starts_with("A private key followed from the call that parses it"));
+}

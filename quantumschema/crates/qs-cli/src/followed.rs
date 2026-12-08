@@ -4,7 +4,7 @@
 
 use crate::follow::object_word;
 use crate::{follow, Inventory, Made, Program, Sink, Sources, Unit};
-use qs_data::{default_limits, sources as source_table};
+use qs_data::{default_limits, known_types, sources as source_table};
 use qs_model::{
     Action, BoundedBy, Constraint, ConstraintKind, ConstraintSource, Evidence, Multiplicity,
     Operator, Site, StopReason, Today,
@@ -20,6 +20,8 @@ pub struct FollowSummary {
     pub reached: u64,
     /// Places it was lost.
     pub lost: u64,
+    /// Parses into a fixed-size library type that only following saw.
+    pub parsed: u64,
     /// Calls that may make one, where the library's method could not be
     /// told from one of the system's own.
     pub undecided: u64,
@@ -40,12 +42,14 @@ fn program(sources: &Sources) -> Program<'_> {
     Program { units, imports }
 }
 
-/// Follows every object a call of the sources table makes and records
-/// what was found.
+/// Follows every object a call of the sources or known-types table makes
+/// or parses, and records what was found.
 ///
-/// Objects that are parsed, not made, are left to the older detectors
-/// for now: they have their own sites, and following them here as well
-/// would report the same place twice.
+/// A parse the older detector already recorded keeps that site. One it
+/// did not see (the type came in by `use library::*`) is recorded here,
+/// with the size the library type accepts. Where an older detector has a
+/// site on the same line for the same kind of object, the place is not
+/// recorded a second time.
 pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSummary {
     let program = program(sources);
     let followed = follow(&program);
@@ -58,23 +62,94 @@ pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSu
             .use_of_crate
             .get(&made.krate)
             .map(|index| &inventory.uses[*index]);
-        let verified = source_table()
-            .by_row_id(&made.row)
-            .zip(used)
-            .is_some_and(|(row, u)| row.verified_for(&u.package.version));
-        let note = if verified {
-            format!(
-                "row {} of the sources table, read for the version this system locks",
-                made.row
+        let version = used.map(|u| u.package.version.as_str());
+        let (table, verified) = if made.parsed {
+            let row = known_types().types.iter().find(|r| r.row_id() == made.row);
+            (
+                "known-types",
+                row.zip(version).is_some_and(|(r, v)| r.verified_for(v)),
             )
         } else {
-            format!(
-                "row {} of the sources table, not read for the version this system locks",
-                made.row
+            let row = source_table().by_row_id(&made.row);
+            (
+                "sources",
+                row.zip(version).is_some_and(|(r, v)| r.verified_for(v)),
             )
+        };
+        let note = match (verified, used) {
+            (true, _) => format!(
+                "row {} of the {table} table, read for the version this system locks",
+                made.row
+            ),
+            (false, Some(_)) => format!(
+                "row {} of the {table} table, not read for the version this system locks",
+                made.row
+            ),
+            (false, None) => format!(
+                "row {} of the {table} table; the package was not tied to a use, so the row was not checked against the version this system locks",
+                made.row
+            ),
         };
         (used.map(|u| u.id.clone()), note)
     };
+
+    // A parse the older detector did not record.
+    for made in followed.made.iter().filter(|m| m.parsed) {
+        let Some(location) = sources.locate(path(made.unit), made.line, made.line) else {
+            continue;
+        };
+        let known = inventory.sites.iter().any(|s| {
+            s.action == Action::Parse
+                && s.location.file == location.file
+                && s.location.line_start <= made.line
+                && made.line <= s.location.line_end
+        });
+        let row = known_types().types.iter().find(|r| r.row_id() == made.row);
+        let Some((row, (length, unit))) = row.and_then(|r| Some((r, r.accepted_length()?))) else {
+            continue;
+        };
+        if known {
+            continue;
+        }
+        summary.parsed += 1;
+        let used = sources
+            .use_of_crate
+            .get(&made.krate)
+            .map(|index| &inventory.uses[*index]);
+        let verified = used.is_some_and(|u| row.verified_for(&u.package.version));
+        let use_id = used.map(|u| u.id.clone());
+        let site = inventory.add_site(Site {
+            id: String::new(),
+            basis: Some(format!(
+                "Taken to be a {}: the file imports all of {}",
+                made.matched, made.krate
+            )),
+            use_id,
+            object: row.object,
+            subject: None,
+            location,
+            action: Action::Parse,
+            encoding: row.encoding,
+            multiplicity: Multiplicity::single(),
+            enclosing: None,
+            today: None,
+            evidence: Evidence::located(),
+        });
+        inventory.add_constraint(Constraint {
+            id: String::new(),
+            site,
+            basis: None,
+            operator: Operator::Exactly,
+            value: length,
+            unit,
+            kind: ConstraintKind::Fixed,
+            source: ConstraintSource::KnownTypesTable,
+            location: None,
+            table_row: Some(row.row_id()),
+            table_row_verified: Some(verified),
+            evidence: Evidence::from_table(),
+        });
+    }
 
     for made in followed.made.iter().filter(|m| !m.parsed) {
         let Some(location) = sources.locate(path(made.unit), made.line, made.line) else {
@@ -107,12 +182,20 @@ pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSu
 
     for reached in &followed.reached {
         let made = &followed.made[reached.made];
-        if made.parsed {
-            continue;
-        }
         let Some(location) = sources.locate(path(reached.unit), reached.line, reached.line) else {
             continue;
         };
+        // An older detector has this place already.
+        if made.parsed
+            && inventory.sites.iter().any(|s| {
+                s.object == reached.fact.object
+                    && s.location.file == location.file
+                    && s.location.line_start <= reached.line
+                    && reached.line <= s.location.line_end
+            })
+        {
+            continue;
+        }
         summary.reached += 1;
         let (use_id, note) = row_note(made, inventory);
         let (action, place, limit) = match &reached.sink {
@@ -129,8 +212,9 @@ pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSu
             Sink::Log(name) => (Action::Log, format!("written to a log by {name}!"), None),
         };
         let mut basis = format!(
-            "A {} followed from the call that makes it ({}; {note}) and {place}. The steps: {}",
+            "A {} followed from the call that {} it ({}; {note}) and {place}. The steps: {}",
             object_word(made.object),
+            if made.parsed { "parses" } else { "makes" },
             made.matched,
             reached.fact.steps.join("; ")
         );
@@ -204,16 +288,14 @@ pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSu
 
     for lost in &followed.lost {
         let made = &followed.made[lost.made];
-        if made.parsed {
-            continue;
-        }
         summary.lost += 1;
         inventory.add_stop(
             StopReason::UnsupportedForm,
             sources.locate(path(lost.unit), lost.line, lost.line),
             format!(
-                "A {} made at {}:{} was followed to here and no further: {}. Where it goes from here was not examined. The steps: {}",
+                "A {} {} at {}:{} was followed to here and no further: {}. Where it goes from here was not examined. The steps: {}",
                 object_word(lost.fact.object),
+                if made.parsed { "parsed" } else { "made" },
                 path(made.unit),
                 made.line,
                 lost.at,
