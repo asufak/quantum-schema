@@ -27,11 +27,18 @@ fn relay() -> Option<PathBuf> {
     }
 }
 
-fn record(path: &Path) -> Record {
+/// Assesses the relay afresh.
+fn assess_fresh(path: &Path) -> Record {
     let target = resolve_target("ML-DSA-44", &["ML-DSA-65".into(), "ML-DSA-87".into()]).unwrap();
     let record = assess(path, target).unwrap();
     assert_eq!(validate(&record), Vec::<String>::new());
     record
+}
+
+/// The relay's record, assessed once for all the tests that only read it.
+fn record(path: &Path) -> Record {
+    static RECORD: std::sync::OnceLock<Record> = std::sync::OnceLock::new();
+    RECORD.get_or_init(|| assess_fresh(path)).clone()
 }
 
 fn package<'a>(record: &'a Record, name: &str, version: &str) -> &'a qs_model::Package {
@@ -98,7 +105,7 @@ fn a16_two_runs_write_identical_bytes() {
     let out = std::env::temp_dir().join(format!("qs-relay-{}", std::process::id()));
     let _ = fs::remove_dir_all(&out);
     for run in ["a", "b"] {
-        write_record(&record(&path), &path, &out.join(run)).unwrap();
+        write_record(&assess_fresh(&path), &path, &out.join(run)).unwrap();
     }
     let a = fs::read(out.join("a/record.json")).unwrap();
     let b = fs::read(out.join("b/record.json")).unwrap();
