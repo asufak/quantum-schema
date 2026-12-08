@@ -179,6 +179,56 @@ mod flow_map {
         }
     }
 
+    /// Many stops of one reason in one file are one row that names
+    /// every id; a stop that stands alone keeps its own row and comes
+    /// first.
+    #[test]
+    fn many_stops_for_one_reason_in_one_file_are_one_row() {
+        let mut record = example();
+        let mut alone = record.stops[0].clone();
+        let mut template = alone.clone();
+        template.use_id = None;
+        template.reason = qs_model::StopReason::NotAttempted;
+        template.location.as_mut().unwrap().file = "migrations/V1__init.sql".into();
+        record.stops.clear();
+        for n in 1..=5 {
+            let mut stop = template.clone();
+            stop.id = format!("T-{n}");
+            stop.note = format!("column c{n} is indexed and was not traced");
+            record.stops.push(stop);
+        }
+        alone.id = "T-6".into();
+        alone.note = "the one that stands alone".into();
+        record.stops.push(alone);
+
+        let text = flow_map(&record, &blank());
+        let (_, tail) = text.split_once("## Stops").unwrap();
+        let (section, _) = tail.split_once("\n## ").unwrap();
+        assert!(
+            section.contains("6 stops in all. 5 of them are shown together"),
+            "{section}"
+        );
+        let rows: Vec<&str> = section.lines().filter(|l| l.starts_with("| T-")).collect();
+        assert_eq!(rows.len(), 2, "{section}");
+        assert!(rows[0].starts_with("| T-6 |") && rows[0].contains("stands alone"));
+        assert!(
+            rows[1].starts_with("| T-1, T-2, T-3, T-4, T-5 |"),
+            "{}",
+            rows[1]
+        );
+        assert!(rows[1].contains("`migrations/V1__init.sql`"));
+        assert!(rows[1].contains("5 stops for this reason in this file"));
+        assert!(rows[1].contains("The first: column c1 is indexed and was not traced"));
+
+        // Three in a file are still listed one by one, and nothing is said
+        // about showing together.
+        record.stops.truncate(3);
+        let text = flow_map(&record, &blank());
+        let (_, tail) = text.split_once("## Stops").unwrap();
+        assert_eq!(tail.lines().filter(|l| l.starts_with("| T-")).count(), 3);
+        assert!(!tail.contains("shown together"));
+    }
+
     #[test]
     fn a_use_with_neither_site_nor_stop_fails_the_exit_criterion() {
         let mut record = example();
