@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Tracing rebuilt from sources to sinks.** A table of library calls that make a key or a signature (`sources.toml`; first rows `ed25519-compact`, read at 2.6.0 and 2.6.1). A value-flow graph for every function. Each made or parsed object is followed forward through encoders, format macros, closures, buffers written through an argument, fields, and the system's own functions, to a header, a query parameter or a log line.
+- A header is measured against the common 8,192-byte default, and the finding says the limit is another party's. An object that reaches a place nothing bounds is a finding about growth (class I7).
+- Where the follower has no rule the value is a stop that names the call and gives the steps that led there.
+- New optional field `sites[].today`: the object's size at a site, from the call that makes it.
+- Known-type rows for `ed25519-compact`. A parse whose type came in by `use library::*` is found.
+- Graded again on the two systems of sprint 9, which are no longer unseen: 3 of 33 entries found (was 1), 4 partly found (was 1), no new false alarm. Account in `docs/measurement-sprint-10.md`.
+- Not done: the older detectors still run beside the follower and were not moved onto the graph. Calls are resolved by name and number of arguments; types are used only where written. No sink yet for a serialised struct, a database call through a macro, or a cache. The self-test has no case for the follower.
 - **Measured against answer sheets** (`docs/ground-truth/`, report in `docs/measurement-sprint-9.md`). On a system the engine had never been run on, with a sheet written beforehand by a reader that had not seen the engine: **0 of 16 impacts found**, no false alarm. On the second system, after a sprint of fixes for it: 1 of 17 found, 1 false alarm in 2 findings. The self-test on the same runs reports 2 of 17 planted cases missed; it does not measure what the engine misses on a real system.
 - A system that is one directory of a repository is pinned to the repository's commit, and the record names the directory (new optional field `system.directory`).
 - The size of a pool, a queue or a batch is no longer recorded as a limit in bytes.
