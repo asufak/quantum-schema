@@ -130,3 +130,159 @@ fn the_signature_library_is_located_in_the_relay_source() {
         );
     }
 }
+
+// ---------------------------------------------------------------- sprint 2
+// Sites and constraints only. Sizes, margins and statuses are sprint 3.
+
+fn site_at<'a>(record: &'a Record, file: &str, line: u32) -> &'a qs_model::Site {
+    record
+        .sites
+        .iter()
+        .find(|s| {
+            s.location.file == file && s.location.line_start <= line && line <= s.location.line_end
+        })
+        .unwrap_or_else(|| panic!("no site at {file}:{line}"))
+}
+
+fn bounds(record: &Record, site: &str) -> Vec<(u64, qs_model::ConstraintSource)> {
+    record
+        .constraints
+        .iter()
+        .filter(|c| c.site == site)
+        .map(|c| (c.value, c.source))
+        .collect()
+}
+
+#[test]
+fn a1_the_signature_and_key_parses_are_fixed_size_sites() {
+    use qs_model::{ConstraintSource, Object};
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    for (line, object, characters) in [(360, Object::Signature, 128), (362, Object::PublicKey, 64)]
+    {
+        let site = site_at(&record, "src/event.rs", line);
+        assert_eq!(site.object, object);
+        assert_eq!(
+            bounds(&record, &site.id),
+            [(characters, ConstraintSource::KnownTypesTable)]
+        );
+        let c = record
+            .constraints
+            .iter()
+            .find(|c| c.site == site.id)
+            .unwrap();
+        // The row is unverified, so the finding built on it will be conditional.
+        assert_eq!(c.table_row_verified, Some(false));
+    }
+}
+
+#[test]
+fn a2_the_unwrap_on_a_signature_parse_is_incidental_and_a_site() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    site_at(&record, "src/delegation.rs", 116);
+    let hits: Vec<_> = record
+        .incidental
+        .iter()
+        .filter(|x| x.location.file == "src/delegation.rs" && x.location.line_start == 116)
+        .collect();
+    assert_eq!(hits.len(), 1);
+}
+
+#[test]
+fn a3_code_and_sample_configuration_disagree_on_the_event_size_limit() {
+    use qs_model::ConstraintSource;
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let site = site_at(&record, "src/config.rs", 328);
+    assert_eq!(
+        bounds(&record, &site.id),
+        [
+            (262_144, ConstraintSource::Code),
+            (131_072, ConstraintSource::Documentation)
+        ]
+    );
+    let documented = record
+        .constraints
+        .iter()
+        .find(|c| c.site == site.id && c.source == ConstraintSource::Documentation)
+        .unwrap();
+    let location = documented.location.as_ref().unwrap();
+    assert_eq!(
+        (location.file.as_str(), location.line_start),
+        ("config.toml", 135)
+    );
+}
+
+#[test]
+fn a6_the_postgresql_account_key_meets_the_default_index_limit() {
+    use qs_model::{Action, ConstraintSource, Object};
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let site = site_at(&record, "src/repo/postgres_migration.rs", 298);
+    assert_eq!(
+        (site.object, site.action),
+        (Object::PublicKey, Action::Index)
+    );
+    assert_eq!(
+        site.enclosing.as_deref(),
+        Some("primary key of table account")
+    );
+    assert!(site.location.line_start >= 293);
+    assert_eq!(
+        bounds(&record, &site.id),
+        [(2704, ConstraintSource::DefaultLimitsTable)]
+    );
+}
+
+#[test]
+fn a8_the_public_key_in_a_url_is_a_site() {
+    use qs_model::{Action, Object};
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let site = site_at(&record, "src/server.rs", 517);
+    assert_eq!(
+        (site.object, site.action),
+        (Object::PublicKey, Action::Embed)
+    );
+    assert_eq!(
+        site.enclosing.as_deref(),
+        Some("URL query string: /account?pubkey={}")
+    );
+}
+
+#[test]
+fn a9_the_nip05_response_cap_is_found() {
+    use qs_model::ConstraintSource;
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let site = site_at(&record, "src/nip05.rs", 227);
+    assert_eq!(
+        bounds(&record, &site.id),
+        [(1_048_576, ConstraintSource::Code)]
+    );
+}
+
+#[test]
+fn a10_the_length_check_is_a_lead_and_not_a_site() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let at = |l: &qs_model::Location| l.file == "src/repo/sqlite.rs" && l.line_start == 208;
+    assert!(record
+        .leads
+        .iter()
+        .any(|l| at(&l.location) && l.value == 64));
+    assert!(!record.sites.iter().any(|s| at(&s.location)));
+    assert!(record.findings.is_empty());
+}
+
+#[test]
+fn test_values_in_the_relay_are_not_taken_for_limits() {
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    // src/info.rs sets limits only inside a unit test.
+    assert!(!record
+        .sites
+        .iter()
+        .any(|s| s.location.file == "src/info.rs"));
+}
