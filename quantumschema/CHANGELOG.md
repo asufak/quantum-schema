@@ -9,7 +9,12 @@
 - The RFC 9110 figure of 8,000 octets is a floor implementations are asked to support, not a ceiling; the row is no longer marked hard.
 - **Indexed columns that could hold a key but are not named as one are stops**, where the database limits index entries. The tag value index of acceptance test A7, passed over in silence by 0.1, is now reported that way. On the pilot system: 17 stops, was 7.
 - Found now: a fixed-size parse through a type alias; size limits in YAML files; a length compared with a constant of the same file; a key joined to a URL that ends with its query parameter.
-- **Self-test: 1 of 12 planted cases missed, was 5.** Read this with care: the four cases now found were fixed because the self-test showed them, so the figure says the engine handles those twelve forms, not that it misses one form in twelve in general. It is still self-graded. Cases written by someone else would be a fairer measure.
+- **Tracing, first step.** A field is tied to a key or signature when a library parse reads it, or when it is compared with such a field, in one function or through direct calls between the system's own functions. Patterns that name a type and methods that hand out a field are followed. Each such field is a site that says how it was reached.
+- A traced field is followed to where it is bound to a database query, logged or formatted. Which column a query parameter goes to is not worked out.
+- **List capacity.** A traced list of keys gets the cost of an entry and how many fit under each byte limit found, in a stop. It is not a finding, because which limit bounds the list is not traced. On the pilot system: an author entry is 67 characters today and 2,627 with ML-DSA-44, and 99 fit under 262,144 bytes, the figure of acceptance test A5.
+- Parse sites record what they parse (`subject`). New optional field in the record schema.
+- Not done, each recorded as an issue: p tags per event (A4) need the protocol's rule that a tag holds a key (#54); the limit that bounds a list (#55); the column a query parameter goes to (#56); query parameters passed without `.bind` (#57); results of functions, second steps of comparison, inline format captures (#58).
+- **Self-test: 16 cases planted, 1 missed** (0.1: 12 planted, 5 missed). Read this with care: every case now found was fixed because the self-test showed it, so the figure says the engine handles those sixteen forms, not that it misses one form in sixteen in general. It is still self-graded. Cases written by someone else would be a fairer measure.
 
 ## 0.1.0 (2026-12-08)
 
