@@ -54,3 +54,6 @@ pub use limitlinks::*;
 
 mod columnlinks;
 pub use columnlinks::*;
+
+mod documents;
+pub use documents::*;

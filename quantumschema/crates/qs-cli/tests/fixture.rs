@@ -860,9 +860,9 @@ mod fields {
             .iter()
             .filter(|s| matches!(s.action, Action::Transport | Action::Log))
             .collect();
-        // Four fields, five uses of them, the protocol table's list, and
-        // three uses of a tag's value.
-        assert_eq!(fields.len(), 13);
+        // Four fields, five uses of them, the protocol table's list,
+        // three uses of a tag's value, and the names document.
+        assert_eq!(fields.len(), 14);
         for site in fields {
             let limited = record.constraints.iter().any(|c| c.site == site.id);
             let found = record.findings.iter().any(|f| f.site == site.id);
@@ -917,9 +917,9 @@ mod protocol {
                 .sites
                 .iter()
                 .filter(|s| s.multiplicity.collection.is_some()
-                    && s.basis
-                        .as_deref()
-                        .is_some_and(|b| b.starts_with("Protocol table")))
+                    && s.basis.as_deref().is_some_and(
+                        |b| b.starts_with("Protocol table") && b.contains("has the fields of")
+                    ))
                 .count(),
             1
         );
@@ -1223,6 +1223,107 @@ mod altered_tables {
     }
 }
 
+mod documents {
+    use super::*;
+    use qs_model::{BoundedBy, Object, Status, StopReason};
+
+    const FILE: &str = "src/names.rs";
+
+    fn names(record: &qs_model::Record) -> &qs_model::Site {
+        let line = line_of(FILE, "PLANT:document-url");
+        record
+            .sites
+            .iter()
+            .find(|s| s.location.file == FILE && s.location.line_start == line)
+            .expect("a site at the URL")
+    }
+
+    #[test]
+    fn a_document_is_recognised_by_the_path_of_its_url() {
+        let record = record();
+        let site = names(&record);
+        assert_eq!(site.object, Object::PublicKey);
+        assert_eq!(site.multiplicity.overhead_per_entry, Some(7));
+        assert_eq!(
+            site.multiplicity.collection.as_deref(),
+            Some("names (NIP-05 names document)")
+        );
+        let basis = site.basis.as_deref().unwrap();
+        assert!(basis.starts_with("Protocol table: the text /.well-known/nostr.json is the URL of a NIP-05 names document (row nostr/nip05/names, read in its source)"), "{basis}");
+        assert!(basis.contains("The code names no type for the document"));
+    }
+
+    #[test]
+    fn the_limit_defined_where_it_is_requested_bounds_its_entries() {
+        let record = record();
+        let site = names(&record);
+        assert_eq!(site.multiplicity.bounded_by, BoundedBy::Bytes);
+        let tied: Vec<&qs_model::Constraint> = record
+            .constraints
+            .iter()
+            .filter(|c| c.site == site.id)
+            .collect();
+        assert_eq!(tied.len(), 1);
+        assert_eq!(tied[0].value, 512 * 1024);
+        let basis = tied[0].basis.as_deref().unwrap();
+        let requested = line_of(FILE, "PLANT:document-requested");
+        assert!(
+            basis.starts_with("Limit MAX_NAMES_RESPONSE_BYTES ("),
+            "{basis}"
+        );
+        assert!(basis.contains("is defined inside verify ("), "{basis}");
+        assert!(
+            basis.contains(&format!(
+                "calls to_url at {FILE}:{requested}, matched by name to the one function so named"
+            )),
+            "{basis}"
+        );
+        assert!(basis.contains("the comparison was not traced"), "{basis}");
+
+        let finding = record
+            .findings
+            .iter()
+            .find(|f| f.site == site.id)
+            .expect("a finding");
+        assert_eq!(finding.status, Status::Conditional);
+        // 524,288 / (2,624 + 7) = 199.
+        assert_eq!(
+            (
+                finding.sizes[0].before,
+                finding.sizes[0].after,
+                finding.sizes[0].margin
+            ),
+            (71, 2_631, 199)
+        );
+        // The limit is no longer reported as bounding nothing known.
+        let limit = line_of(FILE, "PLANT:document-limit");
+        assert!(!record
+            .stops
+            .iter()
+            .any(|s| s.reason == StopReason::GenericContainer
+                && s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == FILE && l.line_start == limit)));
+    }
+
+    #[test]
+    fn a_limit_in_a_function_that_requests_nothing_is_not_tied() {
+        let record = record();
+        let line = line_of(FILE, "NEAR:limit-where-nothing-is-requested");
+        assert!(!record.constraints.iter().any(|c| c
+            .basis
+            .as_deref()
+            .is_some_and(|b| b.contains("MAX_AVATAR_BYTES"))));
+        assert!(record
+            .stops
+            .iter()
+            .any(|s| s.reason == StopReason::GenericContainer
+                && s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == FILE && l.line_start == line)));
+    }
+}
+
 mod limit_links {
     use super::*;
     use qs_model::{BoundedBy, ConstraintSource, Status};
@@ -1394,7 +1495,11 @@ mod limit_links {
         let tied: Vec<&str> = record
             .constraints
             .iter()
-            .filter(|c| c.basis.is_some())
+            .filter(|c| {
+                c.basis
+                    .as_deref()
+                    .is_some_and(|b| b.contains("compared with it") || b.contains("is given to"))
+            })
             .map(|c| c.site.as_str())
             .collect();
         let tags = tags(&record);

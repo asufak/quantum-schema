@@ -645,11 +645,48 @@ fn a8_path_and_query_length_with_the_key() {
 }
 
 #[test]
-fn a9_capacity_under_the_nip05_cap_is_a_stop() {
+fn a9_names_under_the_nip05_cap_are_a_finding() {
+    // The names document is read as untyped JSON. The protocol table
+    // recognises it by the URL built at nip05.rs:59 and says an entry is a
+    // name and a key. The cap is defined inside the function that requests
+    // that URL. Pilot: about 396 names with a 14-character name; counted
+    // with a one-character name the engine gets 398.
+    use qs_model::Status;
     let Some(path) = relay() else { return };
     let record = record(&path);
-    assert!(stop_at(&record, "src/nip05.rs", 227));
-    assert!(findings_at(&record, "src/nip05.rs", 227).is_empty());
+    let found = findings_at(&record, "src/nip05.rs", 59);
+    assert_eq!(found.len(), 1);
+    let finding = found[0];
+    assert_eq!(finding.status, Status::Conditional);
+    assert_eq!(finding.impact_class, "I4");
+    assert_eq!(
+        (
+            finding.sizes[0].before,
+            finding.sizes[0].after,
+            finding.sizes[0].margin
+        ),
+        (71, 2_631, 398)
+    );
+    assert!(finding
+        .arithmetic
+        .contains("Limit: 1,048,576 bytes at src/nip05.rs:227"));
+    let tied = record
+        .constraints
+        .iter()
+        .find(|c| c.id == finding.constraints[0])
+        .unwrap();
+    let basis = tied.basis.as_deref().unwrap();
+    assert!(
+        basis.contains("is defined inside get_web_verification_res (src/nip05.rs:192)"),
+        "{basis}"
+    );
+    assert!(
+        basis.contains("calls to_url at src/nip05.rs:207, matched by name"),
+        "{basis}"
+    );
+    assert!(basis.contains("the comparison was not traced"), "{basis}");
+    // The cap itself is no longer a stop.
+    assert!(!stop_at(&record, "src/nip05.rs", 227));
 }
 
 #[test]
@@ -686,7 +723,7 @@ fn the_documents_render_from_the_relay_record() {
     assert_eq!(rendered.documents.len(), 5);
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
-    assert!(report.contains("| Findings | 0 established · 4 provisional · 16 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains("| Findings | 0 established · 4 provisional · 17 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
         "57 in scope = 2 read in full + 0 in part + 38 searched + 0 skipped + 17 not examined"
     ));

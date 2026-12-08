@@ -145,6 +145,14 @@ limit = 1048576
 names_fit_about = 397
 names_fit_tolerance = 5
 needs_tracing = true
+# Since sprint 6 a conditional finding at src/nip05.rs:59, where the URL of
+# the document is built: 398 names, counted with a one-character name. The
+# document is known from the protocol table (NIP-05); the cap is tied by
+# being defined inside the function that requests the URL.
+reported_as = "finding"
+finding_line = 59
+names_fit = 398
+status = "conditional"
 
 [[test]]
 id = "A10"
