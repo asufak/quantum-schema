@@ -944,6 +944,32 @@ impl Follower<'_, '_> {
             _ => None,
         };
 
+        // Where the value leaves: set as a header, or bound to a query.
+        // Known by the method and by what it is called on, so this too
+        // comes before the system's own functions: a header map the
+        // system wrote itself is still a header map.
+        if let (Callee::Method(method), Some(index)) = (callee, position) {
+            let on_headers = receiver.is_some_and(|r| names_headers(graph, r));
+            if index == 1
+                && args.len() == 2
+                && (matches!(
+                    method.as_str(),
+                    "header" | "insert_header" | "append_header"
+                ) || (matches!(method.as_str(), "insert" | "append") && on_headers))
+            {
+                let name = match &graph.nodes[args[0]] {
+                    Node::Path(name) => name.clone(),
+                    _ => "a name not written as a constant".to_string(),
+                };
+                self.reach(made, unit, line, Sink::Header(name), &fact);
+                return;
+            }
+            if matches!(method.as_str(), "bind" | "push_bind") {
+                self.reach(made, unit, line, Sink::QueryParameter, &fact);
+                return;
+            }
+        }
+
         // A method with a name from the standard vocabulary, called on
         // the value: taken to be the standard one, even where the system
         // has a method of that name. Otherwise a system type with its own
@@ -1033,7 +1059,7 @@ impl Follower<'_, '_> {
         };
 
         // A method. First with the value as an argument.
-        if let Some(index) = position {
+        if position.is_some() {
             // `out(&text)`: handed to a callback, which is the result of
             // the closure that received the callback.
             if method == CALL_OF_A_VALUE {
@@ -1096,29 +1122,6 @@ impl Follower<'_, '_> {
                     return;
                 }
                 self.push(made, unit, call, next);
-                return;
-            }
-            // A header set on a map or a builder.
-            let header_name = |graph: &FunctionGraph| {
-                args.first().map(|a| match &graph.nodes[*a] {
-                    Node::Path(name) => name.clone(),
-                    _ => "a name not written as a constant".to_string(),
-                })
-            };
-            let on_headers = receiver.is_some_and(|r| names_headers(graph, r));
-            if index == 1
-                && args.len() == 2
-                && (matches!(
-                    method.as_str(),
-                    "header" | "insert_header" | "append_header"
-                ) || (matches!(method.as_str(), "insert" | "append") && on_headers))
-            {
-                let name = header_name(graph).unwrap_or_default();
-                self.reach(made, unit, line, Sink::Header(name), &fact);
-                return;
-            }
-            if matches!(method.as_str(), "bind" | "push_bind") {
-                self.reach(made, unit, line, Sink::QueryParameter, &fact);
                 return;
             }
             self.lose(
@@ -1560,6 +1563,17 @@ mod tests {
             .lost
             .iter()
             .any(|l| l.at == "used in an operator" && l.line == 7));
+    }
+
+    #[test]
+    fn a_header_map_the_system_wrote_itself_is_still_where_a_header_is_set() {
+        let (followed, _) = run(&[(
+            "src/a.rs",
+            "use ed25519_compact::KeyPair;\n\nimpl OwnHeaderMap {\n    pub fn insert(&mut self, name: Name, value: Value) {\n        self.0.insert(name, value);\n    }\n}\n\nfn f(seed: Seed) -> OwnHeaderMap {\n    let mut headers = OwnHeaderMap::new();\n    headers.insert(X_KEY, hex::encode(KeyPair::from_seed(seed).pk));\n    headers\n}\n",
+        )]);
+        assert_eq!(followed.reached.len(), 1, "{followed:#?}");
+        assert_eq!(followed.reached[0].line, 11);
+        assert!(followed.lost.is_empty(), "{:#?}", followed.lost);
     }
 
     #[test]
