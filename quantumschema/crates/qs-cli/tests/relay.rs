@@ -541,33 +541,81 @@ fn a6_index_entry_sizes_and_margins() {
 }
 
 #[test]
-fn a7_the_tag_index_is_a_stop_until_tracing_can_say_what_it_holds() {
-    // The tag table's value column holds keys among other things, under a
-    // name that says nothing. Nothing is traced, so there is no site and
-    // no finding. The index is reported as a stop, so the gap is visible.
-    // When tracing ties a key to the column, this test is replaced by the
-    // real expectation: flagged at ML-DSA-44.
-    use qs_model::StopReason;
+fn a7_the_tag_value_index_is_a_finding() {
+    // The relay stores the value of every single-letter tag. A value that
+    // is not plain hex goes to column value as its bytes
+    // (src/repo/postgres.rs:196), and that column is indexed
+    // (postgres_migration.rs:124). The protocol table says the value of
+    // an a tag is "<kind>:<key>:<d>". At its shortest, "0:<key>:", the
+    // entry is 2,640 bytes with ML-DSA-44: 64 to spare. The second pilot
+    // assessor counted "30023:<key>:" and got 2,648, 56 to spare. Either
+    // way a real d value of a few dozen characters does not fit, and
+    // ML-DSA-65 never does.
+    use qs_model::{Action, Encoding, Status, StopReason};
     let Some(path) = relay() else { return };
     let record = record(&path);
     let at = |l: &qs_model::Location, line: u32| {
         l.file == "src/repo/postgres_migration.rs" && l.line_start == line
     };
-    let stop = record
-        .stops
+    let sites: Vec<&qs_model::Site> = record
+        .sites
         .iter()
-        .find(|s| s.location.as_ref().is_some_and(|l| at(l, 124)))
-        .expect("a stop at the tag value index");
-    assert_eq!(stop.reason, StopReason::NotAttempted);
-    assert!(stop
-        .note
-        .contains("index tag_value_idx on table tag (value)"));
-    assert!(!record.sites.iter().any(|s| at(&s.location, 124)));
-    assert!(!record
+        .filter(|s| at(&s.location, 124))
+        .collect();
+    assert_eq!(sites.len(), 2);
+    let composite = sites
+        .iter()
+        .find(|s| s.multiplicity.overhead_per_entry == Some(3))
+        .expect("the a tag's value");
+    assert_eq!(
+        (composite.action, composite.encoding),
+        (Action::Index, Encoding::Hex)
+    );
+    let basis = composite.basis.as_deref().unwrap();
+    assert!(
+        basis.starts_with("Column value of table tag: its name does not say what it holds."),
+        "{basis}"
+    );
+    assert!(
+        basis.contains("written to this column at src/repo/postgres.rs:196"),
+        "{basis}"
+    );
+
+    let finding = record
         .findings
         .iter()
-        .flat_map(|f| f.lines_to_read.iter())
-        .any(|l| at(l, 124)));
+        .find(|f| f.site == composite.id)
+        .unwrap();
+    assert_eq!(finding.status, Status::Conditional);
+    assert_eq!(
+        sizes(finding),
+        [
+            ("ML-DSA-44", 80, 2_640, 64),
+            ("ML-DSA-65", 80, 3_920, -1_216),
+            ("ML-DSA-87", 80, 5_200, -2_496)
+        ]
+    );
+    assert!(finding
+        .assumptions
+        .iter()
+        .any(|a| a.contains("counted in its shortest form: 3 characters besides the public key")));
+    // The stop that said the column was passed over is gone.
+    assert!(!record
+        .stops
+        .iter()
+        .any(|s| s.reason == StopReason::NotAttempted
+            && s.location.as_ref().is_some_and(|l| at(l, 124))));
+
+    // A p tag's value is plain hex: decoded, it goes to value_hex, whose
+    // index (line 169) has room at every level.
+    let hex = record
+        .sites
+        .iter()
+        .find(|s| at(&s.location, 169))
+        .expect("value_hex");
+    assert_eq!(hex.encoding, Encoding::Raw);
+    let finding = record.findings.iter().find(|f| f.site == hex.id).unwrap();
+    assert!(finding.sizes.iter().all(|row| row.violated == Some(false)));
 }
 
 #[test]
@@ -625,7 +673,7 @@ fn the_documents_render_from_the_relay_record() {
     assert_eq!(rendered.documents.len(), 5);
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
-    assert!(report.contains("| Findings | 0 established · 4 provisional · 10 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains("| Findings | 0 established · 4 provisional · 13 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
         "57 in scope = 2 read in full + 0 in part + 38 searched + 0 skipped + 17 not examined"
     ));
@@ -639,7 +687,7 @@ fn the_self_test_on_the_relay_counts_its_misses() {
     let target = resolve_target("ML-DSA-44", &[]).unwrap();
     let test = qs_cli::selftest(&path, &record, target).unwrap();
     let rate = test.miss_rate();
-    assert_eq!((rate.planted, rate.missed, rate.self_graded), (20, 2, true));
+    assert_eq!((rate.planted, rate.missed, rate.self_graded), (22, 1, true));
     // The checkout is only read: nothing planted is left in it.
     assert!(!path.join(qs_cli::PLANT_DIR).exists());
 }

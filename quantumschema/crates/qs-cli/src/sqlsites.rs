@@ -144,7 +144,18 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
             .index_limit_row()
             .and_then(|id| default_limits().get(id))
             .filter(|_| limit_applies);
+        let mut remembered = crate::IndexedColumn {
+            path: file.path.to_string(),
+            table: table.to_string(),
+            column: column.to_string(),
+            type_name: type_name.map(str::to_string),
+            location: location.clone(),
+            enclosing: enclosing.clone(),
+            limit_row: limit_row.map(|row| row.id.clone()),
+            site: None,
+        };
         let Some(object) = object_named(column) else {
+            inventory.indexed.push(remembered);
             // Not a key by its name. If it can hold one and the database
             // limits index entries, say that it was passed over: silence
             // here would read as "no impact".
@@ -180,6 +191,8 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
             enclosing: Some(enclosing),
             evidence: Evidence::located(),
         });
+        remembered.site = Some(site.clone());
+        inventory.indexed.push(remembered);
         if let Some(row) = limit_row {
             inventory.add_constraint(Constraint {
                 id: String::new(),

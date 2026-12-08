@@ -723,7 +723,7 @@ mod subjects {
                 .basis
                 .as_deref()
                 .unwrap_or("")
-                .starts_with("Protocol table")
+                .contains("rotocol table")
             {
                 assert!(site.subject.is_none(), "{}", site.id);
             }
@@ -834,7 +834,10 @@ mod fields {
         );
         let basis = bound.basis.as_deref().unwrap();
         assert!(basis.contains("after hex::decode, then ok"), "{basis}");
-        assert!(basis.contains("Which column the parameter goes to was not worked out"));
+        assert!(
+            basis.contains("which writes it to column pub_key of table event"),
+            "{basis}"
+        );
 
         let sig = field_site(&record, "src/filter.rs", "PLANT:used-sig");
         assert_eq!(
@@ -857,8 +860,9 @@ mod fields {
             .iter()
             .filter(|s| matches!(s.action, Action::Transport | Action::Log))
             .collect();
-        // Four fields, three uses of them, and the protocol table's list.
-        assert_eq!(fields.len(), 8);
+        // Four fields, five uses of them, the protocol table's list, and
+        // three uses of a tag's value.
+        assert_eq!(fields.len(), 13);
         for site in fields {
             let limited = record.constraints.iter().any(|c| c.site == site.id);
             let found = record.findings.iter().any(|f| f.site == site.id);
@@ -912,10 +916,10 @@ mod protocol {
             record
                 .sites
                 .iter()
-                .filter(|s| s
-                    .basis
-                    .as_deref()
-                    .is_some_and(|b| b.starts_with("Protocol table")))
+                .filter(|s| s.multiplicity.collection.is_some()
+                    && s.basis
+                        .as_deref()
+                        .is_some_and(|b| b.starts_with("Protocol table")))
                 .count(),
             1
         );
@@ -940,6 +944,220 @@ mod protocol {
             .note
             .contains("An entry is 64 + 3 = 67 today, 2,624 + 3 = 2,627 with ML-DSA-44"));
         assert!(stop.note.contains("so this is not a finding"));
+    }
+}
+
+mod column_links {
+    use super::*;
+    use qs_model::{Action, Encoding, Object, Status, StopReason};
+
+    fn at<'a>(record: &'a qs_model::Record, marker: &str) -> Option<&'a qs_model::Site> {
+        let line = line_of("src/store_postgres.rs", marker);
+        record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/store_postgres.rs" && s.location.line_start == line)
+    }
+
+    #[test]
+    fn a_traced_key_written_to_an_indexed_column_makes_the_column_a_site() {
+        let record = record();
+        let site = at(&record, "PLANT:pg-index-traced").expect("a site at the index");
+        assert_eq!(
+            (site.object, site.action),
+            (Object::PublicKey, Action::Index)
+        );
+        // hex::decode on the way: the column holds the raw key.
+        assert_eq!(site.encoding, Encoding::Raw);
+        assert!(site.use_id.is_some());
+        let basis = site.basis.as_deref().unwrap();
+        let bound = line_of("src/filter.rs", "PLANT:written-to-unnamed-column");
+        assert!(
+            basis.starts_with(
+                "Column target of table mention: its name does not say what it holds."
+            ),
+            "{basis}"
+        );
+        assert!(
+            basis.contains(&format!(
+                "written to this column at src/filter.rs:{bound} ("
+            )),
+            "{basis}"
+        );
+        // filter.rs does not say which database it talks to.
+        assert!(
+            basis.contains("the table is matched by its name alone"),
+            "{basis}"
+        );
+
+        // The index's limit applies, and the finding says how the site was found.
+        let finding = record
+            .findings
+            .iter()
+            .find(|f| f.site == site.id)
+            .expect("a finding");
+        assert_eq!(finding.status, Status::Conditional);
+        assert!(finding
+            .assumptions
+            .iter()
+            .any(|a| a.starts_with("How the site was found. Column target")));
+        // The stop that said the column was passed over is gone.
+        assert!(!record
+            .stops
+            .iter()
+            .any(|s| s.reason == StopReason::NotAttempted
+                && s.location.as_ref() == Some(&site.location)));
+    }
+
+    #[test]
+    fn an_indexed_column_nothing_traced_is_written_to_stays_a_stop() {
+        let record = record();
+        assert!(at(&record, "NEAR:pg-index-nothing-traced-to").is_none());
+        let line = line_of("src/store_postgres.rs", "NEAR:pg-index-nothing-traced-to");
+        assert!(record
+            .stops
+            .iter()
+            .any(|s| s.reason == StopReason::NotAttempted
+                && s.location.as_ref().is_some_and(|l| l.line_start == line)));
+        // The value bound there sits inside lower(…), which is not read.
+        let bound_line = line_of("src/filter.rs", "NEAR:placeholder-inside-an-expression");
+        let bound = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/filter.rs" && s.location.line_start == bound_line)
+            .expect("a site where the signature is bound");
+        assert!(bound
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains("which column that is was not worked out from the query's text"));
+    }
+
+    #[test]
+    fn a_column_found_by_name_says_when_a_traced_value_reaches_it_too() {
+        let record = record();
+        let site = at(&record, "PLANT:pg-index").unwrap();
+        let basis = site.basis.as_deref().unwrap();
+        assert!(basis.starts_with("Column pub_key of table event: taken to hold a public key by its name. Also traced:"), "{basis}");
+    }
+
+    #[test]
+    fn stop_ids_still_run_in_order() {
+        let record = record();
+        for (index, stop) in record.stops.iter().enumerate() {
+            assert_eq!(stop.id, format!("T-{}", index + 1));
+        }
+    }
+}
+
+mod tag_values {
+    use super::*;
+    use qs_model::{Action, Encoding, Object};
+
+    fn sites_at<'a>(
+        record: &'a qs_model::Record,
+        file: &str,
+        marker: &str,
+    ) -> Vec<&'a qs_model::Site> {
+        let line = line_of(file, marker);
+        record
+            .sites
+            .iter()
+            .filter(|s| s.location.file == file && s.location.line_start == line)
+            .collect()
+    }
+
+    #[test]
+    fn the_value_of_a_tag_is_followed_to_where_it_is_bound() {
+        let record = record();
+        // As text, the value may be a p tag's key or an a tag's longer text.
+        let text = sites_at(&record, "src/nostr.rs", "PLANT:tag-value-as-text");
+        let forms: Vec<(Encoding, Option<u64>)> = text
+            .iter()
+            .map(|s| (s.encoding, s.multiplicity.overhead_per_entry))
+            .collect();
+        assert_eq!(forms, [(Encoding::Hex, None), (Encoding::Hex, Some(3))]);
+        for site in &text {
+            assert_eq!(
+                (site.object, site.action),
+                (Object::PublicKey, Action::Transport)
+            );
+            let basis = site.basis.as_deref().unwrap();
+            assert!(
+                basis.starts_with("Protocol table: Note has the fields of a Nostr event"),
+                "{basis}"
+            );
+            assert!(
+                basis.contains("which writes it to column value of table label"),
+                "{basis}"
+            );
+            assert!(
+                basis.contains("conditions around this line were not evaluated"),
+                "{basis}"
+            );
+        }
+        assert!(text[1]
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains("value of an a tag: the object inside a longer text, at its shortest 0:…:"));
+        // Decoded from hex, only a value that is a key alone can arrive.
+        let decoded = sites_at(&record, "src/nostr.rs", "PLANT:tag-value-decoded");
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].encoding, Encoding::Raw);
+        assert!(decoded[0]
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains("value of a p tag"));
+        // Position 0 is the tag's name: the table has no row for it.
+        assert!(sites_at(&record, "src/nostr.rs", "NEAR:tag-position-with-no-row").is_empty());
+    }
+
+    #[test]
+    fn the_columns_it_is_written_to_get_one_site_for_each_form() {
+        let record = record();
+        let value = sites_at(&record, "src/store_postgres.rs", "PLANT:pg-index-tag-value");
+        assert_eq!(value.len(), 2);
+        let margin = |site: &qs_model::Site| {
+            let finding = record
+                .findings
+                .iter()
+                .find(|f| f.site == site.id)
+                .expect("a finding");
+            (
+                finding.sizes[0].before,
+                finding.sizes[0].after,
+                finding.sizes[0].margin,
+            )
+        };
+        // A key in hex alone, and "0:<key>:": both round up to 2,640.
+        assert_eq!(margin(value[0]), (80, 2_640, 64));
+        assert_eq!(margin(value[1]), (80, 2_640, 64));
+        let composite = record
+            .findings
+            .iter()
+            .find(|f| f.site == value[1].id)
+            .unwrap();
+        assert!(
+            composite
+                .arithmetic
+                .contains("data 2,624 + 3 = 2,627: 8 + 4 + 2,627 = 2,639 -> 2,640"),
+            "{}",
+            composite.arithmetic
+        );
+        assert!(composite.assumptions.iter().any(
+            |a| a.contains("counted in its shortest form: 3 characters besides the public key")
+        ));
+
+        let hex = sites_at(
+            &record,
+            "src/store_postgres.rs",
+            "PLANT:pg-index-tag-value-hex",
+        );
+        assert_eq!(hex.len(), 1);
+        assert_eq!(hex[0].encoding, Encoding::Raw);
+        assert_eq!(margin(hex[0]), (48, 1_328, 1_376));
     }
 }
 

@@ -53,6 +53,14 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     // Last, so that the sites found without tracing keep their numbers.
     let fields = crate::detect_field_sites(&sources, &mut inventory);
     let protocol_sites = crate::detect_protocol_sites(&sources, &mut inventory);
+    let values = crate::detect_protocol_value_uses(&sources, &mut inventory);
+    let placed: Vec<crate::PlacedValue> = fields
+        .placed
+        .iter()
+        .chain(&values.placed)
+        .cloned()
+        .collect();
+    let columns = crate::link_values_to_columns(&placed, &mut inventory);
     let limit_links = crate::link_limits_to_lists(&sources, &mut inventory);
     let detected = Detected {
         parses,
@@ -61,6 +69,8 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         urls,
         sql,
         fields,
+        columns,
+        values,
         protocol_sites,
         limit_links,
     };
@@ -249,13 +259,15 @@ struct Detected {
     urls: u64,
     sql: crate::SqlSummary,
     fields: crate::FieldSummary,
+    columns: crate::ColumnSummary,
+    values: crate::ValueSummary,
     protocol_sites: u64,
     limit_links: u64,
 }
 
 fn source_note(source: &SourceSummary, detected: &Detected) -> String {
     format!(
-        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}); structs with the fields of a message in the protocol table ({} lists taken to hold keys by the protocol's rule); length checks tied to a limit and to a list inside the checked message ({} limits tied). Nothing else was read from them",
+        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}; {} of them go to a column the query's text names, which tied {} indexed columns not named for a key and confirmed {} that are); structs with the fields of a message in the protocol table ({} lists taken to hold keys by the protocol's rule; {} places where the value of an entry is put to use, {} more passed over because a value of that form cannot be decoded as the code does); length checks tied to a limit and to a list inside the checked message ({} limits tied). Nothing else was read from them",
         source.files_searched,
         source.files_not_parsed,
         source.references,
@@ -272,7 +284,12 @@ fn source_note(source: &SourceSummary, detected: &Detected) -> String {
         detected.fields.compared,
         detected.fields.ambiguous_calls,
         detected.fields.used,
+        detected.fields.placed.len(),
+        detected.columns.found,
+        detected.columns.confirmed,
         detected.protocol_sites,
+        detected.values.used,
+        detected.values.cannot_reach,
         detected.limit_links
     )
 }
@@ -282,7 +299,7 @@ fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
     let mut spots = vec![
         "Reads the manifest and lock file at the root only; other manifests, and dependencies of other languages, are not read".to_string(),
         "What a package does, and the size a library type accepts, come from built-in tables; the package's own source is not read".to_string(),
-        "Tracing goes one step: from a library parse to the field it reads, and from that field to a field it is compared with, through direct calls between the system's own functions. Such a field is followed to query parameters, log lines and formatted text in functions that name its type, and no further: not to the column it is stored in, not into other functions, not through a local variable of unwritten type. Query parameters are recognised at .bind and .push_bind only; other ways of passing them, such as a params! list, are not seen. Types are not inferred; calls through traits, closures stored in variables and function pointers are not followed".to_string(),
+        "Tracing goes one step: from a library parse to the field it reads, and from that field to a field it is compared with, through direct calls between the system's own functions. Such a field is followed to query parameters, log lines and formatted text in functions that name its type, and, where the query's text is a literal at the head of the .bind chain and is a plain INSERT or a comparison with =, to the column it is written to; no further: not into other functions, not through a local variable of unwritten type. Query parameters are recognised at .bind and .push_bind only; other ways of passing them, such as a params! list, are not seen. Types are not inferred; calls through traits, closures stored in variables and function pointers are not followed".to_string(),
         "Finds names, not values: a method called on a value whose type came from a cryptographic package is not seen".to_string(),
         "A local name that shadows an import is taken for the import".to_string(),
         "Packages renamed in the manifest, and cryptography reached through another package's re-export, are not recognised in source".to_string(),
@@ -300,7 +317,7 @@ fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
     }
     if source.opaque_macros > 0 {
         spots.push(format!(
-            "{} macro calls in {} files could not be read; code inside them was not examined",
+            "{} macro calls in {} files could not be read and hold no block of code; what is inside them was not examined. In other macro calls only what is inside braces is read",
             source.opaque_macros, source.files_with_opaque_macros
         ));
     }

@@ -29,6 +29,30 @@ pub struct Inventory {
     /// Every package in the lock file, cryptographic or not: name and
     /// version.
     pub locked: Vec<(String, String)>,
+    /// Every column found in a primary key, unique constraint or index,
+    /// whether or not its name says it holds a key.
+    pub indexed: Vec<IndexedColumn>,
+}
+
+/// A column in a primary key, unique constraint or index, as the SQL
+/// detector met it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct IndexedColumn {
+    /// The file the definition is in; its path says the database.
+    pub path: String,
+    pub table: String,
+    pub column: String,
+    /// The column's type, if the table's definition is in the same file.
+    pub type_name: Option<String>,
+    pub location: Location,
+    /// "index tag_value_idx on table tag (value)".
+    pub enclosing: String,
+    /// Row of the default-limits table for an entry of this index, if
+    /// the database limits one.
+    pub limit_row: Option<String>,
+    /// The site recorded for it, when the column's name says it holds a
+    /// key or signature.
+    pub site: Option<String>,
 }
 
 impl Inventory {

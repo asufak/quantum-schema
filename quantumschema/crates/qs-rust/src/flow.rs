@@ -18,7 +18,7 @@ use crate::refs::{macro_arguments, macro_blocks};
 use crate::structs::innermost;
 use crate::ParsedFile;
 use quote::ToTokens;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{BinOp, Expr, Pat};
@@ -35,6 +35,13 @@ pub enum Origin {
     /// `max_event_bytes`. Given only for call arguments and for the limit
     /// a length is checked against.
     Named(String),
+    /// One position inside an entry of a list field, where the entries
+    /// are themselves lists: `tag[1]` in `for tag in event.tags.iter()`.
+    Part {
+        owner: String,
+        name: String,
+        position: usize,
+    },
     /// A name bound inside a pattern that matches one variant of an
     /// enum: `m` in `Some(Ok(Message::Text(m)))` gives `Message::Text`.
     /// Given only where nothing better is known about the name.
@@ -126,6 +133,58 @@ pub struct Used {
     /// Functions and methods the value went through first, in order:
     /// `["hex::decode", "ok"]` for `hex::decode(&e.pubkey).ok()`.
     pub through: Vec<String>,
+    /// For a query parameter bound with `.bind`: which one, and of what.
+    pub query: Option<Bound>,
+}
+
+/// A value bound to a query: `sqlx::query("… $1 … $2").bind(a).bind(b)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bound {
+    /// 1 for the first `.bind` of the chain.
+    pub position: u32,
+    /// The text of the query, when the chain starts at a call such as
+    /// `sqlx::query("…")` whose argument is a string literal, with the
+    /// line the literal starts on.
+    pub sql: Option<(String, u32)>,
+}
+
+/// Where a chain of `.bind` calls starts and how many come before this
+/// one. `receiver` is what this `.bind` is called on.
+fn bound(receiver: &Expr, texts: &BTreeMap<String, (String, u32)>) -> Bound {
+    let mut position = 1;
+    let mut at = unwrapped(receiver);
+    loop {
+        match at {
+            Expr::MethodCall(call) => {
+                if call.method == "bind" {
+                    position += 1;
+                }
+                at = unwrapped(&call.receiver);
+            }
+            Expr::Call(call) => {
+                let named_query = matches!(&*call.func, Expr::Path(path)
+                    if path.path.segments.last().is_some_and(|s| s.ident.to_string().starts_with("query")));
+                let sql = match call.args.first().map(unwrapped) {
+                    Some(Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(text),
+                        ..
+                    })) if named_query => Some((text.value(), text.span().start().line as u32)),
+                    // A local given the text by `let` before.
+                    Some(other) if named_query => {
+                        single_name(other).and_then(|name| texts.get(&name).cloned())
+                    }
+                    _ => None,
+                };
+                return Bound { position, sql };
+            }
+            _ => {
+                return Bound {
+                    position,
+                    sql: None,
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,6 +290,11 @@ struct State {
     derived: BTreeMap<String, (Origin, Vec<String>)>,
     /// Enum variants matched around the place being read.
     guards: Vec<String>,
+    /// Local names given a string literal by `let`, with the literal's
+    /// line: `q` after `let q = "INSERT …";`.
+    texts: BTreeMap<String, (String, u32)>,
+    /// Local names that a `for` loop gives each entry of a list field.
+    entries: BTreeSet<String>,
 }
 
 /// `Enum::Variant` when a pattern matches one variant of an enum.
@@ -363,6 +427,25 @@ impl FlowCollector {
             Expr::MethodCall(call) if SAME_VALUE.contains(&call.method.to_string().as_str()) => {
                 self.origin(&call.receiver)
             }
+            // `tag[1]`, where `tag` is an entry of a list field.
+            Expr::Index(index) => {
+                let base = single_name(unwrapped(&index.expr))?;
+                let Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Int(position),
+                    ..
+                }) = unwrapped(&index.index)
+                else {
+                    return None;
+                };
+                match (state.entries.contains(&base), state.names.get(&base)) {
+                    (true, Some(Origin::Field { owner, name })) => Some(Origin::Part {
+                        owner: owner.clone(),
+                        name: name.clone(),
+                        position: position.base10_parse().ok()?,
+                    }),
+                    _ => None,
+                }
+            }
             other => state.names.get(&single_name(other)?).cloned(),
         }
     }
@@ -409,6 +492,15 @@ impl FlowCollector {
     }
 
     fn put_to_use<'a>(&mut self, kind: UseKind, arguments: impl Iterator<Item = &'a Expr>) {
+        self.put_to_use_in(kind, arguments, None);
+    }
+
+    fn put_to_use_in<'a>(
+        &mut self,
+        kind: UseKind,
+        arguments: impl Iterator<Item = &'a Expr>,
+        query: Option<Bound>,
+    ) {
         for argument in arguments {
             let Some((origin, through)) = self.carried(argument) else {
                 continue;
@@ -419,6 +511,7 @@ impl FlowCollector {
                     kind,
                     origin,
                     through,
+                    query: query.clone(),
                 });
             }
         }
@@ -591,6 +684,18 @@ impl FlowCollector {
         }
     }
 
+    /// A parse that is the value of the function: its type is the one
+    /// the function says it returns.
+    fn parse_returned(&mut self, sig: &syn::Signature, block: &syn::Block) {
+        let syn::ReturnType::Type(_, ty) = &sig.output else {
+            return;
+        };
+        let declared = declared_type(ty);
+        if let Some(syn::Stmt::Expr(tail, None)) = block.stmts.last() {
+            self.parse_target(tail, declared);
+        }
+    }
+
     fn parse_target(&mut self, value: &Expr, declared: Option<String>) {
         let Some((text, named)) = json_parse(value) else {
             return;
@@ -697,6 +802,8 @@ impl FlowCollector {
             types,
             derived: BTreeMap::new(),
             guards: Vec::new(),
+            texts: BTreeMap::new(),
+            entries: BTreeSet::new(),
         });
     }
 
@@ -726,6 +833,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
         };
         self.function(&item.sig, item.span());
         self.visit_block(&item.block);
+        self.parse_returned(&item.sig, &item.block);
         self.returns(&item.block);
         self.close();
         if outer.is_some() {
@@ -736,6 +844,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
         self.function(&item.sig, item.span());
         self.visit_block(&item.block);
+        self.parse_returned(&item.sig, &item.block);
         self.returns(&item.block);
         self.close();
     }
@@ -749,6 +858,22 @@ impl<'ast> Visit<'ast> for FlowCollector {
                 _ => None,
             };
             self.parse_target(&init.expr, declared);
+        }
+        // A name given a string literal, or given something else later.
+        if let (Some(name), Some(state)) = (bound_name(&local.pat), self.open.last_mut()) {
+            match local.init.as_ref().map(|init| unwrapped(&init.expr)) {
+                Some(Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(text),
+                    ..
+                })) => {
+                    state
+                        .texts
+                        .insert(name, (text.value(), text.span().start().line as u32));
+                }
+                _ => {
+                    state.texts.remove(&name);
+                }
+            }
         }
         match &local.init {
             Some(init) => self.bind_value(&local.pat, &init.expr),
@@ -765,8 +890,19 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_expr_for_loop(&mut self, expr: &'ast syn::ExprForLoop) {
         self.visit_expr(&expr.expr);
         let origin = self.origin(&expr.expr);
+        let entry = match (&origin, bound_name(&expr.pat)) {
+            (Some(Origin::Field { .. }), Some(name)) => Some(name),
+            _ => None,
+        };
         self.bind(&expr.pat, origin);
+        if let (Some(name), Some(state)) = (&entry, self.open.last_mut()) {
+            state.entries.insert(name.clone());
+        }
         self.visit_block(&expr.body);
+        // The name means an entry only inside the loop.
+        if let (Some(name), Some(state)) = (&entry, self.open.last_mut()) {
+            state.entries.remove(name);
+        }
     }
 
     fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
@@ -840,7 +976,12 @@ impl<'ast> Visit<'ast> for FlowCollector {
         if COMPARISONS.contains(&method.as_str()) && call.args.len() == 1 {
             self.compare(&call.receiver, &call.args[0], &method, line);
         }
-        if method == "bind" || method == "push_bind" {
+        if method == "bind" {
+            let none = BTreeMap::new();
+            let texts = self.open.last().map_or(&none, |state| &state.texts);
+            let query = Some(bound(&call.receiver, texts));
+            self.put_to_use_in(UseKind::QueryParameter, call.args.iter(), query);
+        } else if method == "push_bind" {
             self.put_to_use(UseKind::QueryParameter, call.args.iter());
         }
         let arguments = self.pass(call.args.iter());
@@ -1348,6 +1489,113 @@ fn handle(m: String, settings: &Settings) {
         assert_eq!(
             f.length_checks[0].limit,
             Origin::Named("MAX_NOTE_BYTES".to_string())
+        );
+    }
+
+    #[test]
+    fn a_parse_that_is_the_functions_value_takes_the_type_it_returns() {
+        let source = "fn read(text: &str) -> Result<Note, serde_json::Error> {\n    assert!(MAX_NOTE_BYTES >= text.len());\n    serde_json::from_str(text)\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.parsed_as,
+            [ParsedAs {
+                line: 3,
+                subject: Origin::Param(0),
+                type_name: "Note".to_string(),
+            }]
+        );
+        // The check inside assert!, with the sides swapped.
+        assert_eq!(f.length_checks[0].operator, "<=");
+        assert_eq!(
+            f.length_checks[0].limit,
+            Origin::Named("MAX_NOTE_BYTES".to_string())
+        );
+    }
+
+    #[test]
+    fn a_bound_value_knows_its_place_and_the_text_of_its_query() {
+        let source = "impl Repo {\n    async fn write(&self, e: &Event, id: &[u8]) {\n        sqlx::query(\"INSERT INTO event (id, pub_key) VALUES ($1, $2)\")\n            .bind(id)\n            .bind(hex::decode(&e.pubkey).ok())\n            .execute(&self.conn)\n            .await;\n        let mut q = builder();\n        q.bind(&e.sig);\n        b.push_bind(&e.pubkey);\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let uses: Vec<(u32, Option<Bound>)> =
+            f.used.iter().map(|u| (u.line, u.query.clone())).collect();
+        assert_eq!(
+            uses,
+            [
+                // The id is a parameter of the function; its place is known too.
+                (
+                    4,
+                    Some(Bound {
+                        position: 1,
+                        sql: Some((
+                            "INSERT INTO event (id, pub_key) VALUES ($1, $2)".to_string(),
+                            3
+                        )),
+                    })
+                ),
+                (
+                    5,
+                    Some(Bound {
+                        position: 2,
+                        sql: Some((
+                            "INSERT INTO event (id, pub_key) VALUES ($1, $2)".to_string(),
+                            3
+                        )),
+                    })
+                ),
+                // A chain that does not start at a query call: place known, text not.
+                (
+                    9,
+                    Some(Bound {
+                        position: 1,
+                        sql: None
+                    })
+                ),
+                // push_bind appends to a query built in pieces.
+                (10, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_query_held_in_a_local() {
+        let source = "async fn write(e: &Event) {\n    let q = \"INSERT INTO t (a) VALUES ($1)\";\n    sqlx::query(q).bind(&e.sig).execute(db).await;\n    let q = other();\n    sqlx::query(q).bind(&e.sig).execute(db).await;\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let texts: Vec<Option<(String, u32)>> = f
+            .used
+            .iter()
+            .map(|u| u.query.clone().unwrap().sql)
+            .collect();
+        assert_eq!(
+            texts,
+            [Some(("INSERT INTO t (a) VALUES ($1)".to_string(), 2)), None]
+        );
+    }
+
+    #[test]
+    fn a_position_inside_an_entry_of_a_list_field_is_followed_to_where_it_is_bound() {
+        let source = "async fn write(e: &Event) {\n    for tag in e.tags.iter() {\n        let tag_val = &tag[1];\n        sqlx::query(\"INSERT INTO tag (value) VALUES ($1)\")\n            .bind(tag_val.as_bytes())\n            .execute(db)\n            .await;\n        other.bind(hex::decode(tag_val).ok());\n    }\n    let x = &tag[1];\n    other.bind(x);\n    other.bind(&e.tags[1]);\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let part = Origin::Part {
+            owner: "Event".to_string(),
+            name: "tags".to_string(),
+            position: 1,
+        };
+        let uses: Vec<(u32, &Origin, Vec<&str>)> = f
+            .used
+            .iter()
+            .map(|u| {
+                (
+                    u.line,
+                    &u.origin,
+                    u.through.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        // Outside the loop `tag` means nothing, and the second tag of the
+        // list is not a position inside an entry.
+        assert_eq!(
+            uses,
+            [(5, &part, vec![]), (8, &part, vec!["hex::decode", "ok"])]
         );
     }
 }
