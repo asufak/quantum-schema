@@ -1,0 +1,395 @@
+//! Findings built from hand-made sites and constraints, checked against the
+//! figures both pilot assessors agreed on.
+
+use qs_calc::build_findings;
+use qs_model::{
+    Action, BoundedBy, Constraint, ConstraintKind, ConstraintSource, Encoding, Evidence, Location,
+    Multiplicity, Object, Operator, Site, Status, StopReason, Target, Unit,
+};
+
+fn at(file: &str, line: u32) -> Location {
+    Location {
+        file: file.into(),
+        line_start: line,
+        line_end: line,
+        text_sha256: None,
+    }
+}
+
+fn site(id: &str, object: Object, action: Action, encoding: Encoding) -> Site {
+    Site {
+        id: id.into(),
+        use_id: Some("U-1".into()),
+        basis: None,
+        object,
+        location: at("src/a.rs", 10),
+        action,
+        encoding,
+        multiplicity: Multiplicity::single(),
+        enclosing: None,
+        evidence: Evidence::located(),
+    }
+}
+
+/// A site found by name: no use, no encoding of its own.
+fn named(id: &str, object: Object, action: Action) -> Site {
+    Site {
+        use_id: None,
+        basis: Some(
+            "Column pubkey of table account: taken to hold a public key by its name".into(),
+        ),
+        ..site(id, object, action, Encoding::Unknown)
+    }
+}
+
+fn table(
+    id: &str,
+    site: &str,
+    row: &str,
+    operator: Operator,
+    value: u64,
+    unit: Unit,
+) -> Constraint {
+    let source = if row.contains("::") || row.starts_with("secp256k1") {
+        ConstraintSource::KnownTypesTable
+    } else {
+        ConstraintSource::DefaultLimitsTable
+    };
+    Constraint {
+        id: id.into(),
+        site: site.into(),
+        operator,
+        value,
+        unit,
+        kind: if operator == Operator::Exactly {
+            ConstraintKind::Fixed
+        } else {
+            ConstraintKind::UpperBound
+        },
+        source,
+        location: None,
+        table_row: Some(row.into()),
+        table_row_verified: Some(false),
+        evidence: Evidence::from_table(),
+    }
+}
+
+fn stated(
+    id: &str,
+    site: &str,
+    value: u64,
+    source: ConstraintSource,
+    file: &str,
+    line: u32,
+) -> Constraint {
+    Constraint {
+        id: id.into(),
+        site: site.into(),
+        operator: Operator::AtMost,
+        value,
+        unit: Unit::Bytes,
+        kind: ConstraintKind::UpperBound,
+        source,
+        location: Some(at(file, line)),
+        table_row: None,
+        table_row_verified: None,
+        evidence: Evidence::located(),
+    }
+}
+
+fn target() -> Target {
+    Target {
+        algorithm: "ML-DSA-44".into(),
+        also: vec!["ML-DSA-65".into(), "ML-DSA-87".into()],
+    }
+}
+
+/// The two parse sites of the relay's event check.
+fn parses() -> (Vec<Site>, Vec<Constraint>) {
+    (
+        vec![
+            site("S-1", Object::Signature, Action::Parse, Encoding::Hex),
+            site("S-2", Object::PublicKey, Action::Parse, Encoding::Hex),
+        ],
+        vec![
+            table(
+                "C-1",
+                "S-1",
+                "secp256k1/schnorr::Signature/from_str",
+                Operator::Exactly,
+                128,
+                Unit::Characters,
+            ),
+            table(
+                "C-2",
+                "S-2",
+                "secp256k1/XOnlyPublicKey/from_str",
+                Operator::Exactly,
+                64,
+                Unit::Characters,
+            ),
+        ],
+    )
+}
+
+fn rows(finding: &qs_model::Finding) -> Vec<(i64, i64, i64, Option<bool>)> {
+    finding
+        .sizes
+        .iter()
+        .map(|r| (r.before, r.after, r.margin, r.violated))
+        .collect()
+}
+
+#[test]
+fn a1_fixed_size_parses() {
+    let (sites, constraints) = parses();
+    let out = build_findings(&sites, &constraints, &target());
+    assert_eq!(out.findings.len(), 2);
+    let sig = &out.findings[0];
+    assert_eq!(
+        rows(sig),
+        [
+            (128, 4840, -4712, Some(true)),
+            (128, 6618, -6490, Some(true)),
+            (128, 9254, -9126, Some(true))
+        ]
+    );
+    assert_eq!(sig.impact_class, "I1");
+    assert_eq!(sig.use_id.as_deref(), Some("U-1"));
+    assert!(
+        sig.arithmetic
+            .contains("2,420 bytes in hex = 4,840 characters"),
+        "{}",
+        sig.arithmetic
+    );
+    assert!(sig.arithmetic.contains("Margin 128 - 4,840 = -4,712."));
+    assert!(sig.arithmetic.contains("ML-DSA-65: 6,618, margin -6,490."));
+    let key = &out.findings[1];
+    assert_eq!(rows(key)[0], (64, 2624, -2560, Some(true)));
+}
+
+#[test]
+fn a1_is_conditional_while_its_rows_are_unverified() {
+    let (sites, constraints) = parses();
+    let out = build_findings(&sites, &constraints, &target());
+    let sig = &out.findings[0];
+    assert_eq!(sig.status, Status::Conditional);
+    assert!(
+        sig.assumptions
+            .iter()
+            .any(|a| a.contains("secp256k1/schnorr::Signature/from_str")
+                && a.contains("not verified"))
+    );
+    assert!(sig
+        .assumptions
+        .iter()
+        .any(|a| a.contains("ML-DSA-44") && a.contains("not verified")));
+    assert!(!sig.lines_to_read.is_empty());
+}
+
+#[test]
+fn verifying_the_library_row_removes_that_assumption_only() {
+    let (sites, mut constraints) = parses();
+    constraints[0].table_row_verified = Some(true);
+    let out = build_findings(&sites, &constraints, &target());
+    let sig = &out.findings[0];
+    assert_eq!(sig.assumptions.len(), 1, "{:#?}", sig.assumptions);
+    assert!(sig.assumptions[0].starts_with("Post-quantum sizes"));
+    // Still conditional: the size table itself is unverified.
+    assert_eq!(sig.status, Status::Conditional);
+}
+
+#[test]
+fn a6_postgresql_index_entry() {
+    let (mut sites, mut constraints) = parses();
+    sites.push(named("S-3", Object::PublicKey, Action::Index));
+    constraints.push(table(
+        "C-3",
+        "S-3",
+        "postgresql/btree_index_entry",
+        Operator::AtMost,
+        2704,
+        Unit::Bytes,
+    ));
+    let out = build_findings(&sites, &constraints, &target());
+    let f = out.findings.iter().find(|f| f.site == "S-3").unwrap();
+    assert_eq!(
+        rows(f),
+        [
+            (80, 2640, 64, Some(false)),
+            (80, 3920, -1216, Some(true)),
+            (80, 5200, -2496, Some(true))
+        ]
+    );
+    assert_eq!(f.status, Status::Conditional);
+    assert_eq!(f.use_id, None);
+    assert!(
+        f.arithmetic.contains("8 + 4 + 2,624 = 2,636 -> 2,640"),
+        "{}",
+        f.arithmetic
+    );
+    assert!(f.arithmetic.contains("Margin 2,704 - 2,640 = +64."));
+    let all = f.assumptions.join(" | ");
+    assert!(all.contains("Found by name and not traced"), "{all}");
+    assert!(all.contains("parsed at S-2"), "{all}");
+    assert!(all.contains("its text encoding (hex)"), "{all}");
+    assert!(all.contains("postgresql/btree_index_entry"), "{all}");
+    assert!(all.contains("not compressed"), "{all}");
+}
+
+#[test]
+fn a8_key_in_a_url() {
+    let (mut sites, mut constraints) = parses();
+    let mut url = named("S-3", Object::PublicKey, Action::Embed);
+    url.multiplicity = Multiplicity {
+        overhead_per_entry: Some(16),
+        ..Multiplicity::single()
+    };
+    sites.push(url);
+    constraints.push(table(
+        "C-3",
+        "S-3",
+        "http/url-low",
+        Operator::AtMost,
+        2000,
+        Unit::Bytes,
+    ));
+    constraints.push(table(
+        "C-4",
+        "S-3",
+        "http/url-high",
+        Operator::AtMost,
+        8000,
+        Unit::Bytes,
+    ));
+    let out = build_findings(&sites, &constraints, &target());
+    let found: Vec<_> = out.findings.iter().filter(|f| f.site == "S-3").collect();
+    assert_eq!(found.len(), 2, "one finding per constraint");
+    assert_eq!(rows(found[0])[0], (80, 2640, -640, Some(true)));
+    assert_eq!(rows(found[1])[0], (80, 2640, 5360, Some(false)));
+    assert_eq!(found[0].impact_class, "I4");
+    assert!(
+        found[0].arithmetic.contains("16 + 2,624 = 2,640"),
+        "{}",
+        found[0].arithmetic
+    );
+}
+
+#[test]
+fn a_site_found_by_name_is_unresolved_when_nothing_is_parsed() {
+    let sites = vec![named("S-1", Object::PublicKey, Action::Index)];
+    let constraints = vec![table(
+        "C-1",
+        "S-1",
+        "postgresql/btree_index_entry",
+        Operator::AtMost,
+        2704,
+        Unit::Bytes,
+    )];
+    let out = build_findings(&sites, &constraints, &target());
+    let f = &out.findings[0];
+    assert_eq!(f.status, Status::Unresolved);
+    assert!(f.sizes.is_empty());
+    assert!(f.arithmetic.starts_with("Not computed:"));
+}
+
+#[test]
+fn a_binary_column_needs_no_encoding_but_still_needs_a_size() {
+    let (mut sites, mut constraints) = parses();
+    let mut raw = named("S-3", Object::PublicKey, Action::Index);
+    raw.encoding = Encoding::Raw;
+    sites.push(raw);
+    constraints.push(table(
+        "C-3",
+        "S-3",
+        "postgresql/btree_index_entry",
+        Operator::AtMost,
+        2704,
+        Unit::Bytes,
+    ));
+    let out = build_findings(&sites, &constraints, &target());
+    let f = out.findings.iter().find(|f| f.site == "S-3").unwrap();
+    // 8 + 1 + 32 = 41 -> 48 today; 8 + 4 + 1,312 = 1,324 -> 1,328 after.
+    assert_eq!(rows(f)[0], (48, 1328, 1376, Some(false)));
+    assert!(!f.assumptions.iter().any(|a| a.contains("text encoding")));
+}
+
+#[test]
+fn a3_two_values_for_one_limit() {
+    let mut container = named("S-1", Object::Container, Action::Validate);
+    container.multiplicity.bounded_by = BoundedBy::Bytes;
+    container.location = at("src/config.rs", 328);
+    let constraints = vec![
+        stated(
+            "C-1",
+            "S-1",
+            262_144,
+            ConstraintSource::Code,
+            "src/config.rs",
+            328,
+        ),
+        stated(
+            "C-2",
+            "S-1",
+            131_072,
+            ConstraintSource::Documentation,
+            "config.toml",
+            135,
+        ),
+    ];
+    let out = build_findings(&[container], &constraints, &target());
+    assert_eq!(out.findings.len(), 1);
+    let f = &out.findings[0];
+    assert_eq!(f.status, Status::Contradictory);
+    assert_eq!(f.constraints, ["C-1", "C-2"]);
+    assert!(f.sizes.is_empty());
+    assert_eq!(
+        f.arithmetic,
+        "262,144 bytes at src/config.rs:328 (code); 131,072 bytes at config.toml:135 (documentation, a commented-out line: it documents a value and sets nothing)."
+    );
+    assert_eq!(f.lines_to_read.len(), 2);
+}
+
+#[test]
+fn a_limit_whose_contents_are_not_traced_is_a_stop() {
+    let container = named("S-1", Object::Container, Action::Validate);
+    let constraints = vec![stated(
+        "C-1",
+        "S-1",
+        1_048_576,
+        ConstraintSource::Code,
+        "src/nip05.rs",
+        227,
+    )];
+    let out = build_findings(&[container], &constraints, &target());
+    assert!(out.findings.is_empty(), "one bound is not a contradiction");
+    assert_eq!(out.stops.len(), 1);
+    assert_eq!(out.stops[0].reason, StopReason::GenericContainer);
+    assert!(out.stops[0].note.contains("1,048,576 bytes"));
+}
+
+#[test]
+fn a_key_encapsulation_target_says_nothing_about_signatures() {
+    let (sites, constraints) = parses();
+    let kem = Target {
+        algorithm: "ML-KEM-768".into(),
+        also: vec![],
+    };
+    let out = build_findings(&sites, &constraints, &kem);
+    let objects: Vec<&str> = out.findings.iter().map(|f| f.site.as_str()).collect();
+    // The public key has a size under ML-KEM; the signature does not.
+    assert_eq!(objects, ["S-2"]);
+    assert_eq!(out.findings[0].id, "F-1");
+}
+
+#[test]
+fn nothing_is_ever_established_and_ids_run_in_order() {
+    let (sites, constraints) = parses();
+    let out = build_findings(&sites, &constraints, &target());
+    let ids: Vec<&str> = out.findings.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, ["F-1", "F-2"]);
+    assert!(out
+        .findings
+        .iter()
+        .all(|f| matches!(f.status, Status::Conditional | Status::Provisional)));
+}
