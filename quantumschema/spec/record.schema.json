@@ -1,0 +1,326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantumschema.invalid/schema/record-0.1.json",
+  "title": "QuantumSchema record",
+  "description": "Everything the engine found in one run. The single source for all PQ-Trace documents. Produced only by the engine; human decisions live in decisions.toml. Implements PQ-Trace v0.4.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "method", "tool", "system", "target", "static_only", "ledger", "uses", "sites", "constraints", "findings", "leads", "incidental", "stops", "impact_classes", "coverage"],
+  "properties": {
+    "schema_version": { "type": "string", "enum": ["0.1"] },
+    "method": {
+      "type": "object", "additionalProperties": false, "required": ["name", "version"],
+      "properties": { "name": { "type": "string", "enum": ["PQ-Trace"] }, "version": { "type": "string" } }
+    },
+    "tool": {
+      "type": "object", "additionalProperties": false, "required": ["name", "version", "data_tables"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "data_tables": {
+          "description": "Version of each built-in table used, so a finding can be traced to the exact row.",
+          "type": "object", "additionalProperties": false,
+          "required": ["pq_sizes", "classical_sizes", "default_limits", "known_types"],
+          "properties": {
+            "pq_sizes": { "type": "string" }, "classical_sizes": { "type": "string" },
+            "default_limits": { "type": "string" }, "known_types": { "type": "string" }
+          }
+        }
+      }
+    },
+    "system": {
+      "type": "object", "additionalProperties": false, "required": ["name", "revision_kind", "revision"],
+      "properties": {
+        "name": { "type": "string" },
+        "revision_kind": { "type": "string", "enum": ["git", "none"] },
+        "revision": { "description": "Commit id, or a hash over the ledger when there is no repository.", "type": "string" }
+      }
+    },
+    "target": {
+      "type": "object", "additionalProperties": false, "required": ["algorithm", "also"],
+      "properties": {
+        "algorithm": { "type": "string" },
+        "also": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "static_only": { "description": "True when no observed source was examined. Engine runs are always true.", "type": "boolean" },
+
+    "ledger": {
+      "description": "Every file inside the boundary. totals.in_scope must equal the sum of the other totals and the number of entries in files.",
+      "type": "object", "additionalProperties": false, "required": ["files", "totals"],
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["path", "sha256", "examined"],
+            "properties": {
+              "path": { "type": "string" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "examined": { "type": "string", "enum": ["read_full", "read_part", "searched", "skipped", "not_examined"] },
+              "reason": { "description": "Required in practice for skipped and not_examined.", "type": "string" }
+            }
+          }
+        },
+        "totals": {
+          "type": "object", "additionalProperties": false,
+          "required": ["in_scope", "read_full", "read_part", "searched", "skipped", "not_examined"],
+          "properties": {
+            "in_scope": { "type": "integer", "minimum": 0 }, "read_full": { "type": "integer", "minimum": 0 },
+            "read_part": { "type": "integer", "minimum": 0 }, "searched": { "type": "integer", "minimum": 0 },
+            "skipped": { "type": "integer", "minimum": 0 }, "not_examined": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+
+    "uses": {
+      "description": "PQ-Trace stage 2. One entry per operation and per side.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "operation", "side", "algorithm", "role", "negotiated", "package", "locations", "evidence"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^U-[0-9]+$" },
+          "operation": { "type": "string" },
+          "side": { "type": "string", "enum": ["producer", "consumer", "client", "server", "both", "unknown"] },
+          "algorithm": { "type": "string" },
+          "role": { "type": "string", "enum": ["key_establishment", "signature", "encryption", "hashing", "other"] },
+          "negotiated": { "type": "string", "enum": ["yes", "no", "unknown"] },
+          "package": {
+            "type": "object", "additionalProperties": false, "required": ["name", "version", "parents", "built"],
+            "properties": {
+              "name": { "type": "string" }, "version": { "type": "string" },
+              "parents": { "description": "Chain of dependencies that bring the package in, nearest first.", "type": "array", "items": { "type": "string" } },
+              "built": { "type": "string", "enum": ["built", "not_built", "unknown"] }
+            }
+          },
+          "locations": { "type": "array", "items": { "$ref": "#/$defs/location" } },
+          "evidence": { "$ref": "#/$defs/evidence" }
+        }
+      }
+    },
+
+    "sites": {
+      "description": "PQ-Trace stage 3. A place a cryptographic object is parsed, stored, indexed, embedded, queued or sent.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "use", "object", "location", "action", "encoding", "multiplicity", "evidence"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^S-[0-9]+$" },
+          "use": { "type": "string", "pattern": "^U-[0-9]+$" },
+          "object": { "type": "string", "enum": ["public_key", "private_key", "signature", "ciphertext", "key_share", "shared_secret", "certificate"] },
+          "location": { "$ref": "#/$defs/location" },
+          "action": { "type": "string", "enum": ["create", "parse", "validate", "transport", "store", "index", "retrieve", "verify", "log", "queue", "cache", "embed"] },
+          "encoding": { "type": "string", "enum": ["raw", "hex", "base64", "base32", "bech32", "pem", "der", "unknown"] },
+          "multiplicity": {
+            "type": "object", "additionalProperties": false, "required": ["per_item", "bounded_by"],
+            "properties": {
+              "per_item": { "description": "How many of the object per enclosing item; 1 for a single object.", "type": "integer", "minimum": 1 },
+              "collection": { "description": "Name of the list, queue or filter the object repeats in, if any.", "type": "string" },
+              "overhead_per_entry": { "description": "Bytes or characters added around each object in the collection.", "type": "integer", "minimum": 0 },
+              "bounded_by": { "type": "string", "enum": ["single", "count", "bytes", "unbounded", "unknown"] }
+            }
+          },
+          "enclosing": { "description": "The larger value the object is embedded in (URL, memo, composite identifier), if any.", "type": "string" },
+          "evidence": { "$ref": "#/$defs/evidence" }
+        }
+      }
+    },
+
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "site", "operator", "value", "unit", "kind", "source", "evidence"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^C-[0-9]+$" },
+          "site": { "type": "string", "pattern": "^S-[0-9]+$" },
+          "operator": { "type": "string", "enum": ["exactly", "at_most", "at_least"] },
+          "value": { "type": "integer", "minimum": 0 },
+          "unit": { "type": "string", "enum": ["bytes", "characters", "bits", "items"] },
+          "kind": { "type": "string", "enum": ["fixed", "upper_bound", "lower_bound"] },
+          "source": { "type": "string", "enum": ["code", "schema", "config", "documentation", "known_types_table", "default_limits_table"] },
+          "location": { "$ref": "#/$defs/location" },
+          "table_row": { "description": "Row id in a built-in table, when the source is a table.", "type": "string" },
+          "table_row_verified": { "description": "Whether a person has checked that row against its primary source.", "type": "boolean" },
+          "evidence": { "$ref": "#/$defs/evidence" }
+        }
+      }
+    },
+
+    "findings": {
+      "description": "PQ-Trace stage 6. One site and one constraint each. The engine never emits status established.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "use", "site", "constraints", "impact_class", "sizes", "arithmetic", "status", "lines_to_read", "assumptions", "remediating_party"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^F-[0-9]+$" },
+          "use": { "type": "string", "pattern": "^U-[0-9]+$" },
+          "site": { "type": "string", "pattern": "^S-[0-9]+$" },
+          "constraints": { "description": "One constraint, or the two sides of a contradiction.", "type": "array", "items": { "type": "string", "pattern": "^C-[0-9]+$" } },
+          "impact_class": { "type": "string", "pattern": "^I(1[0-4]|[1-9])$" },
+          "summary": { "type": "string" },
+          "sizes": {
+            "description": "One row per target and per constraint compared.",
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["target", "constraint", "before", "after", "unit", "margin"],
+              "properties": {
+                "target": { "type": "string" },
+                "constraint": { "type": "string", "pattern": "^C-[0-9]+$" },
+                "before": { "type": "integer" }, "after": { "type": "integer" },
+                "unit": { "type": "string", "enum": ["bytes", "characters", "bits", "items"] },
+                "margin": { "description": "Limit minus new size; negative when violated. For capacity findings, the number of items that fit.", "type": "integer" },
+                "violated": { "type": "boolean" }
+              }
+            }
+          },
+          "arithmetic": { "description": "The calculation written out so a reader can redo it.", "type": "string" },
+          "status": { "type": "string", "enum": ["provisional", "conditional", "unresolved", "contradictory", "no_impact_found_provisional"] },
+          "lines_to_read": { "description": "What a person must read to check the finding.", "type": "array", "items": { "$ref": "#/$defs/location" } },
+          "assumptions": { "description": "Each thing the finding rests on that is not in the pinned inputs. Empty for provisional.", "type": "array", "items": { "type": "string" } },
+          "remediating_party": { "type": "string", "enum": ["own_system", "peer_or_supplier", "third_party_network"] }
+        }
+      }
+    },
+
+    "leads": {
+      "description": "Size matches from PQ-Trace Annex B that are not tied to a cryptographic object. Not findings.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "location", "value", "unit", "note"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^L-[0-9]+$" },
+          "location": { "$ref": "#/$defs/location" },
+          "value": { "type": "integer" },
+          "unit": { "type": "string", "enum": ["bytes", "characters", "bits", "items"] },
+          "note": { "type": "string" }
+        }
+      }
+    },
+
+    "incidental": {
+      "description": "Defects unrelated to migration. Not counted in findings by status.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "location", "description", "evidence"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^X-[0-9]+$" },
+          "location": { "$ref": "#/$defs/location" },
+          "description": { "type": "string" },
+          "evidence": { "$ref": "#/$defs/evidence" }
+        }
+      }
+    },
+
+    "stops": {
+      "description": "Where the engine could not continue. Never a guess.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "reason", "note"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^T-[0-9]+$" },
+          "use": { "type": "string", "pattern": "^U-[0-9]+$" },
+          "location": { "$ref": "#/$defs/location" },
+          "reason": { "type": "string", "enum": ["boundary", "external_party", "opaque_component", "run_time_choice", "unsupported_form", "generic_container", "effort_limit", "not_attempted"] },
+          "note": { "type": "string" }
+        }
+      }
+    },
+
+    "impact_classes": {
+      "description": "All fourteen, each checked, not applicable or deferred.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["class", "state", "reason"],
+        "properties": {
+          "class": { "type": "string", "pattern": "^I(1[0-4]|[1-9])$" },
+          "state": { "type": "string", "enum": ["checked", "not_applicable", "deferred"] },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+
+    "coverage": {
+      "description": "PQ-Trace section 4.4.",
+      "type": "object", "additionalProperties": false,
+      "required": ["asset_sources", "findings_by_status", "incidental_count", "tools", "completeness"],
+      "properties": {
+        "asset_sources": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["source", "state", "note"],
+            "properties": {
+              "source": { "type": "string" },
+              "state": { "type": "string", "enum": ["examined", "partly_examined", "not_examined"] },
+              "note": { "type": "string" }
+            }
+          }
+        },
+        "findings_by_status": {
+          "type": "object", "additionalProperties": false,
+          "required": ["established", "provisional", "conditional", "unresolved", "contradictory", "no_impact_found"],
+          "properties": {
+            "established": { "type": "integer", "enum": [0] },
+            "provisional": { "type": "integer", "minimum": 0 }, "conditional": { "type": "integer", "minimum": 0 },
+            "unresolved": { "type": "integer", "minimum": 0 }, "contradictory": { "type": "integer", "minimum": 0 },
+            "no_impact_found": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "incidental_count": { "type": "integer", "minimum": 0 },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "version", "blind_spots", "miss_rate"],
+            "properties": {
+              "name": { "type": "string" }, "version": { "type": "string" },
+              "blind_spots": { "type": "array", "items": { "type": "string" } },
+              "miss_rate": {
+                "oneOf": [
+                  { "type": "null" },
+                  {
+                    "type": "object", "additionalProperties": false, "required": ["planted", "missed", "self_graded"],
+                    "properties": {
+                      "planted": { "type": "integer", "minimum": 1 }, "missed": { "type": "integer", "minimum": 0 },
+                      "self_graded": { "type": "boolean" }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "completeness": {
+          "type": "object", "additionalProperties": false, "required": ["estimate", "basis"],
+          "properties": { "estimate": { "type": "string" }, "basis": { "type": "string" } }
+        }
+      }
+    }
+  },
+
+  "$defs": {
+    "location": {
+      "description": "A place in a pinned file. text_sha256 covers exactly the cited lines, so the citation can be recomputed.",
+      "type": "object", "additionalProperties": false, "required": ["file", "line_start", "line_end"],
+      "properties": {
+        "file": { "type": "string" },
+        "line_start": { "type": "integer", "minimum": 1 },
+        "line_end": { "type": "integer", "minimum": 1 },
+        "text_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "evidence": {
+      "description": "PQ-Trace section 4.1. text: grade of the claim that the cited text is there. meaning: grade of what it is taken to mean. located: whether the meaning rests only on the cited lines.",
+      "type": "object", "additionalProperties": false, "required": ["text", "meaning", "located"],
+      "properties": {
+        "text": { "type": "string", "enum": ["E1", "E2", "E3", "E0"] },
+        "meaning": { "type": "string", "enum": ["E1", "E2", "E3", "E0"] },
+        "located": { "type": "boolean" },
+        "capable_or_observed": { "type": "string", "enum": ["capable", "observed"] }
+      }
+    }
+  }
+}
