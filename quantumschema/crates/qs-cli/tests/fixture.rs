@@ -1,0 +1,155 @@
+//! Every detector against the made-up system in `tests/fixtures/limits`:
+//! each planted case must be found and no near-miss reported.
+
+use qs_cli::{assess, resolve_target};
+use qs_model::{validate, Record};
+use std::fs;
+use std::path::PathBuf;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/limits")
+}
+
+fn record() -> Record {
+    let record = assess(&root(), resolve_target("ML-DSA-44", &[]).unwrap()).unwrap();
+    assert_eq!(validate(&record), Vec::<String>::new());
+    record
+}
+
+/// The line carrying a marker such as `PLANT:sig-parse`, counted from 1.
+fn line_of(file: &str, marker: &str) -> u32 {
+    let text = fs::read_to_string(root().join(file)).unwrap();
+    let hits: Vec<usize> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            l.split_whitespace()
+                .any(|w| w.trim_end_matches("-->") == marker)
+        })
+        .map(|(i, _)| i + 1)
+        .collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "marker {marker} must appear exactly once in {file}"
+    );
+    hits[0] as u32
+}
+
+/// The constraints on the site at a marked line.
+fn constraints_at<'a>(
+    record: &'a Record,
+    file: &str,
+    marker: &str,
+) -> Vec<&'a qs_model::Constraint> {
+    let line = line_of(file, marker);
+    let sites: Vec<&str> = record
+        .sites
+        .iter()
+        .filter(|s| {
+            s.location.file == file && s.location.line_start <= line && line <= s.location.line_end
+        })
+        .map(|s| s.id.as_str())
+        .collect();
+    assert!(!sites.is_empty(), "no site at {file}:{line} ({marker})");
+    record
+        .constraints
+        .iter()
+        .filter(|c| sites.contains(&c.site.as_str()))
+        .collect()
+}
+
+fn no_site_at(record: &Record, file: &str, marker: &str) {
+    let line = line_of(file, marker);
+    assert!(
+        !record
+            .sites
+            .iter()
+            .any(|s| s.location.file == file && s.location.line_start == line),
+        "{marker}: a near-miss at {file}:{line} was reported as a site"
+    );
+}
+
+mod fixed_size_parses {
+    use super::*;
+    use qs_model::{ConstraintKind, ConstraintSource, Object, Operator, Unit};
+
+    const FILE: &str = "src/verify.rs";
+
+    #[test]
+    fn the_signature_parse_is_a_site_with_a_fixed_size() {
+        let record = record();
+        let found = constraints_at(&record, FILE, "PLANT:sig-parse");
+        assert_eq!(found.len(), 1);
+        let c = found[0];
+        assert_eq!(
+            (c.operator, c.value, c.unit),
+            (Operator::Exactly, 128, Unit::Characters)
+        );
+        assert_eq!(c.kind, ConstraintKind::Fixed);
+        assert_eq!(c.source, ConstraintSource::KnownTypesTable);
+        assert_eq!(
+            c.table_row.as_deref(),
+            Some("secp256k1/schnorr::Signature/from_str")
+        );
+        assert_eq!(c.table_row_verified, Some(false));
+    }
+
+    #[test]
+    fn the_key_parse_is_tied_to_the_use_of_the_library() {
+        let record = record();
+        assert_eq!(
+            constraints_at(&record, FILE, "PLANT:key-parse")[0].value,
+            64
+        );
+        let line = line_of(FILE, "PLANT:key-parse");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.line_start == line)
+            .unwrap();
+        assert_eq!(site.object, Object::PublicKey);
+        let use_id = site.use_id.as_deref().expect("tied to a use");
+        let owner = record.uses.iter().find(|u| u.id == use_id).unwrap();
+        assert_eq!(owner.package.name, "secp256k1");
+    }
+
+    #[test]
+    fn unwrap_directly_on_a_parse_is_incidental_and_still_a_site() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:sig-unwrap");
+        assert_eq!(constraints_at(&record, FILE, "PLANT:sig-unwrap").len(), 1);
+        let hits: Vec<_> = record
+            .incidental
+            .iter()
+            .filter(|x| x.location.line_start == line)
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].description.starts_with("unwrap() directly on"));
+        assert_eq!(
+            record.coverage.incidental_count,
+            record.incidental.len() as u64
+        );
+    }
+
+    #[test]
+    fn an_unwrap_further_along_is_not_incidental() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:sig-parse-handled");
+        assert_eq!(
+            constraints_at(&record, FILE, "PLANT:sig-parse-handled").len(),
+            1
+        );
+        assert!(!record
+            .incidental
+            .iter()
+            .any(|x| x.location.line_start == line));
+    }
+
+    #[test]
+    fn other_from_str_calls_are_not_sites() {
+        let record = record();
+        no_site_at(&record, FILE, "NEAR:other-from-str");
+        no_site_at(&record, FILE, "NEAR:local-type");
+    }
+}
