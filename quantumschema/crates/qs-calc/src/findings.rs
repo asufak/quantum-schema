@@ -269,7 +269,7 @@ fn object_finding(
         sizes.push(SizeRow {
             target: target.name.clone(),
             constraint: constraint.id.clone(),
-            before: before as i64,
+            before: Some(before as i64),
             after: after as i64,
             unit: constraint.unit,
             margin: result.margin,

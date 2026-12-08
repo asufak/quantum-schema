@@ -139,7 +139,7 @@ fn rows(finding: &qs_model::Finding) -> Vec<(i64, i64, i64, Option<bool>)> {
     finding
         .sizes
         .iter()
-        .map(|r| (r.before, r.after, r.margin, r.violated))
+        .map(|r| (r.before.unwrap(), r.after, r.margin, r.violated))
         .collect()
 }
 
@@ -540,7 +540,15 @@ fn a4_a_list_tied_to_its_limit_is_a_capacity_finding() {
     let rows: Vec<(&str, i64, i64, i64, Option<bool>)> = finding
         .sizes
         .iter()
-        .map(|r| (r.target.as_str(), r.before, r.after, r.margin, r.violated))
+        .map(|r| {
+            (
+                r.target.as_str(),
+                r.before.unwrap(),
+                r.after,
+                r.margin,
+                r.violated,
+            )
+        })
         .collect();
     assert_eq!(rows[0], ("ML-DSA-44", 73, 2_633, 96, None));
     assert_eq!(rows.len(), 3);
@@ -739,7 +747,10 @@ fn a_tied_list_is_counted_from_the_protocols_definition_where_the_system_has_no_
         .expect("a finding for the list");
     // The same figures as with the system's own parse sites.
     let first = &finding.sizes[0];
-    assert_eq!((first.before, first.after, first.margin), (73, 2_633, 96));
+    assert_eq!(
+        (first.before.unwrap(), first.after, first.margin),
+        (73, 2_633, 96)
+    );
     assert!(finding.assumptions.iter().any(|a| a
         == "The size today (32 bytes, x-only key) is what the protocol defines, read in NIP-01, line 20. No library parse in the system shows what size it accepts"));
     assert_eq!(finding.status, Status::Conditional);

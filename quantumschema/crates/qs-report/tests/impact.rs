@@ -155,3 +155,21 @@ fn a_capacity_finding_shows_the_cost_of_an_entry_and_how_many_fit() {
         "{line}"
     );
 }
+
+#[test]
+fn a_size_today_that_is_not_known_is_said_so_in_the_table() {
+    let mut record = example();
+    let finding = record
+        .findings
+        .iter_mut()
+        .find(|f| !f.sizes.is_empty())
+        .unwrap();
+    let after = qs_calc::grouped(finding.sizes[0].after);
+    finding.sizes[0].before = None;
+    let text = qs_report::impact_report(&record, &decisions(""));
+    let row = text
+        .lines()
+        .find(|line| line.contains("not known") && line.contains(&after))
+        .expect("a row that says the size today is not known");
+    assert!(!row.contains("| 0 |"), "{row}");
+}

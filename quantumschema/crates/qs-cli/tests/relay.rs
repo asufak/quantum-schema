@@ -311,7 +311,7 @@ fn sizes(finding: &qs_model::Finding) -> Vec<(&str, i64, i64, i64)> {
     finding
         .sizes
         .iter()
-        .map(|r| (r.target.as_str(), r.before, r.after, r.margin))
+        .map(|r| (r.target.as_str(), r.before.unwrap(), r.after, r.margin))
         .collect()
 }
 
@@ -416,7 +416,7 @@ fn a4_p_tags_per_event_are_a_finding() {
         assert_eq!(finding.status, Status::Conditional);
         assert_eq!(finding.impact_class, "I4");
         (
-            finding.sizes[0].before,
+            finding.sizes[0].before.unwrap(),
             finding.sizes[0].after,
             finding.sizes[0].margin,
         )
@@ -474,7 +474,7 @@ fn a5_authors_per_request_are_a_finding() {
     assert_eq!(code.status, Status::Conditional);
     assert_eq!(
         (
-            code.sizes[0].before,
+            code.sizes[0].before.unwrap(),
             code.sizes[0].after,
             code.sizes[0].margin
         ),
@@ -661,7 +661,7 @@ fn a9_names_under_the_nip05_cap_are_a_finding() {
     assert_eq!(finding.impact_class, "I4");
     assert_eq!(
         (
-            finding.sizes[0].before,
+            finding.sizes[0].before.unwrap(),
             finding.sizes[0].after,
             finding.sizes[0].margin
         ),

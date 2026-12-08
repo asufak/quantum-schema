@@ -177,7 +177,7 @@
               "properties": {
                 "target": { "type": "string" },
                 "constraint": { "type": "string", "pattern": "^C-[0-9]+$" },
-                "before": { "type": "integer" }, "after": { "type": "integer" },
+                "before": { "description": "Size today; null when it is not known.", "oneOf": [{ "type": "integer" }, { "type": "null" }] }, "after": { "type": "integer" },
                 "unit": { "type": "string", "enum": ["bytes", "characters", "bits", "items"] },
                 "margin": { "description": "Limit minus new size; negative when violated. For capacity findings, the number of items that fit.", "type": "integer" },
                 "violated": { "type": "boolean" }
