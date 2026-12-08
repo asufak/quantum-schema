@@ -2,6 +2,7 @@
 
 use crate::{built_statuses, BuiltStatus, LockFile, LockPackage, Manifest};
 use qs_data::{crypto_packages, CryptoPackage};
+use qs_model::Built;
 
 /// A locked package the table knows to perform cryptography.
 #[derive(Debug, Clone)]
@@ -34,7 +35,14 @@ pub fn crypto_dependencies<'a>(
         }
         let parents = roots
             .iter()
-            .filter_map(|root| lock.path(root, package))
+            .filter_map(|root| {
+                // Prefer a chain that does not pass through a package known
+                // not to be built: that chain is not why this one is needed.
+                lock.path_through(root, package, |p| {
+                    statuses[&p.label()].built != Built::NotBuilt
+                })
+                .or_else(|| lock.path(root, package))
+            })
             .min_by_key(Vec::len)
             .map(|chain| {
                 // Drop the root and the package itself; nearest parent first.
@@ -70,7 +78,6 @@ fn display_name(lock: &LockFile, label: &str) -> String {
 mod tests {
     use super::*;
     use crate::{parse_lock, parse_manifest};
-    use qs_model::Built;
 
     const LOCK: &str = r#"
 [[package]]
@@ -134,11 +141,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry"
+
+[[package]]
 name = "sqlx-core"
 version = "0.8.6"
 source = "registry"
 dependencies = [
  "rustls 0.23.46",
+ "zz-late",
+]
+
+[[package]]
+name = "zz-late"
+version = "1.0.0"
+source = "registry"
+dependencies = [
+ "sha2",
 ]
 
 [[package]]
@@ -147,6 +168,7 @@ version = "0.8.6"
 source = "registry"
 dependencies = [
  "rsa",
+ "sha2",
 ]
 "#;
     const MANIFEST: &str = "[package]\nname = \"app\"\n[dependencies]\nhyper-rustls = \"0.24\"\nsecp256k1 = \"0.21\"\nserde = \"1\"\nsqlx = { version = \"0.8\", features = [\"postgres\"] }\n";
@@ -170,6 +192,7 @@ dependencies = [
                 "rustls 0.21.12",
                 "rustls 0.23.46",
                 "secp256k1 0.21.3",
+                "sha2 0.10.9",
                 "sqlx-mysql 0.8.6"
             ]
         );
@@ -183,6 +206,16 @@ dependencies = [
         assert_eq!(parents("rustls 0.23.46"), ["sqlx-core", "sqlx"]);
         assert_eq!(parents("rsa 0.9.0"), ["sqlx-mysql", "sqlx"]);
         assert!(parents("secp256k1 0.21.3").is_empty());
+    }
+
+    #[test]
+    fn the_chain_shown_avoids_packages_that_are_not_built() {
+        // sha2 is reached soonest through sqlx-mysql, which is not built;
+        // the chain that explains its presence goes through sqlx-core.
+        let found = found();
+        let sha2 = found.iter().find(|f| f.0 == "sha2 0.10.9").unwrap();
+        assert_eq!(sha2.1, ["zz-late", "sqlx-core", "sqlx"]);
+        assert_eq!(sha2.2, Built::Unknown);
     }
 
     #[test]

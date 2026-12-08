@@ -56,6 +56,17 @@ impl LockFile {
     /// One shortest chain of labels from `from` down to `to`, both included.
     /// Shows why a package is in the lock file.
     pub fn path(&self, from: &LockPackage, to: &LockPackage) -> Option<Vec<String>> {
+        self.path_through(from, to, |_| true)
+    }
+
+    /// As [`LockFile::path`], passing only through packages that `allowed`
+    /// accepts. The two ends are not tested.
+    pub fn path_through(
+        &self,
+        from: &LockPackage,
+        to: &LockPackage,
+        allowed: impl Fn(&LockPackage) -> bool,
+    ) -> Option<Vec<String>> {
         let mut seen = BTreeSet::from([from.label()]);
         let mut frontier = vec![(from, vec![from.label()])];
         while !frontier.is_empty() {
@@ -65,6 +76,9 @@ impl LockFile {
                     return Some(chain);
                 }
                 for child in package.dependencies.iter().filter_map(|d| self.resolve(d)) {
+                    if !std::ptr::eq(child, to) && !allowed(child) {
+                        continue;
+                    }
                     if seen.insert(child.label()) {
                         let mut longer = chain.clone();
                         longer.push(child.label());
@@ -163,6 +177,7 @@ source = "registry"
             ["app 0.1.0", "db 0.8.0", "db-mysql 0.8.0", "rsa 0.9.0"]
         );
         assert_eq!(lock.path(app, lock.versions_of("orphan")[0]), None);
+        assert_eq!(lock.path_through(app, rsa, |p| p.name != "db-mysql"), None);
     }
 
     #[test]
