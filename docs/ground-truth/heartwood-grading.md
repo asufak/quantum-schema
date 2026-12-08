@@ -47,7 +47,7 @@ dalek::ed::VerifyingKey::from_bytes(…)
 
 Two things each stop the engine here, and either alone would have:
 
-1. **No table row.** The sources table and the known-types table have rows for `secp256k1` and `ed25519-compact`, the libraries of the systems the engine was built and tuned on. They have none for `ed25519-dalek`, which is the most used Ed25519 library in Rust. The package is in the inventory; nothing follows from that.
+1. **No table row.** The sources table and the known-types table have rows for `secp256k1` and `ed25519-compact`, the libraries of the systems the engine was built and tuned on. They have none for `ed25519-dalek`. The package is in the inventory; nothing follows from that.
 2. **The path.** The library is named through `extern crate … as` inside a module of the system, and called by a path through that module. The engine expands `use` imports. It does not know this form.
 
 Whether the follower would have gone anywhere with those two in place is not known and was not tried: adding them and running again would not be a held-out result.
