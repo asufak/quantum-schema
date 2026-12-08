@@ -446,6 +446,18 @@ pub fn build_findings(sites: &[Site], constraints: &[Constraint], target: &Targe
                     crate::capacity_finding(id, site, constraint, sites, &refs, &targets)
                 {
                     outcome.findings.push(finding);
+                } else {
+                    // Never silent: a tied list with no sums says why.
+                    outcome.stops.push(NewStop {
+                        reason: StopReason::NotAttempted,
+                        location: Some(site.location.clone()),
+                        note: format!(
+                            "List {} is bounded by a limit of {} {}, but how many entries fit was not computed: the size of an entry today is not known, because no cryptographic package the system uses gives the algorithm, or the limit is not an upper bound in bytes",
+                            site.multiplicity.collection.as_deref().unwrap_or("?"),
+                            grouped(constraint.value as i64),
+                            unit_word(constraint.unit)
+                        ),
+                    });
                 }
             }
             continue;

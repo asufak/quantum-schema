@@ -632,3 +632,29 @@ fn nothing_is_ever_established_and_ids_run_in_order() {
         .iter()
         .all(|f| matches!(f.status, Status::Conditional | Status::Provisional)));
 }
+
+#[test]
+fn a_tied_list_whose_entry_size_is_not_known_is_a_stop_not_silence() {
+    // Nothing is parsed, so the size of a key today is not known.
+    let (sites, constraints) = tied_tags();
+    let sites: Vec<Site> = sites
+        .into_iter()
+        .filter(|s| !["S-1", "S-2"].contains(&s.id.as_str()))
+        .collect();
+    let constraints: Vec<Constraint> = constraints
+        .into_iter()
+        .filter(|c| !["S-1", "S-2"].contains(&c.site.as_str()))
+        .collect();
+    let out = build_findings(&sites, &constraints, &target());
+    assert!(out.findings.iter().all(|f| f.site != "S-6"));
+    let stop = out
+        .stops
+        .iter()
+        .find(|s| {
+            s.location.as_ref() == Some(&sites.iter().find(|s| s.id == "S-6").unwrap().location)
+        })
+        .expect("a stop at the list");
+    assert!(stop.note.contains(
+        "is bounded by a limit of 262,144 bytes, but how many entries fit was not computed"
+    ));
+}
