@@ -198,10 +198,7 @@ fn coverage(record: &Record, decisions: &Decisions) -> String {
         ],
         vec![
             "Completeness".to_string(),
-            cell(&format!(
-                "{} Basis: {}",
-                record.coverage.completeness.estimate, record.coverage.completeness.basis
-            )),
+            cell(&crate::completeness_text(record)),
         ],
     ];
     table(&["Item", "Value"], &rows)

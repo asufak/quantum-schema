@@ -75,6 +75,20 @@ pub fn header_line(record: &Record) -> String {
     )
 }
 
+/// The completeness estimate and what it rests on, as two sentences.
+pub fn completeness_text(record: &Record) -> String {
+    let sentence = |text: &str| {
+        let text = text.trim();
+        if text.ends_with('.') {
+            text.to_string()
+        } else {
+            format!("{text}.")
+        }
+    };
+    let c = &record.coverage.completeness;
+    format!("{} Basis: {}", sentence(&c.estimate), sentence(&c.basis))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

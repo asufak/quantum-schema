@@ -155,8 +155,8 @@ pub fn inventory(record: &Record, decisions: &Decisions) -> String {
     ));
 
     out.push_str(&format!(
-        "\n## Completeness\n\n{} Basis: {}\n",
-        record.coverage.completeness.estimate, record.coverage.completeness.basis
+        "\n## Completeness\n\n{}\n",
+        crate::completeness_text(record)
     ));
 
     let blank: Vec<&str> = record
