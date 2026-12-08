@@ -146,6 +146,17 @@ fn cut(name: &str, mut entries: Vec<Value>, limit: usize) -> Value {
     })
 }
 
+const STOP_REASONS: &[&str] = &[
+    "boundary",
+    "external_party",
+    "opaque_component",
+    "run_time_choice",
+    "unsupported_form",
+    "generic_container",
+    "effort_limit",
+    "not_attempted",
+];
+
 /// All tools, in the order `tools/list` gives them.
 pub(crate) fn all() -> Vec<Tool> {
     vec![Tool {
@@ -187,7 +198,21 @@ pub(crate) fn all() -> Vec<Tool> {
             required: &["id"],
             run: explain_finding,
         },
-        // More tools go above this line.
+        Tool {
+            name: "list_stops",
+            description: "The places where the engine could not continue, each with its reason and a note saying what was not followed. A stop is not a finding and not a guess: it marks something a person must look at, or that a later version must learn to read. Filter by reason or file. Where there are stops, the absence of a finding proves nothing.",
+            properties: || {
+                json!({
+                    "reason": { "type": "string", "enum": STOP_REASONS, "description": "Only stops with this reason." },
+                    "file": { "type": "string", "description": "Only stops in this file. The path as the record gives it." },
+                    "limit": LIMIT.clone(),
+                })
+            },
+            required: &[],
+            run: list_stops,
+        },
+        
+// More tools go above this line.
     ]
 }
 
@@ -333,4 +358,36 @@ fn explain_finding(record: &Record, arguments: &Map<String, Value>) -> Outcome {
         "impact_class": class,
         "stops_in_the_same_file": stops,
     }))
+}
+
+fn list_stops(record: &Record, arguments: &Map<String, Value>) -> Outcome {
+    let reason = word(arguments, "reason", STOP_REASONS)?;
+    let file = text(arguments, "file")?;
+    let limit = limit(arguments)?;
+    let chosen: Vec<_> = record
+        .stops
+        .iter()
+        .filter(|stop| reason.is_none_or(|r| written(&stop.reason) == r))
+        .filter(|stop| file.is_none_or(|f| stop.location.as_ref().is_some_and(|l| l.file == f)))
+        .collect();
+    // Counted before the cut, so the spread of reasons is always whole.
+    let mut by_reason: std::collections::BTreeMap<String, u64> = Default::default();
+    for stop in &chosen {
+        *by_reason.entry(written(&stop.reason)).or_default() += 1;
+    }
+    let entries = chosen
+        .iter()
+        .map(|stop| {
+            json!({
+                "id": stop.id,
+                "reason": stop.reason,
+                "location": stop.location.as_ref().map(|l| l.display()),
+                "use": stop.use_id,
+                "note": stop.note,
+            })
+        })
+        .collect();
+    let mut result = cut("stops", entries, limit);
+    result["by_reason"] = json!(by_reason);
+    Ok(result)
 }

@@ -320,3 +320,24 @@ fn a_finding_that_is_not_there() {
     let wrong = call(&server, "explain_finding", json!({"id": 3})).unwrap_err();
     assert!(wrong.contains("must be text"), "{wrong}");
 }
+
+#[test]
+fn stops_are_listed_with_their_reasons() {
+    let server = server();
+    let stops = call(&server, "list_stops", json!({})).unwrap();
+    assert_eq!(ids(&stops, "stops"), ["T-1"]);
+    assert_eq!(stops["by_reason"], json!({"opaque_component": 1}));
+    assert_eq!(
+        stops["stops"][0]["note"],
+        server.record().stops[0].note.as_str()
+    );
+    let by = |arguments: Value| ids(&call(&server, "list_stops", arguments).unwrap(), "stops");
+    assert_eq!(
+        by(json!({"reason": "opaque_component", "file": "src/event.rs"})),
+        ["T-1"]
+    );
+    assert!(by(json!({"reason": "boundary"})).is_empty());
+    assert!(by(json!({"file": "src/config.rs"})).is_empty());
+    let refused = call(&server, "list_stops", json!({"reason": "lazy"})).unwrap_err();
+    assert!(refused.contains("must be one of"), "{refused}");
+}
