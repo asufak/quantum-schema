@@ -11,6 +11,7 @@
 - Account: `asufak`. Default branch: `main`.
 - Commit as `Abdullahi A Ahmad <365679738+asufak@users.noreply.github.com>`. This address is linked to the account, so commits count as contributions, and it keeps the owner's real address out of public history. Do not use any other address.
 - Commit and push only when the owner asks.
+- Merge pull requests locally: `git merge --no-ff <branch>` on `main`, then push. Do not merge on GitHub or with `gh pr merge`: GitHub then writes the account's primary address into the merge commit. The seven merge commits before 2026-12-08 carry it; the owner decided to leave that history as it is.
 
 ## Contributions: at least 50 per sprint, all real
 
@@ -21,7 +22,7 @@ The goal is a contribution record that reflects the work actually done. What Git
 1. **One logical change per commit.** A type, a table, a parser rule, a test, a fix, a document section. Each commit builds and its tests pass. Write the commit when the step is done, not at the end of the day.
 2. **Tests travel with the code they test**, in the same commit or the next one.
 3. **One issue per task** in the sprint plan, opened at the start of the sprint. Close it from the commit or pull request that finishes it (`Closes #n`).
-4. **One pull request per milestone or coherent feature**, from a short-lived branch, merged with a merge commit or rebase so the individual commits reach `main`. Do not squash: squashing turns many contributions into one.
+4. **One pull request per milestone or coherent feature**, from a short-lived branch, merged locally with a merge commit so the individual commits reach `main`. Do not squash: squashing turns many contributions into one.
 5. **Record decisions and findings as issues** when they arise: a failed acceptance test, a stop the engine cannot get past, a table row that needs verifying.
 
 **Never do any of these:**
