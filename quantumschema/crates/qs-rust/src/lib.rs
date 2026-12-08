@@ -34,4 +34,7 @@ pub use flow::*;
 mod types;
 pub use types::*;
 
+mod graph;
+pub use graph::*;
+
 mod testcode;

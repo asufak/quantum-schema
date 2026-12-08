@@ -64,7 +64,8 @@ impl ImportCollector<'_> {
     fn push(&mut self, prefix: &[String], path: String, bound_as: Option<String>, line: u32) {
         let first = prefix.first().map(String::as_str).unwrap_or(path.as_str());
         let first = first.split("::").next().unwrap_or(first);
-        if self.watched.is_some_and(|w| w.contains(first)) {
+        // With nothing to watch for, every import is kept.
+        if self.watched.is_none_or(|w| w.contains(first)) {
             self.imports.push(Import {
                 path,
                 bound_as,
