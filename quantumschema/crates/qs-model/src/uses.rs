@@ -49,6 +49,9 @@ pub struct Package {
     /// Chain of dependencies that bring the package in, nearest first.
     pub parents: Vec<String>,
     pub built: Built,
+    /// Why, in words a reader can check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
