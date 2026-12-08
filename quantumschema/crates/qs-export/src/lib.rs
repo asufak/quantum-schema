@@ -7,3 +7,6 @@
 
 mod cyclonedx;
 pub use cyclonedx::*;
+
+mod sarif;
+pub use sarif::*;
