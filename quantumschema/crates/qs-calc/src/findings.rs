@@ -201,8 +201,9 @@ fn object_finding(
     }
 
     if let Some(basis) = &site.basis {
-        // A site tied to a use was reached by tracing; its basis says how.
-        if site.use_id.is_some() {
+        // A site tied to a use was reached by tracing, and so was a part
+        // of a checked value; its basis says how.
+        if site.use_id.is_some() || part {
             assumptions.push(format!("How the site was found. {basis}"));
         } else {
             assumptions.push(format!("Found by name and not traced. {basis}"));
