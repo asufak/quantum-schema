@@ -18,7 +18,7 @@ use crate::refs::{macro_arguments, macro_blocks};
 use crate::structs::innermost;
 use crate::ParsedFile;
 use quote::ToTokens;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{BinOp, Expr, Pat};
@@ -35,6 +35,13 @@ pub enum Origin {
     /// `max_event_bytes`. Given only for call arguments and for the limit
     /// a length is checked against.
     Named(String),
+    /// One position inside an entry of a list field, where the entries
+    /// are themselves lists: `tag[1]` in `for tag in event.tags.iter()`.
+    Part {
+        owner: String,
+        name: String,
+        position: usize,
+    },
     /// A name bound inside a pattern that matches one variant of an
     /// enum: `m` in `Some(Ok(Message::Text(m)))` gives `Message::Text`.
     /// Given only where nothing better is known about the name.
@@ -286,6 +293,8 @@ struct State {
     /// Local names given a string literal by `let`, with the literal's
     /// line: `q` after `let q = "INSERT …";`.
     texts: BTreeMap<String, (String, u32)>,
+    /// Local names that a `for` loop gives each entry of a list field.
+    entries: BTreeSet<String>,
 }
 
 /// `Enum::Variant` when a pattern matches one variant of an enum.
@@ -417,6 +426,25 @@ impl FlowCollector {
             }
             Expr::MethodCall(call) if SAME_VALUE.contains(&call.method.to_string().as_str()) => {
                 self.origin(&call.receiver)
+            }
+            // `tag[1]`, where `tag` is an entry of a list field.
+            Expr::Index(index) => {
+                let base = single_name(unwrapped(&index.expr))?;
+                let Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Int(position),
+                    ..
+                }) = unwrapped(&index.index)
+                else {
+                    return None;
+                };
+                match (state.entries.contains(&base), state.names.get(&base)) {
+                    (true, Some(Origin::Field { owner, name })) => Some(Origin::Part {
+                        owner: owner.clone(),
+                        name: name.clone(),
+                        position: position.base10_parse().ok()?,
+                    }),
+                    _ => None,
+                }
             }
             other => state.names.get(&single_name(other)?).cloned(),
         }
@@ -775,6 +803,7 @@ impl FlowCollector {
             derived: BTreeMap::new(),
             guards: Vec::new(),
             texts: BTreeMap::new(),
+            entries: BTreeSet::new(),
         });
     }
 
@@ -861,8 +890,19 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_expr_for_loop(&mut self, expr: &'ast syn::ExprForLoop) {
         self.visit_expr(&expr.expr);
         let origin = self.origin(&expr.expr);
+        let entry = match (&origin, bound_name(&expr.pat)) {
+            (Some(Origin::Field { .. }), Some(name)) => Some(name),
+            _ => None,
+        };
         self.bind(&expr.pat, origin);
+        if let (Some(name), Some(state)) = (&entry, self.open.last_mut()) {
+            state.entries.insert(name.clone());
+        }
         self.visit_block(&expr.body);
+        // The name means an entry only inside the loop.
+        if let (Some(name), Some(state)) = (&entry, self.open.last_mut()) {
+            state.entries.remove(name);
+        }
     }
 
     fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
@@ -1528,6 +1568,34 @@ fn handle(m: String, settings: &Settings) {
         assert_eq!(
             texts,
             [Some(("INSERT INTO t (a) VALUES ($1)".to_string(), 2)), None]
+        );
+    }
+
+    #[test]
+    fn a_position_inside_an_entry_of_a_list_field_is_followed_to_where_it_is_bound() {
+        let source = "async fn write(e: &Event) {\n    for tag in e.tags.iter() {\n        let tag_val = &tag[1];\n        sqlx::query(\"INSERT INTO tag (value) VALUES ($1)\")\n            .bind(tag_val.as_bytes())\n            .execute(db)\n            .await;\n        other.bind(hex::decode(tag_val).ok());\n    }\n    let x = &tag[1];\n    other.bind(x);\n    other.bind(&e.tags[1]);\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let part = Origin::Part {
+            owner: "Event".to_string(),
+            name: "tags".to_string(),
+            position: 1,
+        };
+        let uses: Vec<(u32, &Origin, Vec<&str>)> = f
+            .used
+            .iter()
+            .map(|u| {
+                (
+                    u.line,
+                    &u.origin,
+                    u.through.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+        // Outside the loop `tag` means nothing, and the second tag of the
+        // list is not a position inside an entry.
+        assert_eq!(
+            uses,
+            [(5, &part, vec![]), (8, &part, vec!["hex::decode", "ok"])]
         );
     }
 }
