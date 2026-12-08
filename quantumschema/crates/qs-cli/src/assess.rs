@@ -1,0 +1,195 @@
+//! `quantumschema assess`: examine a system and write its record.
+
+use crate::RECORD_FILE;
+use qs_data::{classical_sizes, default_limits, pq_sizes};
+use qs_ledger::{git_revision, sha256_hex, LedgerBuilder};
+use qs_model::{
+    impact_class_names, AssetSource, ClassState, Completeness, Coverage, DataTables,
+    ImpactClassEntry, Method, Record, RevisionKind, SourceState, StatusCounts, System, Target,
+    Tool, ToolEntry, SCHEMA_VERSION,
+};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Name under which the engine records itself.
+pub const TOOL_NAME: &str = "quantumschema";
+/// The PQ-Trace version this engine implements.
+pub const METHOD_VERSION: &str = "0.4";
+
+/// The asset sources of PQ-Trace stage 2, in the order the method lists them.
+pub const ASSET_SOURCES: &[&str] = &[
+    "Dependencies",
+    "Source code",
+    "Documentation and deployment guides",
+    "Build and delivery pipeline",
+    "Configuration",
+    "Certificates and keys",
+    "Protocols and formats",
+    "Observed network traffic and active probing",
+    "Run-time and audit logs",
+    "Hardware and managed services",
+    "Operational technology and firmware-update paths",
+    "Binaries without source",
+    "Suppliers",
+    "Stored data",
+];
+
+/// Examines the system at `root` and returns its record.
+pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
+    let builder =
+        LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
+
+    let ledger = builder.finish();
+    let system = describe_system(root, &ledger);
+
+    let impact_classes = impact_class_names()
+        .into_iter()
+        .map(|class| ImpactClassEntry {
+            class,
+            state: ClassState::Deferred,
+            reason: "Not checked by this version of the engine; for the assessor".to_string(),
+        })
+        .collect();
+
+    let asset_sources = ASSET_SOURCES
+        .iter()
+        .map(|source| AssetSource {
+            source: source.to_string(),
+            state: SourceState::NotExamined,
+            note: "Not examined by this version of the engine".to_string(),
+        })
+        .collect();
+
+    Ok(Record {
+        schema_version: SCHEMA_VERSION.to_string(),
+        method: Method {
+            name: "PQ-Trace".to_string(),
+            version: METHOD_VERSION.to_string(),
+        },
+        tool: Tool {
+            name: TOOL_NAME.to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            data_tables: DataTables {
+                pq_sizes: pq_sizes().version.clone(),
+                classical_sizes: classical_sizes().version.clone(),
+                default_limits: default_limits().version.clone(),
+                known_types: "none: not used in this version".to_string(),
+            },
+        },
+        system,
+        target,
+        static_only: true,
+        ledger,
+        uses: Vec::new(),
+        sites: Vec::new(),
+        constraints: Vec::new(),
+        findings: Vec::new(),
+        leads: Vec::new(),
+        incidental: Vec::new(),
+        stops: Vec::new(),
+        impact_classes,
+        coverage: Coverage {
+            asset_sources,
+            findings_by_status: StatusCounts::default(),
+            incidental_count: 0,
+            tools: vec![ToolEntry {
+                name: TOOL_NAME.to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                blind_spots: vec![
+                    "Builds the file ledger only; reads no file for cryptography".to_string(),
+                ],
+                miss_rate: None,
+            }],
+            completeness: Completeness {
+                estimate: "Not estimated".to_string(),
+                basis: "This version lists and hashes files and examines none".to_string(),
+            },
+        },
+    })
+}
+
+/// Names the system and pins its revision.
+///
+/// Without a git checkout the revision is a hash over every path and file
+/// hash in the ledger, so that it still identifies the exact inputs.
+fn describe_system(root: &Path, ledger: &qs_model::Ledger) -> System {
+    let name = root
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "unnamed".to_string());
+    match git_revision(root) {
+        Some(revision) => System {
+            name,
+            revision_kind: RevisionKind::Git,
+            revision,
+        },
+        None => {
+            let mut listing = String::new();
+            for file in &ledger.files {
+                listing.push_str(&file.sha256);
+                listing.push(' ');
+                listing.push_str(&file.path);
+                listing.push('\n');
+            }
+            System {
+                name,
+                revision_kind: RevisionKind::None,
+                revision: format!("ledger-sha256:{}", sha256_hex(listing.as_bytes())),
+            }
+        }
+    }
+}
+
+/// Writes the record to `out/record.json`.
+///
+/// Refuses an output directory inside the examined system: the engine's own
+/// output would then be counted in the next run's ledger, and the engine
+/// must not write into what it examines.
+pub fn write_record(record: &Record, root: &Path, out: &Path) -> Result<(), String> {
+    let root_abs = root
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", root.display()))?;
+    // Decide before creating anything, so that a refused run leaves the
+    // examined system untouched.
+    if resolve_existing_part(out)?.starts_with(&root_abs) {
+        return Err(format!(
+            "the output directory {} is inside the system being examined; choose one outside it with --out",
+            out.display()
+        ));
+    }
+    fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    let mut text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
+    text.push('\n');
+    let path = out.join(RECORD_FILE);
+    fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// The absolute path `out` will have once created: its nearest existing
+/// ancestor with links resolved, plus the parts that do not exist yet.
+fn resolve_existing_part(out: &Path) -> Result<PathBuf, String> {
+    let absolute = if out.is_absolute() {
+        out.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join(out)
+    };
+    let mut missing = Vec::new();
+    let mut existing = absolute.as_path();
+    loop {
+        if let Ok(resolved) = existing.canonicalize() {
+            return Ok(missing
+                .iter()
+                .rev()
+                .fold(resolved, |path, part| path.join(part)));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_os_string());
+                existing = parent;
+            }
+            _ => return Err(format!("cannot resolve {}", out.display())),
+        }
+    }
+}

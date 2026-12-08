@@ -1,0 +1,127 @@
+//! The example passes; each deliberately broken copy fails with a message
+//! that names the problem.
+
+use qs_model::{validate, Examined, Record, Status};
+
+fn example() -> Record {
+    serde_json::from_str(include_str!("../../../spec/example/record.json")).unwrap()
+}
+
+fn fails_with(record: &Record, needle: &str) {
+    let problems = validate(record);
+    assert!(
+        problems.iter().any(|p| p.contains(needle)),
+        "expected a problem containing {needle:?}, got {problems:#?}"
+    );
+}
+
+#[test]
+fn example_is_valid() {
+    assert_eq!(validate(&example()), Vec::<String>::new());
+}
+
+#[test]
+fn removing_a_file_from_the_ledger_is_caught() {
+    let mut r = example();
+    r.ledger.files.pop();
+    fails_with(&r, "ledger: totals say");
+}
+
+#[test]
+fn unexamined_file_without_a_reason_is_caught() {
+    let mut r = example();
+    let f = r
+        .ledger
+        .files
+        .iter_mut()
+        .find(|f| f.examined == Examined::NotExamined)
+        .unwrap();
+    f.reason = None;
+    fails_with(&r, "with no reason");
+}
+
+#[test]
+fn duplicate_path_is_caught() {
+    let mut r = example();
+    let copy = r.ledger.files[0].clone();
+    r.ledger.files.push(copy);
+    fails_with(&r, "is listed twice");
+}
+
+#[test]
+fn dangling_site_reference_is_caught() {
+    let mut r = example();
+    r.findings[0].site = "S-99".into();
+    fails_with(&r, "unknown site S-99");
+}
+
+#[test]
+fn table_constraint_without_a_row_is_caught() {
+    let mut r = example();
+    r.constraints[0].table_row = None;
+    fails_with(&r, "names no row");
+}
+
+#[test]
+fn conditional_without_assumptions_is_caught() {
+    let mut r = example();
+    r.findings[0].assumptions.clear();
+    fails_with(&r, "conditional but lists no assumption");
+}
+
+#[test]
+fn provisional_with_assumptions_is_caught() {
+    let mut r = example();
+    r.findings[0].status = Status::Provisional;
+    fails_with(&r, "provisional but lists assumptions");
+}
+
+#[test]
+fn contradiction_with_one_side_is_caught() {
+    let mut r = example();
+    let f = r
+        .findings
+        .iter_mut()
+        .find(|f| f.status == Status::Contradictory)
+        .unwrap();
+    f.constraints.truncate(1);
+    fails_with(&r, "only one side");
+}
+
+#[test]
+fn wrong_status_count_is_caught() {
+    let mut r = example();
+    r.coverage.findings_by_status.conditional += 1;
+    fails_with(&r, "findings by status say");
+}
+
+#[test]
+fn established_count_is_refused() {
+    let mut r = example();
+    r.coverage.findings_by_status.established = 1;
+    fails_with(&r, "cannot contain established findings");
+}
+
+#[test]
+fn established_status_does_not_even_parse() {
+    let text = include_str!("../../../spec/example/record.json").replacen(
+        "\"status\": \"conditional\"",
+        "\"status\": \"established\"",
+        1,
+    );
+    assert!(serde_json::from_str::<Record>(&text).is_err());
+}
+
+#[test]
+fn missing_impact_class_is_caught() {
+    let mut r = example();
+    r.impact_classes.pop();
+    fails_with(&r, "all fourteen classes");
+}
+
+#[test]
+fn wrong_schema_version_is_caught() {
+    let mut r = example();
+    r.schema_version = "9.9".into();
+    fails_with(&r, "schema_version");
+}

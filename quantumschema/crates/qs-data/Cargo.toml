@@ -1,0 +1,16 @@
+[package]
+name = "qs-data"
+description = "Built-in tables of QuantumSchema: sizes, encodings, default limits, known cryptographic packages."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+qs-model = { path = "../qs-model" }
+serde.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

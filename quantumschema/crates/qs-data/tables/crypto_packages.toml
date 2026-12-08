@@ -1,0 +1,619 @@
+# Rust packages that perform cryptography, or support packages that do.
+#
+# STATUS: written from general knowledge of these crates. No row has been
+# checked against the crate's documentation. Classification is therefore
+# an unverified assertion (E3, not located).
+#
+# class:
+#   public_key     quantum-vulnerable public-key operations
+#   tls            TLS implementations
+#   pki            certificate verification
+#   pq             post-quantum algorithms
+#   hash, symmetric, mac_kdf, rng   PQ-Trace priority class D
+#   protocol_auth  login exchanges inside a protocol driver
+#   tls_adapter    glue between a runtime and a TLS implementation
+#   support        traits, encodings and helpers; recognised but not a use
+
+version = "draft-1-unverified-2026-12-08"
+
+[[package]]
+name = "secp256k1"
+class = "public_key"
+role = "signature"
+algorithm = "secp256k1: ECDSA, Schnorr (BIP-340), ECDH"
+note = ""
+
+[[package]]
+name = "secp256k1-sys"
+class = "support"
+role = "other"
+algorithm = ""
+note = "C library behind secp256k1"
+
+[[package]]
+name = "k256"
+class = "public_key"
+role = "signature"
+algorithm = "secp256k1: ECDSA, Schnorr, ECDH"
+note = ""
+
+[[package]]
+name = "p256"
+class = "public_key"
+role = "signature"
+algorithm = "NIST P-256: ECDSA, ECDH"
+note = ""
+
+[[package]]
+name = "p384"
+class = "public_key"
+role = "signature"
+algorithm = "NIST P-384: ECDSA, ECDH"
+note = ""
+
+[[package]]
+name = "p521"
+class = "public_key"
+role = "signature"
+algorithm = "NIST P-521: ECDSA, ECDH"
+note = ""
+
+[[package]]
+name = "ecdsa"
+class = "public_key"
+role = "signature"
+algorithm = "ECDSA"
+note = ""
+
+[[package]]
+name = "elliptic-curve"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Traits for elliptic-curve crates"
+
+[[package]]
+name = "ed25519"
+class = "public_key"
+role = "signature"
+algorithm = "Ed25519"
+note = ""
+
+[[package]]
+name = "ed25519-dalek"
+class = "public_key"
+role = "signature"
+algorithm = "Ed25519"
+note = ""
+
+[[package]]
+name = "x25519-dalek"
+class = "public_key"
+role = "key_establishment"
+algorithm = "X25519"
+note = ""
+
+[[package]]
+name = "curve25519-dalek"
+class = "public_key"
+role = "other"
+algorithm = "Curve25519 group operations"
+note = ""
+
+[[package]]
+name = "rsa"
+class = "public_key"
+role = "signature"
+algorithm = "RSA: signatures and encryption"
+note = ""
+
+[[package]]
+name = "dsa"
+class = "public_key"
+role = "signature"
+algorithm = "DSA"
+note = ""
+
+[[package]]
+name = "ring"
+class = "public_key"
+role = "other"
+algorithm = "ECDSA, Ed25519, RSA verification, ECDH, X25519; also AEAD, hashes, HKDF"
+note = "General-purpose library; used as the provider behind rustls"
+
+[[package]]
+name = "aws-lc-rs"
+class = "public_key"
+role = "other"
+algorithm = "As ring, plus ML-KEM in recent versions"
+note = "Provider behind rustls that can offer hybrid key exchange"
+
+[[package]]
+name = "openssl"
+class = "public_key"
+role = "other"
+algorithm = "Whatever the linked OpenSSL provides"
+note = ""
+
+[[package]]
+name = "openssl-sys"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Bindings for openssl"
+
+[[package]]
+name = "nostr"
+class = "public_key"
+role = "signature"
+algorithm = "secp256k1 Schnorr signatures and ECDH, via the Nostr protocol"
+note = "Protocol library that signs, verifies and encrypts"
+
+[[package]]
+name = "bitcoin"
+class = "public_key"
+role = "signature"
+algorithm = "secp256k1 ECDSA and Schnorr, via Bitcoin data structures"
+note = ""
+
+[[package]]
+name = "cln-rpc"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Core Lightning data structures; brings in bitcoin"
+
+[[package]]
+name = "jsonwebtoken"
+class = "public_key"
+role = "signature"
+algorithm = "JWT: RSA, ECDSA, EdDSA, HMAC"
+note = ""
+
+[[package]]
+name = "rustls"
+class = "tls"
+role = "key_establishment"
+algorithm = "TLS 1.2 and 1.3: ECDHE key exchange; RSA, ECDSA, Ed25519 certificates"
+note = "Hybrid post-quantum key exchange needs a recent version and a provider that supports it"
+
+[[package]]
+name = "native-tls"
+class = "tls"
+role = "key_establishment"
+algorithm = "Platform TLS"
+note = ""
+
+[[package]]
+name = "schannel"
+class = "tls"
+role = "key_establishment"
+algorithm = "Windows platform TLS"
+note = ""
+
+[[package]]
+name = "security-framework"
+class = "tls"
+role = "key_establishment"
+algorithm = "macOS platform TLS and keychain"
+note = ""
+
+[[package]]
+name = "hyper-rustls"
+class = "tls_adapter"
+role = "other"
+algorithm = ""
+note = "Connects hyper to rustls"
+
+[[package]]
+name = "tokio-rustls"
+class = "tls_adapter"
+role = "other"
+algorithm = ""
+note = "Connects tokio to rustls"
+
+[[package]]
+name = "hyper-tls"
+class = "tls_adapter"
+role = "other"
+algorithm = ""
+note = "Connects hyper to native-tls"
+
+[[package]]
+name = "tokio-native-tls"
+class = "tls_adapter"
+role = "other"
+algorithm = ""
+note = "Connects tokio to native-tls"
+
+[[package]]
+name = "rustls-webpki"
+class = "pki"
+role = "signature"
+algorithm = "X.509 certificate verification: RSA, ECDSA, Ed25519"
+note = ""
+
+[[package]]
+name = "webpki"
+class = "pki"
+role = "signature"
+algorithm = "X.509 certificate verification"
+note = ""
+
+[[package]]
+name = "sct"
+class = "pki"
+role = "signature"
+algorithm = "Signed certificate timestamp verification"
+note = ""
+
+[[package]]
+name = "x509-parser"
+class = "pki"
+role = "other"
+algorithm = "X.509 parsing"
+note = ""
+
+[[package]]
+name = "x509-cert"
+class = "pki"
+role = "other"
+algorithm = "X.509 structures"
+note = ""
+
+[[package]]
+name = "rustls-native-certs"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Loads the platform's root certificates"
+
+[[package]]
+name = "webpki-roots"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Bundled root certificates"
+
+[[package]]
+name = "rustls-pemfile"
+class = "support"
+role = "other"
+algorithm = ""
+note = "PEM parsing for rustls"
+
+[[package]]
+name = "rustls-pki-types"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Types shared by rustls crates"
+
+[[package]]
+name = "openssl-probe"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Finds the platform's certificate store"
+
+[[package]]
+name = "pkcs1"
+class = "support"
+role = "other"
+algorithm = ""
+note = "RSA key encoding"
+
+[[package]]
+name = "pkcs8"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Private key encoding"
+
+[[package]]
+name = "spki"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Public key encoding"
+
+[[package]]
+name = "der"
+class = "support"
+role = "other"
+algorithm = ""
+note = "DER encoding"
+
+[[package]]
+name = "const-oid"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Object identifiers"
+
+[[package]]
+name = "pem-rfc7468"
+class = "support"
+role = "other"
+algorithm = ""
+note = "PEM encoding"
+
+[[package]]
+name = "signature"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Traits for signature crates"
+
+[[package]]
+name = "crypto-common"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Traits for cryptographic crates"
+
+[[package]]
+name = "digest"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Traits for hash crates"
+
+[[package]]
+name = "cipher"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Traits for cipher crates"
+
+[[package]]
+name = "subtle"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Constant-time helpers"
+
+[[package]]
+name = "zeroize"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Memory wiping"
+
+[[package]]
+name = "untrusted"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Input parsing helper used by ring"
+
+[[package]]
+name = "num-bigint-dig"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Big integers for rsa"
+
+[[package]]
+name = "ml-kem"
+class = "pq"
+role = "key_establishment"
+algorithm = "ML-KEM (FIPS 203)"
+note = ""
+
+[[package]]
+name = "ml-dsa"
+class = "pq"
+role = "signature"
+algorithm = "ML-DSA (FIPS 204)"
+note = ""
+
+[[package]]
+name = "slh-dsa"
+class = "pq"
+role = "signature"
+algorithm = "SLH-DSA (FIPS 205)"
+note = ""
+
+[[package]]
+name = "pqcrypto"
+class = "pq"
+role = "other"
+algorithm = "Post-quantum algorithms, several"
+note = ""
+
+[[package]]
+name = "oqs"
+class = "pq"
+role = "other"
+algorithm = "Post-quantum algorithms via liboqs"
+note = ""
+
+[[package]]
+name = "sha1"
+class = "hash"
+role = "hashing"
+algorithm = "SHA-1"
+note = ""
+
+[[package]]
+name = "sha-1"
+class = "hash"
+role = "hashing"
+algorithm = "SHA-1"
+note = ""
+
+[[package]]
+name = "sha2"
+class = "hash"
+role = "hashing"
+algorithm = "SHA-2"
+note = ""
+
+[[package]]
+name = "sha3"
+class = "hash"
+role = "hashing"
+algorithm = "SHA-3"
+note = ""
+
+[[package]]
+name = "md-5"
+class = "hash"
+role = "hashing"
+algorithm = "MD5"
+note = ""
+
+[[package]]
+name = "md5"
+class = "hash"
+role = "hashing"
+algorithm = "MD5"
+note = ""
+
+[[package]]
+name = "blake2"
+class = "hash"
+role = "hashing"
+algorithm = "BLAKE2"
+note = ""
+
+[[package]]
+name = "blake3"
+class = "hash"
+role = "hashing"
+algorithm = "BLAKE3"
+note = ""
+
+[[package]]
+name = "bitcoin_hashes"
+class = "hash"
+role = "hashing"
+algorithm = "SHA-256, SHA-1, RIPEMD-160 and others"
+note = ""
+
+[[package]]
+name = "aes"
+class = "symmetric"
+role = "encryption"
+algorithm = "AES"
+note = ""
+
+[[package]]
+name = "aes-gcm"
+class = "symmetric"
+role = "encryption"
+algorithm = "AES-GCM"
+note = ""
+
+[[package]]
+name = "chacha20"
+class = "symmetric"
+role = "encryption"
+algorithm = "ChaCha20"
+note = ""
+
+[[package]]
+name = "chacha20poly1305"
+class = "symmetric"
+role = "encryption"
+algorithm = "ChaCha20-Poly1305"
+note = ""
+
+[[package]]
+name = "cbc"
+class = "symmetric"
+role = "encryption"
+algorithm = "CBC mode"
+note = ""
+
+[[package]]
+name = "ctr"
+class = "symmetric"
+role = "encryption"
+algorithm = "CTR mode"
+note = ""
+
+[[package]]
+name = "hmac"
+class = "mac_kdf"
+role = "other"
+algorithm = "HMAC"
+note = ""
+
+[[package]]
+name = "hkdf"
+class = "mac_kdf"
+role = "other"
+algorithm = "HKDF"
+note = ""
+
+[[package]]
+name = "pbkdf2"
+class = "mac_kdf"
+role = "other"
+algorithm = "PBKDF2"
+note = ""
+
+[[package]]
+name = "argon2"
+class = "mac_kdf"
+role = "other"
+algorithm = "Argon2"
+note = ""
+
+[[package]]
+name = "bcrypt"
+class = "mac_kdf"
+role = "other"
+algorithm = "bcrypt"
+note = ""
+
+[[package]]
+name = "scrypt"
+class = "mac_kdf"
+role = "other"
+algorithm = "scrypt"
+note = ""
+
+[[package]]
+name = "rand"
+class = "rng"
+role = "other"
+algorithm = "Random number generation"
+note = ""
+
+[[package]]
+name = "rand_core"
+class = "support"
+role = "other"
+algorithm = ""
+note = "Traits for random number generators"
+
+[[package]]
+name = "rand_chacha"
+class = "rng"
+role = "other"
+algorithm = "ChaCha-based random number generator"
+note = ""
+
+[[package]]
+name = "getrandom"
+class = "rng"
+role = "other"
+algorithm = "Operating-system randomness"
+note = ""
+
+[[package]]
+name = "sqlx-postgres"
+class = "protocol_auth"
+role = "other"
+algorithm = "PostgreSQL login: SCRAM-SHA-256, MD5"
+note = "Database driver; TLS comes from rustls or native-tls"
+
+[[package]]
+name = "sqlx-mysql"
+class = "protocol_auth"
+role = "other"
+algorithm = "MySQL login: RSA-encrypted password exchange, SHA-1, SHA-256"
+note = "Database driver"
