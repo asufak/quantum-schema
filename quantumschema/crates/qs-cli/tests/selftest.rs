@@ -22,9 +22,9 @@ fn found(test: &qs_cli::SelfTest, name: &str) -> bool {
 }
 
 #[test]
-fn all_twenty_cases_are_planted_in_a_system_that_uses_a_known_library() {
+fn all_twenty_two_cases_are_planted_in_a_system_that_uses_a_known_library() {
     let test = run();
-    assert_eq!(test.results.len(), 20);
+    assert_eq!(test.results.len(), 22);
     assert!(test.not_planted.is_empty());
 }
 
@@ -62,6 +62,15 @@ fn the_form_known_to_be_missed_is_reported_as_missed() {
 }
 
 #[test]
+fn a_key_written_to_a_column_under_another_name_is_found_where_code_writes_it() {
+    let test = run();
+    assert!(found(&test, "column-other-name-written"));
+    assert!(found(&test, "column-other-name-query-in-a-variable"));
+    // With no code that writes to the column there is nothing to follow.
+    assert!(!found(&test, "key-column-other-name"));
+}
+
+#[test]
 fn a_planted_protocol_list_is_found_and_tied_to_its_limit_in_three_forms() {
     let test = run();
     assert!(found(&test, "protocol-list"));
@@ -74,7 +83,7 @@ fn a_planted_protocol_list_is_found_and_tied_to_its_limit_in_three_forms() {
 fn the_miss_rate_counts_the_misses_and_is_self_graded() {
     let test = run();
     let rate = test.miss_rate();
-    assert_eq!(rate.planted, 20);
+    assert_eq!(rate.planted, 22);
     assert_eq!(rate.missed as usize, test.missed().len());
     assert_eq!(rate.missed, 1);
     assert!(rate.self_graded);
@@ -120,7 +129,7 @@ fn the_result_goes_into_the_coverage_statement_and_the_record_stays_valid() {
     let tool = &record.coverage.tools[0];
     assert_eq!(tool.miss_rate, Some(test.miss_rate()));
     let last = tool.blind_spots.last().unwrap();
-    assert!(last.starts_with("Missed in the self-test on this system (1 of 20 planted cases):"));
+    assert!(last.starts_with("Missed in the self-test on this system (1 of 22 planted cases):"));
     assert!(last.contains("in a column named author"));
     assert_eq!(qs_model::validate(&record), Vec::<String>::new());
     // Nothing planted reaches the record of the system itself.

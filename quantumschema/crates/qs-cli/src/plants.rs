@@ -110,6 +110,37 @@ pub fn plants(parse: Option<&KnownType>) -> Vec<Plant> {
             "pub planted_key_text",
             Expect::Site,
         ));
+        // A key written to a column whose name does not say so. Unlike
+        // key-column-other-name below, code here writes to the column.
+        let stored = |letter: &str, column: &str, save: &str| {
+            format!(
+                "pub struct PlantedAuthor{letter} {{\n    pub planted_author: String,\n}}\n\nimpl PlantedAuthor{letter} {{\n    pub fn check(&self) -> bool {{\n        {call}(&self.planted_author).is_ok()\n    }}\n}}\n\npub const SCHEMA: &str = r#\"\nCREATE TABLE qs_planted_story_{column} (\n    {column} TEXT PRIMARY KEY,\n    body TEXT\n);\n\"#;\n\npub async fn save(author: &PlantedAuthor{letter}, db: &Db) {{\n{save}}}\n"
+            )
+        };
+        out.push(Plant::new(
+            "column-other-name-written",
+            "A PostgreSQL primary key under another name, with code that writes a parsed field to it",
+            "written_postgres.rs",
+            stored(
+                "W",
+                "writer",
+                "    sqlx::query(\"INSERT INTO qs_planted_story_writer (writer, body) VALUES ($1, $2)\")\n        .bind(&author.planted_author)\n        .bind(\"text\")\n        .execute(db)\n        .await;\n",
+            ),
+            "writer TEXT PRIMARY KEY",
+            Expect::Finding,
+        ));
+        out.push(Plant::new(
+            "column-other-name-query-in-a-variable",
+            "The same, with the text of the query held in a variable",
+            "written_variable_postgres.rs",
+            stored(
+                "V",
+                "scribe",
+                "    let text = \"INSERT INTO qs_planted_story_scribe (scribe, body) VALUES ($1, $2)\";\n    sqlx::query(text)\n        .bind(&author.planted_author)\n        .bind(\"text\")\n        .execute(db)\n        .await;\n",
+            ),
+            "scribe TEXT PRIMARY KEY",
+            Expect::Finding,
+        ));
         out.push(Plant::new(
             "list-compared-through-a-call",
             "A list matched against a parsed field through a helper function",
@@ -300,7 +331,7 @@ mod tests {
     #[test]
     fn every_plant_has_one_planted_line_and_a_unique_name_and_file() {
         let all = plants(Some(row()));
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 22);
         for (index, plant) in all.iter().enumerate() {
             let hits = plant
                 .content
@@ -322,7 +353,8 @@ mod tests {
         assert_eq!(all.len(), 14);
         assert!(all.iter().all(|p| !p.name.starts_with("parse-")
             && !p.name.starts_with("field-")
-            && !p.name.starts_with("list-")));
+            && !p.name.starts_with("list-")
+            && !p.name.starts_with("column-other-name-")));
     }
 
     #[test]
