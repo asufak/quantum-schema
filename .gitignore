@@ -1,0 +1,6 @@
+.DS_Store
+# third-party clones: untrusted, large, each has its own history
+external_repos/
+pilots/*/target/
+# Rust build output
+quantumschema/target/
