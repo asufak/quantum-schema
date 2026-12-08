@@ -604,7 +604,9 @@ impl FlowCollector {
             return;
         };
         for (name, variant) in found {
-            if !state.names.contains_key(&name) || state.types.contains_key(&name) {
+            // A field keeps its meaning; a bare parameter, or nothing,
+            // gives way to the variant the name was taken out of.
+            if matches!(state.names.get(&name), None | Some(Origin::Param(_))) {
                 state.types.remove(&name);
                 state.derived.remove(&name);
                 state.names.insert(name, Origin::Variant(variant));
@@ -1310,6 +1312,16 @@ fn handle(m: String, settings: &Settings) {
                 field: "max_message_size".to_string(),
                 value: Origin::Named("max_ws_message_bytes".to_string()),
             }]
+        );
+    }
+
+    #[test]
+    fn a_name_taken_out_of_a_variant_of_a_parameter_stands_for_the_variant() {
+        let source = "fn serve(next: Option<Result<Message, Error>>) {\n    if let Some(Ok(Message::Text(m))) = next {\n        receive(&m);\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.calls[0].arguments[0],
+            Some(Origin::Variant("Message::Text".to_string()))
         );
     }
 }
