@@ -254,6 +254,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "qs-export"
+version = "0.1.0"
+dependencies = [
+ "qs-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "qs-inventory"
 version = "0.1.0"
 dependencies = [
