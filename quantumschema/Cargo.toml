@@ -17,6 +17,7 @@ sha2 = "0.10"
 # Pinned to major version 2: the parser API differs in 3.
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
 clap = { version = "4", features = ["derive"] }
 
 [workspace.lints.rust]
