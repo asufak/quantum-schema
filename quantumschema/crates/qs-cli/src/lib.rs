@@ -42,3 +42,6 @@ pub use sqlsites::*;
 
 mod urls;
 pub use urls::*;
+
+mod fields;
+pub use fields::*;

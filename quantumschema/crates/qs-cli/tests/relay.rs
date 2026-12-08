@@ -527,3 +527,26 @@ fn the_event_parses_say_which_fields_they_read() {
         Some("self.pubkey")
     );
 }
+
+#[test]
+fn the_authors_of_a_filter_are_traced_to_the_event_key() {
+    // Needed for A5. Nothing tells the engine that `authors` holds keys:
+    // it follows the comparison in prefix_match back to Event.pubkey.
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    assert_eq!(
+        site_at(&record, "src/event.rs", 48).object,
+        qs_model::Object::PublicKey
+    );
+    assert_eq!(
+        site_at(&record, "src/event.rs", 57).object,
+        qs_model::Object::Signature
+    );
+    let authors = site_at(&record, "src/subscription.rs", 53);
+    assert_eq!(authors.object, qs_model::Object::PublicKey);
+    assert_eq!(authors.multiplicity.collection.as_deref(), Some("authors"));
+    assert_eq!(authors.multiplicity.overhead_per_entry, Some(3));
+    let basis = authors.basis.as_deref().unwrap();
+    assert!(basis
+        .contains("starts_with at src/subscription.rs:293, called from src/subscription.rs:311"));
+}

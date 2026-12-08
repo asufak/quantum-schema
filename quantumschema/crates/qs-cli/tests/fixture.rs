@@ -723,6 +723,109 @@ mod subjects {
     }
 }
 
+mod fields {
+    use super::*;
+    use qs_model::{Action, BoundedBy, Encoding, Object};
+
+    fn field_site<'a>(
+        record: &'a qs_model::Record,
+        file: &str,
+        marker: &str,
+    ) -> &'a qs_model::Site {
+        let line = line_of(file, marker);
+        record
+            .sites
+            .iter()
+            .find(|s| s.location.file == file && s.location.line_start == line)
+            .unwrap_or_else(|| panic!("no site at {marker}"))
+    }
+
+    #[test]
+    fn the_fields_a_parse_reads_are_sites_tied_to_the_parse() {
+        let record = record();
+        let key = field_site(&record, "src/verify.rs", "PLANT:field-parsed-key");
+        assert_eq!(
+            (key.object, key.action, key.encoding),
+            (Object::PublicKey, Action::Transport, Encoding::Hex)
+        );
+        let parse = field_site(&record, "src/verify.rs", "PLANT:key-parse");
+        assert_eq!(key.use_id, parse.use_id);
+        assert!(key
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains(&format!("is what {} parses", parse.id)));
+        let sig = field_site(&record, "src/verify.rs", "PLANT:field-parsed-sig");
+        assert_eq!(sig.object, Object::Signature);
+        no_site_at(&record, "src/verify.rs", "NEAR:field-nothing-parses");
+    }
+
+    #[test]
+    fn a_list_compared_with_a_key_field_through_a_call_holds_keys() {
+        let record = record();
+        let site = field_site(&record, "src/filter.rs", "PLANT:list-compared");
+        assert_eq!(
+            (site.object, site.encoding),
+            (Object::PublicKey, Encoding::Hex)
+        );
+        assert_eq!(site.multiplicity.collection.as_deref(), Some("authors"));
+        assert_eq!(site.multiplicity.bounded_by, BoundedBy::Unknown);
+        assert_eq!(site.multiplicity.overhead_per_entry, Some(3));
+        // The basis cites the comparison and the call it was reached by.
+        let basis = site.basis.as_deref().unwrap();
+        let comparison = line_of("src/filter.rs", "PLANT:comparison");
+        let call = line_of("src/filter.rs", "PLANT:call");
+        assert!(
+            basis.contains(&format!("starts_with at src/filter.rs:{comparison}")),
+            "{basis}"
+        );
+        assert!(
+            basis.contains(&format!("called from src/filter.rs:{call}")),
+            "{basis}"
+        );
+        assert!(basis.contains("or parts of them"));
+    }
+
+    #[test]
+    fn a_single_field_compared_directly() {
+        let record = record();
+        let site = field_site(&record, "src/filter.rs", "PLANT:field-compared");
+        assert_eq!(site.multiplicity, qs_model::Multiplicity::single());
+        assert!(site
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains("== at src/filter.rs:"));
+    }
+
+    #[test]
+    fn fields_tied_to_nothing_are_not_sites() {
+        let record = record();
+        no_site_at(&record, "src/filter.rs", "NEAR:list-not-compared");
+        no_site_at(
+            &record,
+            "src/filter.rs",
+            "NEAR:compared-with-a-field-nothing-parses",
+        );
+    }
+
+    #[test]
+    fn field_sites_make_no_findings_by_themselves() {
+        let record = record();
+        let ids: Vec<&str> = record
+            .sites
+            .iter()
+            .filter(|s| s.action == Action::Transport)
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(ids.len(), 4);
+        assert!(!record
+            .findings
+            .iter()
+            .any(|f| ids.contains(&f.site.as_str())));
+    }
+}
+
 mod unexplained_indexes {
     use super::*;
     use qs_model::StopReason;

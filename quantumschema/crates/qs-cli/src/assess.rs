@@ -50,12 +50,15 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let settings = crate::detect_config_limits(&mut builder, &mut inventory, &code_limits);
     let sql = crate::detect_sql_sites(&sources, &mut builder, &mut inventory);
     let urls = crate::detect_url_sites(&sources, &mut inventory);
+    // Last, so that the sites found without tracing keep their numbers.
+    let fields = crate::detect_field_sites(&sources, &mut inventory);
     let detected = Detected {
         parses,
         leads,
         limit_sites,
         urls,
         sql,
+        fields,
     };
 
     let outcome = qs_calc::build_findings(&inventory.sites, &inventory.constraints, &target);
@@ -239,11 +242,12 @@ struct Detected {
     limit_sites: u64,
     urls: u64,
     sql: crate::SqlSummary,
+    fields: crate::FieldSummary,
 }
 
 fn source_note(source: &SourceSummary, detected: &Detected) -> String {
     format!(
-        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}). Nothing else was read from them",
+        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name). Nothing else was read from them",
         source.files_searched,
         source.files_not_parsed,
         source.references,
@@ -255,7 +259,10 @@ fn source_note(source: &SourceSummary, detected: &Detected) -> String {
         detected.sql.tables,
         detected.sql.indexes,
         detected.sql.unread,
-        detected.urls
+        detected.urls,
+        detected.fields.parsed,
+        detected.fields.compared,
+        detected.fields.ambiguous_calls
     )
 }
 
@@ -264,12 +271,12 @@ fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
     let mut spots = vec![
         "Reads the manifest and lock file at the root only; other manifests, and dependencies of other languages, are not read".to_string(),
         "What a package does, and the size a library type accepts, come from built-in tables; the package's own source is not read".to_string(),
-        "Nothing is traced: an object is not followed from where it is parsed to where it is stored, sent or embedded".to_string(),
+        "Tracing goes one step: from a library parse to the field it reads, and from that field to a field it is compared with, through direct calls between the system's own functions. An object is not followed to where it is stored, sent, logged or embedded; types are not inferred; calls through traits, closures stored in variables and function pointers are not followed".to_string(),
         "Finds names, not values: a method called on a value whose type came from a cryptographic package is not seen".to_string(),
         "A local name that shadows an import is taken for the import".to_string(),
         "Packages renamed in the manifest, and cryptography reached through another package's re-export, are not recognised in source".to_string(),
         "Columns, settings and query parameters are recognised by name only: a key held under another name is not found, and a name can mislead".to_string(),
-        "Size limits are taken from constants, struct-literal fields and configuration lines of the form key = integer; limits computed at run time, enforced by a library, or set in YAML or JSON are not found".to_string(),
+        "Size limits are taken from constants, struct-literal fields and configuration lines of the form key = integer or, in YAML, key: integer; limits computed at run time, enforced by a library, or set in JSON are not found".to_string(),
         "SQL is read only from string literals and .sql files, and only table and index definitions; the database is guessed from the file path".to_string(),
         "Test functions, test modules and test directories are not examined for sites, limits or leads".to_string(),
         "Documentation is not read".to_string(),

@@ -2,9 +2,9 @@ use secp256k1::{schnorr, XOnlyPublicKey};
 use std::str::FromStr;
 
 pub struct Event {
-    pub id: String,
-    pub pubkey: String,
-    pub sig: String,
+    pub id: String, // NEAR:field-nothing-parses
+    pub pubkey: String, // PLANT:field-parsed-key
+    pub sig: String, // PLANT:field-parsed-sig
 }
 
 pub fn verify(event: &Event) -> Result<(), ()> {
