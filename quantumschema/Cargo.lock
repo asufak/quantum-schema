@@ -270,6 +270,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "qs-mcp"
+version = "0.1.0"
+dependencies = [
+ "qs-model",
+ "serde_json",
+]
+
+[[package]]
 name = "qs-model"
 version = "0.1.0"
 dependencies = [
