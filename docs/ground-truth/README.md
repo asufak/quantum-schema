@@ -14,7 +14,11 @@ So far the readers are other sessions of the assistant that wrote the engine. Th
 
 Each entry's location is opened and read. An entry is **struck** when the line does not say what the entry says: the code is not there, or the constraint does not exist. Struck entries are listed with the reason and are not counted. An entry is not struck because the engine missed it, nor because its impact is small.
 
-An entry that describes no size impact (for example, "this hash is not affected") is **not an impact** and is not counted either way.
+An entry that describes no impact at all (for example, "this hash is not affected") is **not an impact** and is not counted either way.
+
+An entry with an impact in any of the method's fourteen classes is counted, whether or not it is about size. The engine computes sizes only, so entries about a closed list of algorithms, a lifetime or a dependency are expected to be missed; they are counted all the same. The figures are given twice: for all entries, and for the entries where an object's size meets a limit, a fixed-size holder or a place it is stored or sent.
+
+(This paragraph was added on 2026-12-08 after reading the first sheet and before any run on that system: the sentence before it could be read as leaving such entries out.)
 
 ## Grading an entry of the sheet
 
