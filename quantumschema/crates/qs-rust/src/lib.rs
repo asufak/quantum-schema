@@ -24,3 +24,5 @@ pub use lengths::*;
 
 mod literals;
 pub use literals::*;
+
+mod testcode;
