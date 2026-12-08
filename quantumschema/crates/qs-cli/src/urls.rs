@@ -4,7 +4,13 @@
 //! are limited in length by servers, proxies and clients, each in its own
 //! way, and none of those limits is in the system's own code. The engine
 //! records the site and attaches the commonly cited limits from the
-//! default-limits table, which are unverified.
+//! default-limits table.
+//!
+//! The same URL can be built by joining a key to text that ends with the
+//! parameter's `=`, as in `String::from("/account?pubkey=")` followed by
+//! the key. Whatever is joined on is taken to be the value. Text that ends
+//! that way may also be a pattern the code searches for, not something it
+//! writes; the site says which form it was found in.
 
 use crate::{Inventory, Sources};
 use qs_data::{default_limits, object_named};
@@ -13,28 +19,42 @@ use qs_model::{
     Operator, Site,
 };
 
-/// A query parameter filled from a placeholder: `?name={}` or `&name={x}`.
+/// A query parameter filled from a placeholder, `?name={}` or `&name={x}`,
+/// or left open at the end of the text, `?name=`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryParameter {
     pub name: String,
     /// Byte offset of the name in the text.
     pub offset: usize,
+    /// True when the text ends with `name=`: the value is joined on.
+    pub open_ended: bool,
+}
+
+/// Whether `rest` is only the end of a string literal: a quote, then the
+/// hashes of a raw string.
+fn ends_literal(rest: &[u8]) -> bool {
+    rest.first() == Some(&b'"') && rest[1..].iter().all(|b| *b == b'#')
 }
 
 fn is_name_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
 }
 
-/// Finds query parameters whose value is a format placeholder.
+/// Finds query parameters whose value is a format placeholder, or that
+/// end the literal. `text` is a string literal as written, quotes included.
 pub fn query_parameters(text: &str) -> Vec<QueryParameter> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
     for at in 0..bytes.len().saturating_sub(1) {
-        // `={` begins a placeholder; `={{` is an escaped brace, not one.
-        if bytes[at] != b'=' || bytes[at + 1] != b'{' || bytes.get(at + 2) == Some(&b'{') {
+        if bytes[at] != b'=' {
             continue;
         }
-        if !bytes[at + 2..].iter().take(40).any(|b| *b == b'}') {
+        let open_ended = ends_literal(&bytes[at + 1..]);
+        // `={` begins a placeholder; `={{` is an escaped brace, not one.
+        let placeholder = bytes[at + 1] == b'{'
+            && bytes.get(at + 2) != Some(&b'{')
+            && bytes[at + 2..].iter().take(40).any(|b| *b == b'}');
+        if !open_ended && !placeholder {
             continue;
         }
         let mut start = at;
@@ -49,6 +69,7 @@ pub fn query_parameters(text: &str) -> Vec<QueryParameter> {
             found.push(QueryParameter {
                 name: text[start..at].to_string(),
                 offset: start,
+                open_ended,
             });
         }
     }
@@ -99,10 +120,17 @@ pub fn detect_url_sites(sources: &Sources, inventory: &mut Inventory) -> u64 {
                 let site = inventory.add_site(Site {
                     id: String::new(),
                     use_id: None,
-                    basis: Some(format!(
-                        "Query parameter {} filled from a placeholder: taken to carry a key or signature by its name",
-                        parameter.name
-                    )),
+                    basis: Some(if parameter.open_ended {
+                        format!(
+                            "Text ends with query parameter {}=, so a value is taken to be joined to it; taken to carry a key or signature by its name. If the code only searches for this text, there is no impact here",
+                            parameter.name
+                        )
+                    } else {
+                        format!(
+                            "Query parameter {} filled from a placeholder: taken to carry a key or signature by its name",
+                            parameter.name
+                        )
+                    }),
                     object,
                     location,
                     action: Action::Embed,
@@ -169,5 +197,26 @@ mod tests {
         assert!(names("UPDATE account SET balance=balance - ?1 WHERE pubkey=?2").is_empty());
         assert!(names("?pubkey={{literal}}").is_empty());
         assert!(names("?pubkey=fixed").is_empty());
+    }
+
+    #[test]
+    fn a_parameter_left_open_at_the_end_of_the_text() {
+        let text = "\"/account?pubkey=\"";
+        let found = query_parameters(text);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].open_ended);
+        assert_eq!(
+            excerpt(text, found[0].offset),
+            ("/account?pubkey=".to_string(), 16)
+        );
+        // A raw string ends with a quote and hashes.
+        assert_eq!(names("r#\"/a?x=1&sig=\"#"), ["sig"]);
+    }
+
+    #[test]
+    fn a_placeholder_is_not_open_ended_and_text_after_the_equals_is_neither() {
+        assert!(!query_parameters("\"/account?pubkey={}\"")[0].open_ended);
+        assert!(names("\"/account?pubkey=abc\"").is_empty());
+        assert!(names("\"pubkey=\"").is_empty(), "no ? or & before the name");
     }
 }

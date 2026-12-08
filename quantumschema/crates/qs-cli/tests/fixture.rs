@@ -507,6 +507,25 @@ mod urls {
     }
 
     #[test]
+    fn a_key_joined_to_text_that_ends_with_the_parameter_is_a_site() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:url-joined");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == FILE && s.location.line_start == line)
+            .expect("a site at the joined URL");
+        assert_eq!(site.action, qs_model::Action::Embed);
+        assert_eq!(
+            site.enclosing.as_deref(),
+            Some("URL query string: /balance?pubkey=")
+        );
+        assert_eq!(site.multiplicity.overhead_per_entry, Some(16));
+        assert!(site.basis.as_deref().unwrap().contains("joined to it"));
+        no_site_at(&record, FILE, "NEAR:url-fixed-value");
+    }
+
+    #[test]
     fn it_carries_the_strictest_and_the_most_permissive_common_limit() {
         let record = record();
         let found = constraints_at(&record, FILE, "PLANT:url-key");

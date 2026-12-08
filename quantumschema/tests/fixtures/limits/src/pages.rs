@@ -16,3 +16,11 @@ pub fn invoice_page(invoice: &str, pubkey: &str) -> String {
 pub fn log_line(pubkey: &str) -> String {
     format!("admitted pubkey={}", pubkey) // NEAR:not-a-url
 }
+
+pub fn balance_link(pubkey: &str) -> String {
+    String::from("/balance?pubkey=") + pubkey // PLANT:url-joined
+}
+
+pub fn fixed_link() -> &'static str {
+    "/balance?pubkey=none" // NEAR:url-fixed-value
+}
