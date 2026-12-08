@@ -1,5 +1,6 @@
 //! The server: one record, and the methods it answers.
 
+use crate::tools::{self, Tool};
 use crate::{parse_request, result_line, Request, RpcError, INVALID_PARAMS, METHOD_NOT_FOUND};
 use qs_model::Record;
 use serde_json::{json, Value};
@@ -10,12 +11,16 @@ use std::io::{BufRead, Write};
 pub const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub struct Server {
-    pub(crate) record: Record,
+    record: Record,
+    tools: Vec<Tool>,
 }
 
 impl Server {
     pub fn new(record: Record) -> Server {
-        Server { record }
+        Server {
+            record,
+            tools: tools::all(),
+        }
     }
 
     /// The record this server answers from.
@@ -38,7 +43,7 @@ impl Server {
         let requested = params.get("protocolVersion").and_then(Value::as_str);
         json!({
             "protocolVersion": Self::negotiate(requested),
-            "capabilities": {},
+            "capabilities": { "tools": {} },
             "serverInfo": {
                 // The server itself, which may be newer than the tool
                 // that wrote the record.
@@ -57,8 +62,43 @@ impl Server {
                 Ok(self.initialize(&request.params))
             }
             "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({
+                "tools": self.tools.iter().map(Tool::listed).collect::<Vec<_>>(),
+            })),
+            "tools/call" => self.call_tool(&request.params),
             other => Err((METHOD_NOT_FOUND, format!("method not known: {other}"))),
         }
+    }
+
+    /// A tool that is not known, or arguments that are not an object, is
+    /// an error of the protocol. A tool that ran and could not answer
+    /// says so in its result, with `isError`, so that the assistant sees
+    /// the reason and can ask again.
+    fn call_tool(&self, params: &Value) -> Result<Value, (i64, String)> {
+        let Some(name) = params.get("name").and_then(Value::as_str) else {
+            return Err((INVALID_PARAMS, "tools/call needs a name".to_string()));
+        };
+        let Some(tool) = self.tools.iter().find(|t| t.name == name) else {
+            return Err((INVALID_PARAMS, format!("tool not known: {name}")));
+        };
+        let none = serde_json::Map::new();
+        let arguments = match params.get("arguments") {
+            None | Some(Value::Null) => &none,
+            Some(Value::Object(arguments)) => arguments,
+            Some(_) => {
+                return Err((INVALID_PARAMS, "arguments must be an object".to_string()));
+            }
+        };
+        Ok(match tool.call(&self.record, arguments) {
+            Ok(value) => json!({
+                "content": [{ "type": "text", "text": pretty(&value) }],
+                "isError": false,
+            }),
+            Err(reason) => json!({
+                "content": [{ "type": "text", "text": reason }],
+                "isError": true,
+            }),
+        })
     }
 
     /// Answers one line. `None` for a notification, which gets no answer.
@@ -89,4 +129,8 @@ impl Server {
         }
         Ok(())
     }
+}
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }

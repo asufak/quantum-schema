@@ -30,7 +30,7 @@ fn initialize_names_the_server_and_speaks_the_clients_version_if_known() {
     assert_eq!(answer["id"], 1);
     assert_eq!(answer["result"]["protocolVersion"], "2024-11-05");
     assert_eq!(answer["result"]["serverInfo"]["name"], "quantumschema");
-    assert!(answer["result"]["capabilities"].is_object());
+    assert!(answer["result"]["capabilities"]["tools"].is_object());
 }
 
 #[test]

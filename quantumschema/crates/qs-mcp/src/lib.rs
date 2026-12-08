@@ -13,4 +13,5 @@ mod rpc;
 pub use rpc::*;
 
 mod server;
+mod tools;
 pub use server::*;
