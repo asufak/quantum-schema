@@ -13,3 +13,6 @@ pub use sql::{read_tables, Column, Key, KeyKind, Table};
 
 mod index;
 pub use index::*;
+
+mod settings;
+pub use settings::*;
