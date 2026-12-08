@@ -33,6 +33,23 @@ pub fn words(name: &str) -> Vec<String> {
     out
 }
 
+/// Things whose "size" is how many there are: `db_pool_max_size` is a
+/// number of connections.
+const COUNTED: &[&str] = &[
+    "pool",
+    "connections",
+    "connection",
+    "conns",
+    "workers",
+    "threads",
+    "queue",
+    "channel",
+    "backlog",
+    "batch",
+    "concurrency",
+    "retries",
+];
+
 /// The unit of a size limit, if the name says it is one: it must name both
 /// a bound (`max`, `limit`) and a measure (`bytes`, `size`, `len`).
 pub fn size_limit_unit(name: &str) -> Option<Unit> {
@@ -41,8 +58,13 @@ pub fn size_limit_unit(name: &str) -> Option<Unit> {
     if !has(&["max", "maximum", "limit", "cap"]) {
         return None;
     }
-    if has(&["bytes", "byte", "size"]) || size_multiple(name).is_some() {
+    if has(&["bytes", "byte"]) || size_multiple(name).is_some() {
         Some(Unit::Bytes)
+    } else if has(&["size"]) {
+        // "size" alone says how big, not in what. Of a pool or a queue it
+        // is a number of things, and a number of things is not recorded
+        // as bytes.
+        (!has(COUNTED)).then_some(Unit::Bytes)
     } else if has(&["len", "length", "chars", "characters"]) {
         Some(Unit::Characters)
     } else {
@@ -157,6 +179,15 @@ mod tests {
         assert_eq!(size_limit_unit("max_name_len"), Some(Unit::Characters));
         assert_eq!(size_limit_unit("upload_limit_mb"), Some(Unit::Bytes));
         assert_eq!(size_limit_unit("max_blocking_threads"), None);
+        // The size of a pool or a queue is a number of things.
+        assert_eq!(size_limit_unit("db_pool_max_size"), None);
+        assert_eq!(size_limit_unit("redis_pool_max_size"), None);
+        assert_eq!(size_limit_unit("MAX_QUEUE_SIZE"), None);
+        assert_eq!(size_limit_unit("max_batch_size"), None);
+        // Stated in bytes, it is bytes whatever it is the size of.
+        assert_eq!(size_limit_unit("max_queue_bytes"), Some(Unit::Bytes));
+        assert_eq!(size_limit_unit("pool_limit_mb"), Some(Unit::Bytes));
+        assert_eq!(size_limit_unit("MAX_METADATA_SIZE"), Some(Unit::Bytes));
         assert_eq!(size_limit_unit("broadcast_buffer"), None);
         assert_eq!(size_limit_unit("event_bytes"), None);
         assert_eq!(size_limit_unit("messages_per_sec"), None);
