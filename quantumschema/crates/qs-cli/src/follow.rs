@@ -116,6 +116,25 @@ pub struct Followed {
     pub made: Vec<Made>,
     pub reached: Vec<Reached>,
     pub lost: Vec<Lost>,
+    pub undecided: Vec<Undecided>,
+}
+
+/// A call that may make an object, where it could not be told whether
+/// the library's method or one of the system's own is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undecided {
+    pub unit: usize,
+    pub line: u32,
+    pub note: String,
+}
+
+pub(crate) fn object_word(object: Object) -> &'static str {
+    match object {
+        Object::PublicKey => "public key",
+        Object::PrivateKey => "private key",
+        Object::Signature => "signature",
+        _ => "object",
+    }
 }
 
 /// Methods whose result is the value they were called on.
@@ -425,6 +444,25 @@ impl Follower<'_, '_> {
                         let rows = sources().match_method(name, args.len(), |krate| {
                             program.imports_crate(unit, krate)
                         });
+                        // The system has a function of that name and
+                        // number of arguments: which is called cannot be
+                        // told without types. Said, not guessed.
+                        if let (Some(row), Some(own)) =
+                            (rows.first(), program.resolve(unit, callee, args.len()))
+                        {
+                            self.out.undecided.push(Undecided {
+                                unit,
+                                line: *line,
+                                note: format!(
+                                    "A method named {name} with {} arguments is called here, in a file that imports {}. It may be the library's, which makes a {}, or the system's own {}: the type of the value it is called on was not determined, so it was not followed as a source",
+                                    args.len(),
+                                    row.krate,
+                                    object_word(row.object),
+                                    program.name_of(own)
+                                ),
+                            });
+                            continue;
+                        }
                         match rows.as_slice() {
                             [row] => Some((
                                 row.row_id(),
@@ -711,6 +749,53 @@ impl Follower<'_, '_> {
         let is_text = fact.encoding != Encoding::Raw || fact.embedded.is_some();
         let position = args.iter().position(|a| *a == node);
 
+        // A method of the library called on a value that was followed
+        // here from the library: that call makes a new object. This comes
+        // before the system's own functions, because what the value is
+        // says more than a name does.
+        if let (Callee::Method(method), true, false) = (callee, receiver == Some(node), is_text) {
+            let krate = self.out.made[made].krate.clone();
+            let rows = sources().match_method(method, args.len(), |k| k == krate);
+            if let [row] = rows.as_slice() {
+                let row_id = row.row_id();
+                let known = self
+                    .out
+                    .made
+                    .iter()
+                    .any(|m| m.unit == unit && m.line == line && m.row == row_id);
+                if !known {
+                    let from = fact.steps.first().cloned().unwrap_or_default();
+                    let new = self.out.made.len();
+                    self.out.made.push(Made {
+                        unit,
+                        line,
+                        row: row_id,
+                        krate,
+                        object: row.object,
+                        bytes: row.bytes,
+                        algorithm: row.algorithm.clone(),
+                        matched: format!(
+                            "the method {method} with {} arguments, called on a {} that was followed here ({from})",
+                            args.len(),
+                            object_word(fact.object)
+                        ),
+                        parsed: false,
+                    });
+                    let next = Fact {
+                        object: row.object,
+                        bytes: row.bytes,
+                        encoding: Encoding::Raw,
+                        holder: None,
+                        embedded: None,
+                        repeated: None,
+                        steps: vec![format!("made in {} at {place}", program.name_of(unit))],
+                    };
+                    self.push(new, unit, call, next);
+                }
+                return;
+            }
+        }
+
         // One of the system's own functions.
         if let Some(target) = program.resolve(unit, callee, args.len()) {
             let callee_graph = &program.units[target].graph;
@@ -738,7 +823,8 @@ impl Follower<'_, '_> {
             if path.len() == 1 && (WRAPS.contains(&last) || last.starts_with(char::is_uppercase)) {
                 let mut next = fact;
                 if !WRAPS.contains(&last) {
-                    next.holder = None;
+                    // `.0` of the wrapper is the value again, so what
+                    // holds it is kept.
                     next.steps.push(format!("held in {last}(…) at {place}"));
                 }
                 self.push(made, unit, call, next);
@@ -1119,6 +1205,69 @@ mod tests {
             .lost
             .iter()
             .any(|l| l.at.starts_with("its field other is read")));
+    }
+
+    /// The shape found in a real system: the file that signs does not
+    /// import the library. The key is parsed in one file, wrapped, handed
+    /// back, unwrapped, and its secret half signs in another. The method
+    /// that does it has the name and arity of the library's.
+    const WRAPPED: &str = "use ed25519_compact::*;\n\npub struct AsymmetricKey(pub KeyPair);\n\nimpl AsymmetricKey {\n    pub fn from_slice(bytes: &[u8]) -> Result<Self> {\n        Ok(AsymmetricKey(KeyPair::from_slice(bytes).map_err(|_| fail())?))\n    }\n}\n";
+    const SIGNER: &str = "use super::keys::AsymmetricKey;\n\nimpl Internal {\n    pub fn sign(&self, encryption: &Encryption, bytes: &[u8]) -> Vec<u8> {\n        let key = self.key(encryption).unwrap();\n        match self.kind() {\n            Kind::Hmac => mac(bytes, key).to_vec(),\n            Kind::Ed25519 => AsymmetricKey::from_slice(&key[..])\n                .unwrap()\n                .0\n                .sk\n                .sign(bytes, None)\n                .to_vec(),\n        }\n    }\n}\n\nfn send(secret: &Internal, main: &Encryption, body: &[u8], request: Request) -> Request {\n    let sig = secret.sign(main, body);\n    request.header(SIGNATURE, hex::encode(sig))\n}\n";
+
+    #[test]
+    fn a_library_method_is_known_by_the_followed_value_it_is_called_on() {
+        let (followed, _) = run(&[("src/keys.rs", WRAPPED), ("src/signer.rs", SIGNER)]);
+        let signature = followed
+            .made
+            .iter()
+            .position(|m| m.object == Object::Signature)
+            .expect("the signing call is a source, though its file imports nothing");
+        let made = &followed.made[signature];
+        assert_eq!((program_path(&followed, signature), made.line), (1, 12));
+        assert!(
+            made.matched.starts_with("the method sign with 2 arguments, called on a private key that was followed here (made in AsymmetricKey::from_slice at src/keys.rs:7"),
+            "{}",
+            made.matched
+        );
+        // One signing call, though `secret.sign(main, body)` has the same
+        // name and number of arguments.
+        assert_eq!(
+            followed
+                .made
+                .iter()
+                .filter(|m| m.object == Object::Signature)
+                .count(),
+            1
+        );
+        let reached: Vec<&Reached> = followed
+            .reached
+            .iter()
+            .filter(|r| r.made == signature)
+            .collect();
+        assert_eq!(reached.len(), 1, "{followed:#?}");
+        assert_eq!(reached[0].sink, Sink::Header("SIGNATURE".to_string()));
+        assert_eq!(reached[0].fact.encoding, Encoding::Hex);
+    }
+
+    /// Which file a made object is in, as 0 or 1 in the order given.
+    fn program_path(followed: &Followed, made: usize) -> usize {
+        // keys.rs has one function, so units from index 1 on are the
+        // second file's.
+        usize::from(followed.made[made].unit >= 1)
+    }
+
+    #[test]
+    fn a_method_that_may_be_the_library_s_or_the_system_s_is_left_undecided_and_said() {
+        let (followed, _) = run(&[(
+            "src/a.rs",
+            "use ed25519_compact::SecretKey;\n\nimpl Wrapper {\n    fn sign(&self, a: &[u8], b: Option<Noise>) -> Vec<u8> {\n        vec![]\n    }\n}\n\nfn f(x: &Thing, a: &[u8]) -> Vec<u8> {\n    x.sign(a, None).to_vec()\n}\n",
+        )]);
+        assert!(followed.made.is_empty());
+        assert_eq!(followed.undecided.len(), 1);
+        assert_eq!(followed.undecided[0].line, 10);
+        assert!(followed.undecided[0]
+            .note
+            .contains("or the system's own Wrapper::sign"));
     }
 
     #[test]

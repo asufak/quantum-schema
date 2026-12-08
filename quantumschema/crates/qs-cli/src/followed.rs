@@ -2,6 +2,7 @@
 //! that makes each object, each place it was followed to, and each place
 //! it was lost.
 
+use crate::follow::object_word;
 use crate::{follow, Inventory, Made, Program, Sink, Sources, Unit};
 use qs_data::{default_limits, sources as source_table};
 use qs_model::{
@@ -19,15 +20,9 @@ pub struct FollowSummary {
     pub reached: u64,
     /// Places it was lost.
     pub lost: u64,
-}
-
-fn object_word(object: qs_model::Object) -> &'static str {
-    match object {
-        qs_model::Object::PublicKey => "public key",
-        qs_model::Object::PrivateKey => "private key",
-        qs_model::Object::Signature => "signature",
-        _ => "object",
-    }
+    /// Calls that may make one, where the library's method could not be
+    /// told from one of the system's own.
+    pub undecided: u64,
 }
 
 /// The system's functions outside test code, with each file's imports.
@@ -196,6 +191,15 @@ pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSu
                 evidence: Evidence::from_table(),
             });
         }
+    }
+
+    for undecided in &followed.undecided {
+        summary.undecided += 1;
+        inventory.add_stop(
+            StopReason::NotAttempted,
+            sources.locate(path(undecided.unit), undecided.line, undecided.line),
+            undecided.note.clone(),
+        );
     }
 
     for lost in &followed.lost {
