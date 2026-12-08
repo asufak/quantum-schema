@@ -13,6 +13,18 @@ pub struct FeatureGate {
     pub feature: String,
     /// Whether that feature is on by default.
     pub in_default: bool,
+    /// Versions at which the manifests were read to confirm this row.
+    #[serde(default)]
+    pub verified_versions: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+impl FeatureGate {
+    /// Whether the row was confirmed for this version of the gated package.
+    pub fn verified_for(&self, version: &str) -> bool {
+        self.verified_versions.iter().any(|v| v == version)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,6 +61,17 @@ mod tests {
             ("sqlx", "mysql")
         );
         assert!(!gate.in_default);
+        assert!(gate.verified_for("0.8.6") && gate.source.is_some());
+        assert!(!gate.verified_for("0.7.4"));
+    }
+
+    #[test]
+    fn the_sqlite_row_is_known_to_be_incomplete_and_is_not_verified() {
+        assert!(feature_gates()
+            .for_package("sqlx-sqlite")
+            .unwrap()
+            .verified_versions
+            .is_empty());
     }
 
     #[test]
