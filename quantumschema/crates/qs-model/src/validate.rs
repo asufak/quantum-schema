@@ -4,7 +4,7 @@
 //! (PQ-Trace 4.4: "a coverage statement whose numbers do not add up is
 //! invalid").
 
-use crate::{Examined, LedgerTotals, Record};
+use crate::{impact_class_names, Examined, LedgerTotals, Record, Status, StatusCounts};
 use std::collections::BTreeSet;
 
 /// Runs every check and returns one message per problem found.
@@ -14,6 +14,8 @@ pub fn validate(record: &Record) -> Vec<String> {
     check_header(record, &mut problems);
     check_ledger(record, &mut problems);
     check_references(record, &mut problems);
+    check_statuses(record, &mut problems);
+    check_impact_classes(record, &mut problems);
     problems
 }
 
@@ -149,6 +151,91 @@ fn check_references(record: &Record, problems: &mut Vec<String>) {
             if !uses.contains(use_id.as_str()) {
                 problems.push(format!("stop {}: unknown use {use_id}", stop.id));
             }
+        }
+    }
+}
+
+/// The rules of PQ-Trace 4.2 that a record can be held to.
+fn check_statuses(record: &Record, problems: &mut Vec<String>) {
+    let mut counted = StatusCounts::default();
+    for finding in &record.findings {
+        match finding.status {
+            Status::Provisional => {
+                counted.provisional += 1;
+                if !finding.assumptions.is_empty() {
+                    problems.push(format!(
+                        "finding {}: provisional but lists assumptions; it should be conditional",
+                        finding.id
+                    ));
+                }
+                if finding.lines_to_read.is_empty() {
+                    problems.push(format!(
+                        "finding {}: provisional but names no lines to read",
+                        finding.id
+                    ));
+                }
+            }
+            Status::Conditional => {
+                counted.conditional += 1;
+                if finding.assumptions.is_empty() {
+                    problems.push(format!(
+                        "finding {}: conditional but lists no assumption",
+                        finding.id
+                    ));
+                }
+            }
+            Status::Unresolved => counted.unresolved += 1,
+            Status::Contradictory => {
+                counted.contradictory += 1;
+                if finding.constraints.len() < 2 {
+                    problems.push(format!(
+                        "finding {}: contradictory but gives only one side",
+                        finding.id
+                    ));
+                }
+            }
+            Status::NoImpactFoundProvisional => counted.no_impact_found += 1,
+        }
+    }
+    let stated = record.coverage.findings_by_status;
+    if stated.established != 0 {
+        problems.push(
+            "coverage: a record cannot contain established findings; only a person's check can establish one"
+                .to_string(),
+        );
+    }
+    if stated != counted {
+        problems.push(format!(
+            "coverage: findings by status say {stated:?} but the findings count as {counted:?}"
+        ));
+    }
+    if record.coverage.incidental_count != record.incidental.len() as u64 {
+        problems.push(format!(
+            "coverage: incidental_count is {} but {} are listed",
+            record.coverage.incidental_count,
+            record.incidental.len()
+        ));
+    }
+}
+
+fn check_impact_classes(record: &Record, problems: &mut Vec<String>) {
+    let mut listed: Vec<String> = record
+        .impact_classes
+        .iter()
+        .map(|c| c.class.clone())
+        .collect();
+    listed.sort();
+    let mut expected = impact_class_names();
+    expected.sort();
+    if listed != expected {
+        problems.push(
+            "impact_classes: all fourteen classes must be listed exactly once, each checked, not applicable or deferred"
+                .to_string(),
+        );
+    }
+    for entry in &record.impact_classes {
+        if entry.reason.trim().is_empty() {
+            problems.push(format!("impact class {}: no reason given", entry.class));
         }
     }
 }
