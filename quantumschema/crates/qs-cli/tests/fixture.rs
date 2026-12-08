@@ -196,7 +196,16 @@ mod length_leads {
 
     #[test]
     fn a_lead_never_becomes_a_finding_on_its_own() {
-        assert!(record().findings.is_empty());
+        let record = record();
+        let line = line_of(FILE, "PLANT:len-64");
+        let lines_with_findings: Vec<u32> = record
+            .findings
+            .iter()
+            .flat_map(|f| f.lines_to_read.iter())
+            .filter(|l| l.file == FILE)
+            .map(|l| l.line_start)
+            .collect();
+        assert!(!lines_with_findings.contains(&line));
     }
 }
 
@@ -513,5 +522,140 @@ mod urls {
         let record = record();
         no_site_at(&record, FILE, "NEAR:url-not-a-key");
         no_site_at(&record, FILE, "NEAR:not-a-url");
+    }
+}
+
+mod findings {
+    use super::*;
+    use qs_model::{ClassState, Status, StopReason};
+
+    fn finding_at<'a>(record: &'a Record, file: &str, marker: &str) -> Vec<&'a qs_model::Finding> {
+        let line = line_of(file, marker);
+        let sites: Vec<&str> = record
+            .sites
+            .iter()
+            .filter(|s| {
+                s.location.file == file
+                    && s.location.line_start <= line
+                    && line <= s.location.line_end
+            })
+            .map(|s| s.id.as_str())
+            .collect();
+        record
+            .findings
+            .iter()
+            .filter(|f| sites.contains(&f.site.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn a_fixed_size_parse_is_a_conditional_finding_with_its_arithmetic() {
+        let record = record();
+        let found = finding_at(&record, "src/verify.rs", "PLANT:sig-parse");
+        assert_eq!(found.len(), 1);
+        let f = found[0];
+        assert_eq!(f.status, Status::Conditional);
+        assert_eq!(
+            (f.sizes[0].before, f.sizes[0].after, f.sizes[0].margin),
+            (128, 4840, -4712)
+        );
+        assert!(f.arithmetic.contains("Margin 128 - 4,840 = -4,712."));
+        assert!(!f.assumptions.is_empty());
+        assert!(f.use_id.is_some());
+    }
+
+    #[test]
+    fn the_postgresql_key_borrows_size_and_encoding_from_the_parse_sites() {
+        let record = record();
+        let found = finding_at(&record, "src/store_postgres.rs", "PLANT:pg-primary-key");
+        assert_eq!(found.len(), 1);
+        let f = found[0];
+        assert_eq!(
+            (f.sizes[0].before, f.sizes[0].after, f.sizes[0].margin),
+            (80, 2640, 64)
+        );
+        assert_eq!(f.sizes[0].violated, Some(false));
+        assert!(f
+            .assumptions
+            .iter()
+            .any(|a| a.contains("Found by name and not traced")));
+        assert!(f.assumptions.iter().any(|a| a.contains("parsed at")));
+        assert_eq!(f.use_id, None);
+    }
+
+    #[test]
+    fn the_url_gets_one_finding_per_limit() {
+        let record = record();
+        let found = finding_at(&record, "src/pages.rs", "PLANT:url-key");
+        let margins: Vec<i64> = found.iter().map(|f| f.sizes[0].margin).collect();
+        assert_eq!(margins, [-640, 5360]);
+        assert!(found.iter().all(|f| f.impact_class == "I4"));
+    }
+
+    #[test]
+    fn code_and_configuration_disagreeing_is_contradictory() {
+        let record = record();
+        let found = finding_at(&record, "src/config.rs", "PLANT:code-limit");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].status, Status::Contradictory);
+        assert_eq!(found[0].constraints.len(), 2);
+        assert_eq!(record.coverage.findings_by_status.contradictory, 1);
+    }
+
+    #[test]
+    fn a_limit_with_one_value_is_a_stop_for_tracing_and_not_a_finding() {
+        let record = record();
+        assert!(finding_at(&record, "src/config.rs", "PLANT:const-limit").is_empty());
+        let line = line_of("src/config.rs", "PLANT:const-limit");
+        assert!(record.stops.iter().any(|s| {
+            s.reason == StopReason::GenericContainer
+                && s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == "src/config.rs" && l.line_start == line)
+        }));
+    }
+
+    #[test]
+    fn sites_without_a_limit_have_no_finding() {
+        let record = record();
+        assert!(finding_at(&record, "src/store_sqlite.rs", "PLANT:sqlite-index").is_empty());
+        assert!(finding_at(&record, "src/store_postgres.rs", "PLANT:pg-hash-index").is_empty());
+    }
+
+    #[test]
+    fn nothing_is_established_and_the_counts_match() {
+        let record = record();
+        let counts = record.coverage.findings_by_status;
+        assert_eq!(counts.established, 0);
+        assert_eq!(
+            counts.provisional
+                + counts.conditional
+                + counts.unresolved
+                + counts.contradictory
+                + counts.no_impact_found,
+            record.findings.len() as u64
+        );
+    }
+
+    #[test]
+    fn classes_the_engine_does_not_check_are_deferred_with_a_reason() {
+        let record = record();
+        let state = |class: &str| {
+            record
+                .impact_classes
+                .iter()
+                .find(|c| c.class == class)
+                .unwrap()
+                .state
+        };
+        for class in ["I1", "I3", "I4"] {
+            assert_eq!(state(class), ClassState::Checked, "{class}");
+        }
+        for class in [
+            "I2", "I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I13", "I14",
+        ] {
+            assert_eq!(state(class), ClassState::Deferred, "{class}");
+        }
+        assert!(record.impact_classes.iter().all(|c| !c.reason.is_empty()));
     }
 }

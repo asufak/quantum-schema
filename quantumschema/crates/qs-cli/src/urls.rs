@@ -55,8 +55,9 @@ pub fn query_parameters(text: &str) -> Vec<QueryParameter> {
     found
 }
 
-/// The text around an offset, on one line, for the record.
-fn excerpt(text: &str, offset: usize) -> String {
+/// The URL text around a parameter, on one line, and how many characters
+/// of it come before the placeholder: `/account?pubkey=` is 16.
+fn excerpt(text: &str, offset: usize) -> (String, u64) {
     let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
     let line_end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
     let from = text[line_start..offset]
@@ -65,7 +66,11 @@ fn excerpt(text: &str, offset: usize) -> String {
     let to = text[offset..line_end]
         .find(|c: char| c.is_whitespace() || c == '>' || c == '"' || c == '\'')
         .map_or(line_end, |i| offset + i);
-    text[from..to].chars().take(80).collect()
+    let before_value = text[offset..to].find('=').map_or(to, |i| offset + i + 1);
+    (
+        text[from..to].chars().take(80).collect(),
+        text[from..before_value].chars().count() as u64,
+    )
 }
 
 /// Records a site for every query parameter that is named for a
@@ -90,6 +95,7 @@ pub fn detect_url_sites(sources: &Sources, inventory: &mut Inventory) -> u64 {
                     continue;
                 };
                 count += 1;
+                let (shown, prefix) = excerpt(&literal.source, parameter.offset);
                 let site = inventory.add_site(Site {
                     id: String::new(),
                     use_id: None,
@@ -101,11 +107,12 @@ pub fn detect_url_sites(sources: &Sources, inventory: &mut Inventory) -> u64 {
                     location,
                     action: Action::Embed,
                     encoding: Encoding::Unknown,
-                    multiplicity: Multiplicity::single(),
-                    enclosing: Some(format!(
-                        "URL query string: {}",
-                        excerpt(&literal.source, parameter.offset)
-                    )),
+                    // The path and query written before the key are added to it.
+                    multiplicity: Multiplicity {
+                        overhead_per_entry: Some(prefix),
+                        ..Multiplicity::single()
+                    },
+                    enclosing: Some(format!("URL query string: {shown}")),
                     evidence: Evidence::located(),
                 });
                 for row in &limits {
@@ -143,7 +150,7 @@ mod tests {
         assert_eq!(names(text), ["pubkey"]);
         assert_eq!(
             excerpt(text, query_parameters(text)[0].offset),
-            "/account?pubkey={}"
+            ("/account?pubkey={}".to_string(), 16)
         );
     }
 

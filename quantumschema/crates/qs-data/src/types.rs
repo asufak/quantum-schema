@@ -52,6 +52,11 @@ pub struct KnownTypeTable {
 }
 
 impl KnownTypeTable {
+    /// The row with a given id, as recorded in a constraint.
+    pub fn by_row_id(&self, id: &str) -> Option<&KnownType> {
+        self.types.iter().find(|row| row.row_id() == id)
+    }
+
     /// Finds the row for a path as it appears in source with imports
     /// expanded, for example `secp256k1::schnorr::Signature::from_str`.
     pub fn match_path(&self, path: &str) -> Option<&KnownType> {
@@ -106,6 +111,15 @@ mod tests {
             .unwrap();
         assert_eq!(short.row_id(), long.row_id());
         assert_eq!(short.accepted_length(), Some((64, Unit::Characters)));
+    }
+
+    #[test]
+    fn a_row_is_found_again_by_its_id() {
+        let t = known_types();
+        for row in &t.types {
+            assert_eq!(t.by_row_id(&row.row_id()).unwrap().row_id(), row.row_id());
+        }
+        assert!(t.by_row_id("no/such/row").is_none());
     }
 
     #[test]

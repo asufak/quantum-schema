@@ -18,6 +18,7 @@ qs-ledger = { path = "../qs-ledger" }
 qs-inventory = { path = "../qs-inventory" }
 qs-rust = { path = "../qs-rust" }
 qs-schema = { path = "../qs-schema" }
+qs-calc = { path = "../qs-calc" }
 clap.workspace = true
 serde_json.workspace = true
 

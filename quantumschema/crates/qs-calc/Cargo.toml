@@ -1,0 +1,15 @@
+[package]
+name = "qs-calc"
+description = "The arithmetic of PQ-Trace stage 6: sizes, margins and findings."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+qs-model = { path = "../qs-model" }
+qs-data = { path = "../qs-data" }
+
+[lints]
+workspace = true
