@@ -374,18 +374,46 @@ fn a3_the_two_values_of_the_event_size_limit_are_contradictory() {
 }
 
 #[test]
-fn a4_a5_capacity_under_the_event_and_message_limits_is_a_stop() {
-    // How many p tags or authors fit needs what is inside the event to be
-    // traced. Version 0.1 says so with a stop and computes nothing.
+fn a4_p_tags_per_event_are_still_only_a_stop() {
+    // Nothing in the relay's code says that a tag holds a key: that is
+    // the protocol's rule. Without it the engine cannot count p tags.
     let Some(path) = relay() else { return };
     let record = record(&path);
     for line in [328, 329, 330] {
         assert!(stop_at(&record, "src/config.rs", line), "line {line}");
     }
+    assert!(!record.stops.iter().any(|s| s.note.contains("2,633")));
     assert!(!record
         .findings
         .iter()
-        .any(|f| f.arithmetic.contains("2,633") || f.arithmetic.contains("2,627")));
+        .any(|f| f.arithmetic.contains("2,633")));
+}
+
+#[test]
+fn a5_authors_per_request_are_counted_in_a_stop_not_a_finding() {
+    // The list is traced to the event key and the entry cost computed.
+    // Which limit bounds a subscription request is not traced, so the
+    // figure both pilot assessors gave, 99, appears with that condition.
+    let Some(path) = relay() else { return };
+    let record = record(&path);
+    let stop = record
+        .stops
+        .iter()
+        .find(|s| {
+            s.location
+                .as_ref()
+                .is_some_and(|l| l.file == "src/subscription.rs" && l.line_start == 53)
+        })
+        .expect("a stop at the authors field");
+    assert!(stop.note.contains("2,624 + 3 = 2,627 with ML-DSA-44"));
+    assert!(stop
+        .note
+        .contains("under 262,144 bytes (S-5, S-6, S-7): 3,912 today, 99 with ML-DSA-44"));
+    assert!(stop.note.contains("so this is not a finding"));
+    assert!(!record
+        .findings
+        .iter()
+        .any(|f| f.arithmetic.contains("2,627")));
 }
 
 #[test]

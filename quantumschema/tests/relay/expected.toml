@@ -64,6 +64,9 @@ per_entry_after = 2633
 fits_at_262144 = 96
 fits_at_131072 = 46
 needs_tracing = true
+# Sprint 4: still a stop. The relay's code does not say that a tag holds a
+# key; that is the protocol's rule (NIP-02). Needs a hint or a protocol table.
+needs_protocol_knowledge = true
 
 [[test]]
 id = "A5"
@@ -71,6 +74,12 @@ what = "Authors per subscription request"
 per_entry_after = 2627
 fits_at_262144 = 99
 needs_tracing = true
+# Sprint 4: the list is traced to the event key without a hint, and 2627 and
+# 99 are computed. They are reported in a stop at src/subscription.rs:53,
+# because which limit bounds a request is not traced yet.
+reported_as = "stop"
+stop_file = "src/subscription.rs"
+stop_line = 53
 
 [[test]]
 id = "A6"

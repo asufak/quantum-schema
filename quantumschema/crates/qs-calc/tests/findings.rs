@@ -365,6 +365,82 @@ fn a3_two_values_for_one_limit() {
     assert_eq!(f.lines_to_read.len(), 2);
 }
 
+/// A list of keys whose bound is not known, as tracing records one.
+fn key_list(id: &str) -> Site {
+    Site {
+        multiplicity: Multiplicity {
+            per_item: 1,
+            collection: Some("authors".into()),
+            overhead_per_entry: Some(3),
+            bounded_by: BoundedBy::Unknown,
+        },
+        ..site(id, Object::PublicKey, Action::Transport, Encoding::Hex)
+    }
+}
+
+#[test]
+fn a5_authors_under_a_limit_are_counted_in_a_stop_not_a_finding() {
+    let (mut sites, mut constraints) = parses();
+    sites.push(named("S-3", Object::Container, Action::Validate));
+    sites.push(named("S-4", Object::Container, Action::Validate));
+    sites.push(key_list("S-5"));
+    constraints.push(stated(
+        "C-3",
+        "S-3",
+        262_144,
+        ConstraintSource::Code,
+        "src/config.rs",
+        329,
+    ));
+    constraints.push(stated(
+        "C-4",
+        "S-4",
+        262_144,
+        ConstraintSource::Code,
+        "src/config.rs",
+        330,
+    ));
+    let out = build_findings(&sites, &constraints, &target());
+    assert!(!out.findings.iter().any(|f| f.site == "S-5"));
+    let stop = out
+        .stops
+        .iter()
+        .find(|s| s.reason == StopReason::NotAttempted)
+        .expect("a stop for the list");
+    let note = &stop.note;
+    assert!(
+        note.contains("List authors holds public keys (S-5)"),
+        "{note}"
+    );
+    assert!(
+        note.contains("An entry is 64 + 3 = 67 today, 2,624 + 3 = 2,627 with ML-DSA-44"),
+        "{note}"
+    );
+    assert!(note.contains("so this is not a finding"));
+    // Both pilot assessors: 99 authors fit at ML-DSA-44.
+    assert!(
+        note.contains("under 262,144 bytes (S-3, S-4): 3,912 today, 99 with ML-DSA-44, 67 with ML-DSA-65, 50 with ML-DSA-87"),
+        "{note}"
+    );
+}
+
+#[test]
+fn a_list_with_no_limit_in_sight_or_no_known_entry_cost_says_only_what_it_can() {
+    let (mut sites, constraints) = parses();
+    sites.push(key_list("S-5"));
+    let out = build_findings(&sites, &constraints, &target());
+    assert!(out.stops[0].note.contains("No byte limit was found"));
+
+    // How entries are written out is not known: no arithmetic is offered.
+    let mut unknown = key_list("S-6");
+    unknown.multiplicity.overhead_per_entry = None;
+    let (mut sites, constraints) = parses();
+    sites.push(unknown);
+    assert!(build_findings(&sites, &constraints, &target())
+        .stops
+        .is_empty());
+}
+
 #[test]
 fn a_limit_whose_contents_are_not_traced_is_a_stop() {
     let container = named("S-1", Object::Container, Action::Validate);
