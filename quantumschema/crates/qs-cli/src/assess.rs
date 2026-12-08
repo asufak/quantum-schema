@@ -52,8 +52,15 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let urls = crate::detect_url_sites(&sources, &mut inventory);
     // Last, so that the sites found without tracing keep their numbers.
     let fields = crate::detect_field_sites(&sources, &mut inventory);
-    let columns = crate::link_values_to_columns(&fields.placed, &mut inventory);
     let protocol_sites = crate::detect_protocol_sites(&sources, &mut inventory);
+    let values = crate::detect_protocol_value_uses(&sources, &mut inventory);
+    let placed: Vec<crate::PlacedValue> = fields
+        .placed
+        .iter()
+        .chain(&values.placed)
+        .cloned()
+        .collect();
+    let columns = crate::link_values_to_columns(&placed, &mut inventory);
     let limit_links = crate::link_limits_to_lists(&sources, &mut inventory);
     let detected = Detected {
         parses,
@@ -63,6 +70,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         sql,
         fields,
         columns,
+        values,
         protocol_sites,
         limit_links,
     };
@@ -252,13 +260,14 @@ struct Detected {
     sql: crate::SqlSummary,
     fields: crate::FieldSummary,
     columns: crate::ColumnSummary,
+    values: crate::ValueSummary,
     protocol_sites: u64,
     limit_links: u64,
 }
 
 fn source_note(source: &SourceSummary, detected: &Detected) -> String {
     format!(
-        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}; {} of them go to a column the query's text names, which tied {} indexed columns not named for a key and confirmed {} that are); structs with the fields of a message in the protocol table ({} lists taken to hold keys by the protocol's rule); length checks tied to a limit and to a list inside the checked message ({} limits tied). Nothing else was read from them",
+        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}; {} of them go to a column the query's text names, which tied {} indexed columns not named for a key and confirmed {} that are); structs with the fields of a message in the protocol table ({} lists taken to hold keys by the protocol's rule; {} places where the value of an entry is put to use, {} more passed over because a value of that form cannot be decoded as the code does); length checks tied to a limit and to a list inside the checked message ({} limits tied). Nothing else was read from them",
         source.files_searched,
         source.files_not_parsed,
         source.references,
@@ -279,6 +288,8 @@ fn source_note(source: &SourceSummary, detected: &Detected) -> String {
         detected.columns.found,
         detected.columns.confirmed,
         detected.protocol_sites,
+        detected.values.used,
+        detected.values.cannot_reach,
         detected.limit_links
     )
 }

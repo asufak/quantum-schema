@@ -7,9 +7,12 @@
 //! all the fields the table names; that is recognition by name, and every
 //! site made here says so.
 
-use crate::{Inventory, Sources};
+use crate::fields::{column_of, system_functions};
+use crate::{Inventory, PlacedValue, Sources};
 use qs_data::protocols;
-use qs_model::{Action, BoundedBy, Evidence, Multiplicity, Site};
+use qs_model::{Action, BoundedBy, Encoding, Evidence, Multiplicity, Site};
+use qs_rust::{Origin, UseKind};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Records a list site for each entry of each protocol message found among
 /// the system's structs. Returns how many.
@@ -94,4 +97,146 @@ pub fn detect_protocol_sites(sources: &Sources, inventory: &mut Inventory) -> u6
         }
     }
     count
+}
+
+/// Counts for the coverage statement.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ValueSummary {
+    /// Sites recorded where a value the protocol table describes is used.
+    pub used: u64,
+    /// Uses passed over because the value, as the table describes it,
+    /// cannot go through what the code does to it on the way.
+    pub cannot_reach: u64,
+    /// Of the sites, the query parameters whose column was worked out.
+    pub placed: Vec<PlacedValue>,
+}
+
+/// Follows what the protocol table says stands at a position of an entry
+/// (the value of a tag) to where the code binds it to a query, logs it or
+/// formats it. One site for each kind of value the table has a row for.
+///
+/// The code does not look at which tag it is handling, and the engine
+/// does not evaluate the conditions around a use. Every site says so.
+pub fn detect_protocol_value_uses(sources: &Sources, inventory: &mut Inventory) -> ValueSummary {
+    let mut summary = ValueSummary::default();
+    // Which protocol each of the system's structs is taken to be.
+    let mut recognised = BTreeMap::new();
+    for (path, file) in &sources.files {
+        for definition in file.parsed.structs() {
+            if sources.is_test_code(path, definition.line) {
+                continue;
+            }
+            for protocol in &protocols().protocols {
+                if protocol.recognises(definition.fields.iter().map(|f| f.name.as_str())) {
+                    recognised.insert(definition.name.clone(), protocol);
+                }
+            }
+        }
+    }
+    if recognised.is_empty() {
+        return summary;
+    }
+    let mut seen = BTreeSet::new();
+    for (path, function) in system_functions(sources) {
+        for used in &function.used {
+            let Origin::Part {
+                owner,
+                name,
+                position,
+            } = &used.origin
+            else {
+                continue;
+            };
+            let Some(protocol) = recognised.get(owner) else {
+                continue;
+            };
+            for value in protocol
+                .values
+                .iter()
+                .filter(|v| &v.list_field == name && v.position == *position)
+            {
+                if !seen.insert((path.to_string(), used.line, used.kind, value.id.clone())) {
+                    continue;
+                }
+                // Decoding hex gives the raw object, and only a value that
+                // is the object alone can be decoded.
+                let decoded = used.through.iter().any(|t| t == "hex::decode");
+                if decoded && !(value.is_whole() && value.encoding == Encoding::Hex) {
+                    summary.cannot_reach += 1;
+                    continue;
+                }
+                let Some(location) = sources.locate(path, used.line, used.line) else {
+                    continue;
+                };
+                let (action, what) = match used.kind {
+                    UseKind::QueryParameter => (Action::Transport, "parameter of a database query"),
+                    UseKind::Logged => (Action::Log, "log line"),
+                    UseKind::Formatted => (Action::Embed, "formatted text"),
+                };
+                let through = if used.through.is_empty() {
+                    String::new()
+                } else {
+                    format!(", after {}", used.through.join(", then "))
+                };
+                let form = if value.is_whole() {
+                    "the object and nothing else".to_string()
+                } else {
+                    format!(
+                        "the object inside a longer text, at its shortest {}…{}{}",
+                        value.before,
+                        value.after,
+                        value
+                            .longer
+                            .as_ref()
+                            .map_or(String::new(), |l| format!(". {l}"))
+                    )
+                };
+                let (column_note, placed) = column_of(used, path);
+                let enclosing = format!("field of {owner}");
+                let use_id = inventory
+                    .sites
+                    .iter()
+                    .find(|s| {
+                        s.object == value.object
+                            && s.enclosing.as_deref() == Some(enclosing.as_str())
+                    })
+                    .and_then(|s| s.use_id.clone());
+                summary.used += 1;
+                let site = inventory.add_site(Site {
+                    id: String::new(),
+                    use_id,
+                    basis: Some(format!(
+                        "Protocol table: {owner} has the fields of a {} (row {}). Position {position} of an entry of {name} may be the {}: {form} (row {}, {}). It is used here{through}.{column_note} The code does not look at which kind of entry it has, and conditions around this line were not evaluated: whether this kind of value reaches it was not checked",
+                        protocol.name,
+                        protocol.id,
+                        value.what,
+                        value.id,
+                        if value.verified { "read in its source" } else { "not verified" },
+                    )),
+                    object: value.object,
+                    subject: Some(format!("{owner}.{name}, position {position} of an entry: {}", value.what)),
+                    location,
+                    action,
+                    encoding: if decoded { Encoding::Raw } else { value.encoding },
+                    multiplicity: Multiplicity {
+                        overhead_per_entry: (value.extra() > 0).then(|| value.extra()),
+                        ..Multiplicity::single()
+                    },
+                    enclosing: Some(what.to_string()),
+                    evidence: Evidence::located(),
+                });
+                if let Some((table, column, written)) = placed {
+                    summary.placed.push(PlacedValue {
+                        site,
+                        path: path.to_string(),
+                        line: used.line,
+                        table,
+                        column,
+                        written,
+                    });
+                }
+            }
+        }
+    }
+    summary
 }

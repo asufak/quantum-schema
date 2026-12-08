@@ -112,11 +112,20 @@ what = "PostgreSQL text tag index: a composite tag embedding the key"
 files = ["src/repo/postgres.rs", "src/repo/postgres_migration.rs"]
 flagged_at = "ML-DSA-44"
 needs_tracing = true
-# Version 0.1 reported neither a site nor a stop here: the column is named
-# "value" and nothing is traced to it. Since sprint 4 the index is a stop.
-# It becomes a finding when tracing ties a key to the column.
+# Version 0.1 reported neither a site nor a stop here. Since sprint 6 it is
+# a conditional finding at postgres_migration.rs:124: the value of an a tag
+# (protocol table) is followed to the bind at postgres.rs:196 and from the
+# query's text to column value. Counted at its shortest, "0:<key>:":
+# 2,640 bytes, 64 to spare. The second pilot assessor counted
+# "30023:<key>:": 2,648, 56 to spare. A real d value takes that room.
+# Not reported: the unique constraint over (event_id, name, value,
+# value_hex) added by ALTER TABLE at line 255, where 16 bytes are left.
 reported_in_0_1 = false
-stop_at_line = 124
+reported_as = "finding"
+finding_line = 124
+entry_after = 2640
+margin = 64
+status = "conditional"
 
 [[test]]
 id = "A8"

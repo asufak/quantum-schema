@@ -29,6 +29,16 @@ CREATE TABLE "mention" (
 CREATE INDEX mention_target_idx ON mention (target); -- PLANT:pg-index-traced
 CREATE INDEX mention_note_idx ON mention (note); -- NEAR:pg-index-nothing-traced-to
 "#,
+        r#"
+-- The values of a note's tags, as text or decoded from hex.
+CREATE TABLE "label" (
+    note_id bytea NOT NULL,
+    value bytea,
+    value_hex bytea
+);
+CREATE INDEX label_value_idx ON label (value); -- PLANT:pg-index-tag-value
+CREATE INDEX label_value_hex_idx ON label (value_hex); -- PLANT:pg-index-tag-value-hex
+"#,
     ]
 }
 

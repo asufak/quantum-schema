@@ -58,6 +58,56 @@ pub struct PlacedValue {
     pub written: bool,
 }
 
+/// Which column a bound value goes to, when the query's text is at the
+/// head of the chain and in a form that is read: a sentence for the
+/// site, and the table, the column and whether the value is written.
+pub(crate) fn column_of(
+    used: &qs_rust::Used,
+    path: &str,
+) -> (String, Option<(String, String, bool)>) {
+    let Some(query) = (used.kind == UseKind::QueryParameter).then_some(&used.query) else {
+        return (String::new(), None);
+    };
+    let Some(query) = query else {
+        return (
+            " The query is built in pieces; which column the parameter goes to was not worked out."
+                .to_string(),
+            None,
+        );
+    };
+    let Some((sql, sql_line)) = &query.sql else {
+        return (
+            " The text of the query is not where the value is bound, so which column the parameter goes to was not worked out.".to_string(),
+            None,
+        );
+    };
+    match qs_schema::placements(sql)
+        .into_iter()
+        .find(|p| p.position == query.position)
+    {
+        Some(p) => {
+            let written = p.placed == qs_schema::Placed::Inserted;
+            (
+                format!(
+                    " It is parameter {} of the query at {path}:{sql_line}, which {} column {} of table {}.",
+                    query.position,
+                    if written { "writes it to" } else { "compares it with" },
+                    p.column,
+                    p.table
+                ),
+                Some((p.table, p.column, written)),
+            )
+        }
+        None => (
+            format!(
+                " It is parameter {} of the query at {path}:{sql_line}; which column that is was not worked out from the query's text.",
+                query.position
+            ),
+            None,
+        ),
+    }
+}
+
 /// A type's name and a field's name.
 type FieldName = (String, String);
 
@@ -459,41 +509,7 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
             } else {
                 format!(", after {}", used.through.join(", then "))
             };
-            // Which column a bound value goes to, when the query's text
-            // is at the head of the chain and in a form that is read.
-            let mut placed = None;
-            let column_note = match (used.kind, &used.query) {
-                (UseKind::QueryParameter, Some(query)) => match &query.sql {
-                    Some((sql, sql_line)) => {
-                        match qs_schema::placements(sql)
-                            .into_iter()
-                            .find(|p| p.position == query.position)
-                        {
-                            Some(p) => {
-                                let written = p.placed == qs_schema::Placed::Inserted;
-                                let note = format!(
-                                    " It is parameter {} of the query at {path}:{sql_line}, which {} column {} of table {}.",
-                                    query.position,
-                                    if written { "writes it to" } else { "compares it with" },
-                                    p.column,
-                                    p.table
-                                );
-                                placed = Some((p.table, p.column, written));
-                                note
-                            }
-                            None => format!(
-                                " It is parameter {} of the query at {path}:{sql_line}; which column that is was not worked out from the query's text.",
-                                query.position
-                            ),
-                        }
-                    }
-                    None => " The text of the query is not where the value is bound, so which column the parameter goes to was not worked out.".to_string(),
-                },
-                (UseKind::QueryParameter, None) => {
-                    " The query is built in pieces; which column the parameter goes to was not worked out.".to_string()
-                }
-                _ => String::new(),
-            };
+            let (column_note, placed) = column_of(used, path);
             summary.used += 1;
             let site = inventory.add_site(Site {
                 id: String::new(),
