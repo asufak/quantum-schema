@@ -177,8 +177,8 @@ fn a1_the_signature_and_key_parses_are_fixed_size_sites() {
             .iter()
             .find(|c| c.site == site.id)
             .unwrap();
-        // The row is unverified, so the finding built on it will be conditional.
-        assert_eq!(c.table_row_verified, Some(false));
+        // The relay locks secp256k1 0.21.3, the version the row was read at.
+        assert_eq!(c.table_row_verified, Some(true));
     }
 }
 
@@ -332,7 +332,9 @@ fn a1_margins_of_the_event_signature_and_key() {
     assert_eq!(sig.len(), 1);
     assert_eq!(sizes(sig[0])[0], ("ML-DSA-44", 128, 4840, -4712));
     assert_eq!(sig[0].status, Status::Conditional);
-    assert!(sig[0]
+    // The library row is verified for the locked version: it is no longer
+    // among the assumptions.
+    assert!(!sig[0]
         .assumptions
         .iter()
         .any(|a| a.contains("secp256k1/schnorr::Signature/from_str")));

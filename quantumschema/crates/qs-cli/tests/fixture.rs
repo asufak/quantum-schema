@@ -98,7 +98,8 @@ mod fixed_size_parses {
             c.table_row.as_deref(),
             Some("secp256k1/schnorr::Signature/from_str")
         );
-        assert_eq!(c.table_row_verified, Some(false));
+        // The fixture locks secp256k1 0.21.3, the version the row was read at.
+        assert_eq!(c.table_row_verified, Some(true));
     }
 
     #[test]

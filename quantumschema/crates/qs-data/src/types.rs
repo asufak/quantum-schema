@@ -20,7 +20,12 @@ pub struct KnownType {
     pub encoding: Encoding,
     /// Size of the object the function accepts.
     pub bytes: u64,
-    pub verified: bool,
+    /// Versions of the crate whose source was read to confirm this row.
+    /// A library can change what a function accepts, so a row is verified
+    /// for those versions and no others.
+    #[serde(default)]
+    pub verified_versions: Vec<String>,
+    /// Where in the crate it was read, once verified for any version.
     #[serde(default)]
     pub source: Option<String>,
 }
@@ -29,6 +34,11 @@ impl KnownType {
     /// Stable id of the row, recorded in every constraint that uses it.
     pub fn row_id(&self) -> String {
         format!("{}/{}/{}", self.krate, self.types[0], self.function)
+    }
+
+    /// Whether the row was confirmed against this exact version of the crate.
+    pub fn verified_for(&self, version: &str) -> bool {
+        self.verified_versions.iter().any(|v| v == version)
     }
 
     /// The length the function accepts, in the unit its input is counted in:
@@ -99,7 +109,12 @@ mod tests {
         assert_eq!(row.row_id(), "secp256k1/schnorr::Signature/from_str");
         assert_eq!(row.object, Object::Signature);
         assert_eq!(row.accepted_length(), Some((128, Unit::Characters)));
-        assert!(!row.verified);
+        assert!(row.verified_for("0.21.3"));
+        assert!(
+            !row.verified_for("0.27.0"),
+            "another version is another source"
+        );
+        assert!(!row.verified_for("0.21"));
     }
 
     #[test]
@@ -146,7 +161,11 @@ mod tests {
     #[test]
     fn no_row_claims_to_be_verified_without_a_source() {
         for row in &known_types().types {
-            assert!(!row.verified || row.source.is_some(), "{}", row.row_id());
+            assert!(
+                row.verified_versions.is_empty() || row.source.is_some(),
+                "{}",
+                row.row_id()
+            );
         }
     }
 }
