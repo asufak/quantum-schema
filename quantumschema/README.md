@@ -47,6 +47,7 @@ cargo build --release
 ./target/release/quantumschema render <dir>
 ./target/release/quantumschema check <dir>
 ./target/release/quantumschema selftest <path-to-system> --target ML-DSA-44
+./target/release/quantumschema mcp <dir>
 ```
 
 `assess` writes into `<dir>`:
@@ -61,6 +62,31 @@ Fill in `decisions.toml`, then run `render` to write the documents again. `rende
 
 `check` exits 0 if the record is well-formed and adds up, 1 if not, 2 if it cannot be read. `selftest` prints which planted cases were found; `assess` runs it too unless `--no-selftest` is given.
 
+## Use from an assistant
+
+`quantumschema mcp <dir>` serves the record in `<dir>` over the Model Context Protocol, on standard input and output. An assistant that speaks the protocol can then answer questions about the assessment from the record itself.
+
+```
+{ "mcpServers": { "quantumschema": { "command": "/path/to/quantumschema", "args": ["mcp", "/path/to/dir"] } } }
+```
+
+| Tool | Gives |
+|---|---|
+| `record_summary` | System, revision, target, versions, counts |
+| `coverage` | Files read and not read, asset sources, blind spots, miss rate, completeness |
+| `list_findings` | One line per finding; filter by status, impact class, file |
+| `explain_finding` | One finding with its arithmetic, assumptions, lines to read, site, constraints, and the stops in the same file |
+| `list_stops` | Where the engine could not continue; filter by reason, file |
+| `list_sites` | Where objects and limits are; filter by file, object, action |
+| `inventory` | Uses of cryptography and the packages behind them |
+
+What the server does and does not do:
+
+- It reads `record.json` once, when it starts, and refuses a record that does not validate. It reads nothing else, writes nothing, and never touches the examined system. It does not run an assessment; that stays a command a person runs.
+- Every tool is declared read-only. An argument a tool does not know is refused, and a list that was cut says how many entries were left out.
+- **A record quotes the system it describes**: paths, names, code, SQL. Such text could be written to look like an instruction to the assistant. The server says that it is data, in the instructions it gives when a session starts and in a notice on every result. That lowers the risk and does not remove it: treat an assistant's account of a record from a system you do not trust as you would treat the system.
+- The transport is written here on `serde_json`: one JSON-RPC message per line, no batches. Protocol versions 2024-11-05, 2025-03-26 and 2025-06-18 are answered as asked; a client that asks for another is offered the newest of these.
+
 ## Layout
 
 | Crate | What |
@@ -73,7 +99,8 @@ Fill in `decisions.toml`, then run `render` to write the documents again. `rende
 | `qs-schema` | Reads `CREATE TABLE` and `CREATE INDEX`, and integer settings in configuration files |
 | `qs-calc` | Stage 6 arithmetic: sizes, margins, index entries, URLs, list capacity, findings |
 | `qs-report` | The five documents, from the record and `decisions.toml` |
-| `qs-cli` | The `quantumschema` command: `assess`, `render`, `check`, `selftest` |
+| `qs-mcp` | Serves a record to an assistant: JSON-RPC over standard input and output, and the tools |
+| `qs-cli` | The `quantumschema` command: `assess`, `render`, `check`, `selftest`, `mcp` |
 
 Before committing: `./check.sh` (format, lint with warnings as errors, tests).
 

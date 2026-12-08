@@ -51,6 +51,13 @@ enum Command {
         /// Directory that holds record.json.
         dir: PathBuf,
     },
+    /// Serve the record in an output directory to an assistant, over the
+    /// Model Context Protocol on standard input and output. Reads the
+    /// record once when it starts; examines nothing and writes nothing.
+    Mcp {
+        /// Directory that holds record.json.
+        dir: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -127,6 +134,24 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Command::Mcp { dir } => match qs_cli::read_record(&dir) {
+            Ok(record) => {
+                // Standard output carries the protocol and nothing else.
+                let server = qs_mcp::Server::new(record);
+                let stdin = std::io::stdin();
+                match server.serve(stdin.lock(), std::io::stdout().lock()) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        ExitCode::from(2)
+                    }
+                }
+            }
+            Err(message) => {
+                eprintln!("error: {message}");
+                ExitCode::from(2)
+            }
+        },
         Command::Check { dir } => match qs_cli::check_dir(&dir) {
             Ok(problems) if problems.is_empty() => {
                 println!("valid");
