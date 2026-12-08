@@ -23,8 +23,7 @@ encoding = "hex"
 before = 128
 after = 4840
 margin = -4712
-status = "conditional"      # rests on the known-types table row for secp256k1 schnorr::Signature
-status_when_row_verified = "provisional"
+status = "provisional"      # library row verified for secp256k1 0.21.3; sizes against FIPS 204
 
 [[test]]
 id = "A1b"
@@ -36,8 +35,7 @@ encoding = "hex"
 before = 64
 after = 2624
 margin = -2560
-status = "conditional"
-status_when_row_verified = "provisional"
+status = "provisional"
 
 [[test]]
 id = "A2"

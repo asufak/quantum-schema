@@ -1,11 +1,13 @@
 # Post-quantum object sizes in bytes. PQ-Trace Annex C.
 #
-# STATUS: written from general knowledge of FIPS 203, 204 and 205.
-# No row has been checked against the published standard. A finding that
+# STATUS: written from general knowledge of FIPS 203, 204 and 205, then
+# checked row by row. The three ML-DSA rows were read in FIPS 204, Table 2,
+# on 2026-12-08, by the assistant that wrote the engine, not by a second
+# person. The ML-KEM and SLH-DSA rows have not been checked. A finding that
 # uses an unverified row is Conditional. To verify a row, check it against
-# the standard, set verified = true and record the section in `source`.
+# the standard, set verified = true and record the table in `source`.
 
-version = "annex-c-unverified-2026-12-08"
+version = "annex-c-2-2026-12-08"
 
 [[algorithm]]
 name = "ML-KEM-512"
@@ -41,7 +43,8 @@ standard = "FIPS 204"
 public_key = 1312
 private_key = 2560
 signature = 2420
-verified = false
+verified = true
+source = 'FIPS 204, Table 2 "Sizes (in bytes) of keys and signatures of ML-DSA", page 16; NIST.FIPS.204.pdf from nvlpubs.nist.gov, sha256 57239b9f...6b6b'
 
 [[algorithm]]
 name = "ML-DSA-65"
@@ -50,7 +53,8 @@ standard = "FIPS 204"
 public_key = 1952
 private_key = 4032
 signature = 3309
-verified = false
+verified = true
+source = 'FIPS 204, Table 2 "Sizes (in bytes) of keys and signatures of ML-DSA", page 16; NIST.FIPS.204.pdf from nvlpubs.nist.gov, sha256 57239b9f...6b6b'
 
 [[algorithm]]
 name = "ML-DSA-87"
@@ -59,7 +63,8 @@ standard = "FIPS 204"
 public_key = 2592
 private_key = 4896
 signature = 4627
-verified = false
+verified = true
+source = 'FIPS 204, Table 2 "Sizes (in bytes) of keys and signatures of ML-DSA", page 16; NIST.FIPS.204.pdf from nvlpubs.nist.gov, sha256 57239b9f...6b6b'
 
 [[algorithm]]
 name = "SLH-DSA-128s"

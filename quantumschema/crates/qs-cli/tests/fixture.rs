@@ -550,18 +550,22 @@ mod findings {
     }
 
     #[test]
-    fn a_fixed_size_parse_is_a_conditional_finding_with_its_arithmetic() {
+    fn a_fixed_size_parse_is_a_provisional_finding_with_its_arithmetic() {
         let record = record();
         let found = finding_at(&record, "src/verify.rs", "PLANT:sig-parse");
         assert_eq!(found.len(), 1);
         let f = found[0];
-        assert_eq!(f.status, Status::Conditional);
+        // The library row is verified for the locked version and the
+        // ML-DSA sizes against FIPS 204: nothing is left to assume. It
+        // stays provisional until a person reads the line.
+        assert_eq!(f.status, Status::Provisional);
         assert_eq!(
             (f.sizes[0].before, f.sizes[0].after, f.sizes[0].margin),
             (128, 4840, -4712)
         );
         assert!(f.arithmetic.contains("Margin 128 - 4,840 = -4,712."));
-        assert!(!f.assumptions.is_empty());
+        assert!(f.assumptions.is_empty(), "{:#?}", f.assumptions);
+        assert!(!f.lines_to_read.is_empty());
         assert!(f.use_id.is_some());
     }
 

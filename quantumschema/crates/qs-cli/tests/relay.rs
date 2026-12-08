@@ -331,7 +331,9 @@ fn a1_margins_of_the_event_signature_and_key() {
     let sig = findings_at(&record, "src/event.rs", 360);
     assert_eq!(sig.len(), 1);
     assert_eq!(sizes(sig[0])[0], ("ML-DSA-44", 128, 4840, -4712));
-    assert_eq!(sig[0].status, Status::Conditional);
+    assert_eq!(sig[0].status, Status::Provisional);
+    assert!(sig[0].assumptions.is_empty(), "{:#?}", sig[0].assumptions);
+    assert_eq!(sig[0].lines_to_read[0].display(), "src/event.rs:360");
     // The library row is verified for the locked version: it is no longer
     // among the assumptions.
     assert!(!sig[0]
@@ -340,7 +342,7 @@ fn a1_margins_of_the_event_signature_and_key() {
         .any(|a| a.contains("secp256k1/schnorr::Signature/from_str")));
     let key = findings_at(&record, "src/event.rs", 362);
     assert_eq!(sizes(key[0])[0], ("ML-DSA-44", 64, 2624, -2560));
-    assert_eq!(key[0].status, Status::Conditional);
+    assert_eq!(key[0].status, Status::Provisional);
 }
 
 #[test]
@@ -483,7 +485,7 @@ fn the_documents_render_from_the_relay_record() {
     assert_eq!(rendered.documents.len(), 5);
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
-    assert!(report.contains("| Findings | 0 established · 0 provisional · 8 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains("| Findings | 0 established · 4 provisional · 4 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
         "57 in scope = 2 read in full + 0 in part + 35 searched + 0 skipped + 20 not examined"
     ));
