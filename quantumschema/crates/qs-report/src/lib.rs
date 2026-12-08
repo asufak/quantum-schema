@@ -9,3 +9,6 @@ pub use text::*;
 
 mod decisions;
 pub use decisions::*;
+
+mod blank;
+pub use blank::*;
