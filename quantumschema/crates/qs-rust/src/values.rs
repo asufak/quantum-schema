@@ -2,7 +2,7 @@
 //! literals. Whether a name means a size limit is for the caller to decide.
 
 use crate::eval::evaluate;
-use crate::refs::macro_arguments;
+use crate::refs::{macro_arguments, macro_blocks};
 use crate::ParsedFile;
 use std::collections::BTreeMap;
 use syn::spanned::Spanned;
@@ -111,6 +111,10 @@ impl<'ast> Visit<'ast> for FieldCollector<'_> {
         if let Some(arguments) = macro_arguments(mac) {
             for argument in &arguments {
                 self.visit_expr(argument);
+            }
+        } else {
+            for block in macro_blocks(mac) {
+                self.visit_block(&block);
             }
         }
     }

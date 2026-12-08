@@ -1,7 +1,7 @@
 //! Calls to associated functions of watched crates.
 
 use crate::imports::ImportCollector;
-use crate::refs::macro_arguments;
+use crate::refs::{macro_arguments, macro_blocks};
 use crate::ParsedFile;
 use std::collections::{BTreeMap, BTreeSet};
 use syn::spanned::Spanned;
@@ -197,6 +197,10 @@ impl<'ast> Visit<'ast> for CallCollector<'_> {
         if let Some(arguments) = macro_arguments(mac) {
             for argument in &arguments {
                 self.visit_expr(argument);
+            }
+        } else {
+            for block in macro_blocks(mac) {
+                self.visit_block(&block);
             }
         }
     }

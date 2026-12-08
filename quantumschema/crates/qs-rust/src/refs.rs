@@ -81,12 +81,20 @@ impl<'ast> Visit<'ast> for PathCollector<'_> {
                 }
             }
             None => {
-                let line = mac
-                    .path
-                    .segments
-                    .first()
-                    .map(|s| s.ident.span().start().line);
-                self.opaque_macros.push(line.unwrap_or(0) as u32);
+                // Blocks inside the body are read as code. A body with
+                // none is opaque: nothing in it was looked at.
+                let blocks = macro_blocks(mac);
+                for block in &blocks {
+                    self.visit_block(block);
+                }
+                if blocks.is_empty() {
+                    let line = mac
+                        .path
+                        .segments
+                        .first()
+                        .map(|s| s.ident.span().start().line);
+                    self.opaque_macros.push(line.unwrap_or(0) as u32);
+                }
             }
         }
         visit::visit_macro(self, mac);
@@ -260,5 +268,29 @@ mod tests {
     fn text_that_is_not_rust_is_an_error_with_a_line() {
         let error = find_references("fn f() {\n  let = ;\n}\n", &watched()).unwrap_err();
         assert!(error.starts_with("line 2"), "{error}");
+    }
+
+    #[test]
+    fn a_macro_body_with_blocks_is_read_and_is_not_opaque() {
+        let source = "use secp256k1::XOnlyPublicKey;\nasync fn f(s: &str) {\n    tokio::select! {\n        _ = wait() => {\n            let _ = XOnlyPublicKey::from_str(s);\n        },\n    }\n}\n";
+        let parsed = ParsedFile::parse(source).unwrap();
+        let found = parsed.references(&BTreeSet::from(["secp256k1".to_string()]));
+        assert_eq!(found.opaque_macros, Vec::<u32>::new());
+        assert!(found
+            .references
+            .iter()
+            .any(|r| r.line == 5 && r.path == "secp256k1::XOnlyPublicKey::from_str"));
+    }
+
+    #[test]
+    fn a_macro_body_with_no_block_is_still_opaque() {
+        let source = "fn f() {\n    my_dsl!(a => b; c => d);\n}\n";
+        let parsed = ParsedFile::parse(source).unwrap();
+        assert_eq!(
+            parsed
+                .references(&BTreeSet::from(["secp256k1".to_string()]))
+                .opaque_macros,
+            [2]
+        );
     }
 }

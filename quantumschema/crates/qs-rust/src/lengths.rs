@@ -1,7 +1,7 @@
 //! Comparisons of a length against a number: `x.len() == 64`.
 
 use crate::eval::evaluate;
-use crate::refs::macro_arguments;
+use crate::refs::{macro_arguments, macro_blocks};
 use crate::ParsedFile;
 use quote::ToTokens;
 use std::collections::BTreeMap;
@@ -86,6 +86,10 @@ impl<'ast> Visit<'ast> for LengthCollector {
         if let Some(arguments) = macro_arguments(mac) {
             for argument in &arguments {
                 self.visit_expr(argument);
+            }
+        } else {
+            for block in macro_blocks(mac) {
+                self.visit_block(&block);
             }
         }
     }

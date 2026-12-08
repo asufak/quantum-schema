@@ -300,7 +300,7 @@ fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
     }
     if source.opaque_macros > 0 {
         spots.push(format!(
-            "{} macro calls in {} files could not be read; code inside them was not examined",
+            "{} macro calls in {} files could not be read and hold no block of code; what is inside them was not examined. In other macro calls only what is inside braces is read",
             source.opaque_macros, source.files_with_opaque_macros
         ));
     }

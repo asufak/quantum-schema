@@ -1,6 +1,6 @@
 //! String literals, with enough position to cite a line inside one.
 
-use crate::refs::macro_arguments;
+use crate::refs::{macro_arguments, macro_blocks};
 use crate::ParsedFile;
 use syn::visit::{self, Visit};
 
@@ -58,6 +58,10 @@ impl<'ast> Visit<'ast> for LiteralCollector {
                 self.visit_expr(argument);
             }
             self.macros.pop();
+        } else {
+            for block in macro_blocks(mac) {
+                self.visit_block(&block);
+            }
         }
         visit::visit_macro(self, mac);
     }
