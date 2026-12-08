@@ -299,7 +299,7 @@ One-week sprints. Each ends with a demo on the relay, tests passing, and the own
 | Sprint | Goal | Work | Demo at the end |
 |---|---|---|---|
 | **0** (2–3 days) | Formats fixed | JSON schema; `decisions.toml` layout; five document templates; expected values as a data file; git repository; licence file | A hand-written record for three relay findings validates and renders |
-| **1** | It runs and sees everything | Milestones 1 and 2: workspace, model, data tables, ledger, inventory, `assess` and `check` | `assess` on the relay: 57 files accounted for; inventory lists the crypto packages with parents and built status (tests A11, A12, A13) |
+| **1** (done 2026-12-08) | It runs and sees everything | Milestones 1 and 2: workspace, model, data tables, ledger, inventory, `assess` and `check` | `assess` on the relay: 57 files accounted for; inventory lists the crypto packages with parents and built status (tests A11, A12, A13) |
 | **2** | It finds limits | Milestone 3: fixed-size parses, unwrap-on-parse, constants, configuration, SQL, embedded keys | Record contains the sites and constraints for A1, A2, A3, A6, A8, A9 |
 | **3** | It produces the report | Milestones 4 and 5: arithmetic, statuses, documents, decisions merge, `selftest`, comparison with both pilot reports | Full report on the relay; acceptance results; measured miss rate. **Version 0.1** |
 | **4–6** | It follows data | Milestone 6: tracing across functions and files, starting with the cases 0.1 reported as stops | A4, A5, A7, A9 pass without hints |
