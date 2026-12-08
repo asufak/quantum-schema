@@ -25,6 +25,44 @@ pub(crate) fn some_ids(ids: &[&str]) -> String {
     }
 }
 
+/// Whether each tool's measured miss rate is within the threshold set at
+/// stage 1. Not measured, or no threshold, is said and is not a pass.
+fn miss_rate_line(record: &Record, decisions: &Decisions) -> String {
+    let Some(threshold) = decisions.scope.miss_rate_threshold else {
+        return "not decided: no threshold is set in `decisions.toml`".to_string();
+    };
+    let mut parts = Vec::new();
+    let mut within = true;
+    for tool in &record.coverage.tools {
+        match tool.miss_rate {
+            None => {
+                within = false;
+                parts.push(format!("{}: not measured", tool.name));
+            }
+            Some(m) if m.planted == 0 => {
+                within = false;
+                parts.push(format!("{}: nothing was planted", tool.name));
+            }
+            Some(m) => {
+                let rate = f64::from(m.missed) / f64::from(m.planted);
+                within &= rate <= threshold;
+                parts.push(format!(
+                    "{}: {} of {} missed ({rate:.2}){}",
+                    tool.name,
+                    m.missed,
+                    m.planted,
+                    if m.self_graded { ", self-graded" } else { "" }
+                ));
+            }
+        }
+    }
+    format!(
+        "{} against a threshold of {threshold:.2} ({}). Where it is not, an absence of findings in searched files is not evidence of absence",
+        yes_no(within && !parts.is_empty()),
+        parts.join("; ")
+    )
+}
+
 /// The stage 2 document.
 pub fn inventory(record: &Record, decisions: &Decisions) -> String {
     let mut out = format!(
@@ -179,11 +217,13 @@ pub fn inventory(record: &Record, decisions: &Decisions) -> String {
             some_ids(&blank)
         )
     };
+    let miss = miss_rate_line(record, decisions);
     out.push_str(&format!(
         "\n## Exit criteria\n\n\
          - Every use has role, negotiated flag and evidence: yes (the record cannot be written without them).\n\
          - Every use has a lifetime and a class: {lifetime}.\n\
-         - Every asset source marked: {}.\n",
+         - Every asset source marked: {}.\n\
+         - Miss rate within the threshold: {miss}.\n",
         yes_no(!record.coverage.asset_sources.is_empty())
     ));
     out.push_str(&format!(

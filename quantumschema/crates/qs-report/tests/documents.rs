@@ -88,6 +88,32 @@ mod inventory {
     }
 
     #[test]
+    fn the_miss_rate_is_compared_with_the_threshold() {
+        let mut record = example();
+        record.coverage.tools[0].miss_rate = Some(qs_model::MissRate {
+            planted: 12,
+            missed: 5,
+            self_graded: true,
+        });
+        let text = inventory(&record, &filled());
+        assert!(
+            text.contains("- Miss rate within the threshold: no against a threshold of 0.10"),
+            "{text}"
+        );
+        assert!(text.contains("5 of 12 missed (0.42), self-graded"));
+        record.coverage.tools[0].miss_rate = Some(qs_model::MissRate {
+            planted: 20,
+            missed: 1,
+            self_graded: false,
+        });
+        let text = inventory(&record, &filled());
+        assert!(text.contains("- Miss rate within the threshold: yes against"));
+        record.coverage.tools[0].miss_rate = None;
+        assert!(inventory(&record, &filled()).contains("threshold: no against"));
+        assert!(inventory(&record, &blank()).contains("threshold: not decided"));
+    }
+
+    #[test]
     fn a_tool_without_a_measured_miss_rate_says_so() {
         let mut record = example();
         record.coverage.tools[0].miss_rate = None;
