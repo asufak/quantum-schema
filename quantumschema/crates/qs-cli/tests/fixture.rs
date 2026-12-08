@@ -153,3 +153,43 @@ mod fixed_size_parses {
         no_site_at(&record, FILE, "NEAR:local-type");
     }
 }
+
+mod length_leads {
+    use super::*;
+
+    const FILE: &str = "src/verify.rs";
+
+    #[test]
+    fn a_check_against_a_classical_size_is_a_lead_and_not_a_site() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:len-64");
+        let leads: Vec<_> = record
+            .leads
+            .iter()
+            .filter(|l| l.location.line_start == line)
+            .collect();
+        assert_eq!(leads.len(), 1);
+        assert_eq!(leads[0].value, 64);
+        assert!(leads[0].note.contains("hex of 32 bytes"));
+        assert!(leads[0].note.contains("raw 64 bytes"));
+        assert!(leads[0].note.contains("Not tied to a key or signature"));
+        no_site_at(&record, FILE, "PLANT:len-64");
+    }
+
+    #[test]
+    fn other_numbers_and_comparisons_without_a_number_are_not_leads() {
+        let record = record();
+        for marker in ["NEAR:len-3", "NEAR:len-no-number"] {
+            let line = line_of(FILE, marker);
+            assert!(
+                !record.leads.iter().any(|l| l.location.line_start == line),
+                "{marker}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lead_never_becomes_a_finding_on_its_own() {
+        assert!(record().findings.is_empty());
+    }
+}

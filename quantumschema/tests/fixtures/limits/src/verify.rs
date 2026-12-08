@@ -35,3 +35,15 @@ mod local {
         }
     }
 }
+
+pub fn filter_ids(candidates: &[String]) -> usize {
+    candidates
+        .iter()
+        .filter(|x| x.len() == 64) // PLANT:len-64
+        .filter(|x| x.len() > 3) // NEAR:len-3
+        .count()
+}
+
+pub fn has_room(buffer: &[u8], other: &[u8]) -> bool {
+    buffer.len() < other.len() // NEAR:len-no-number
+}
