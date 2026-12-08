@@ -1,0 +1,18 @@
+[package]
+name = "qs-report"
+description = "Renders the PQ-Trace documents from a record and the decisions people made."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+qs-model = { path = "../qs-model" }
+qs-calc = { path = "../qs-calc" }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

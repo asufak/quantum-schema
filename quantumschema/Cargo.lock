@@ -277,6 +277,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "qs-report"
+version = "0.0.1"
+dependencies = [
+ "qs-calc",
+ "qs-model",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "qs-rust"
 version = "0.0.1"
 dependencies = [
