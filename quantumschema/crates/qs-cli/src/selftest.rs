@@ -177,7 +177,7 @@ pub fn selftest_in(
     let mut not_planted = Vec::new();
     if row.is_none() {
         not_planted.push(
-            "The two library-parse cases: the system uses no library that the known-types table has a row for".to_string(),
+            "The six cases that need a library parse (two parses, four traced fields): the system uses no library that the known-types table has a row for".to_string(),
         );
     }
     let planted = plants(row);
