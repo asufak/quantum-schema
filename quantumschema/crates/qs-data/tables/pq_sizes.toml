@@ -1,0 +1,125 @@
+# Post-quantum object sizes in bytes. PQ-Trace Annex C.
+#
+# STATUS: written from general knowledge of FIPS 203, 204 and 205.
+# No row has been checked against the published standard. A finding that
+# uses an unverified row is Conditional. To verify a row, check it against
+# the standard, set verified = true and record the section in `source`.
+
+version = "annex-c-unverified-2026-12-08"
+
+[[algorithm]]
+name = "ML-KEM-512"
+kind = "kem"
+standard = "FIPS 203"
+public_key = 800
+private_key = 1632
+ciphertext = 768
+verified = false
+
+[[algorithm]]
+name = "ML-KEM-768"
+kind = "kem"
+standard = "FIPS 203"
+public_key = 1184
+private_key = 2400
+ciphertext = 1088
+verified = false
+
+[[algorithm]]
+name = "ML-KEM-1024"
+kind = "kem"
+standard = "FIPS 203"
+public_key = 1568
+private_key = 3168
+ciphertext = 1568
+verified = false
+
+[[algorithm]]
+name = "ML-DSA-44"
+kind = "signature"
+standard = "FIPS 204"
+public_key = 1312
+private_key = 2560
+signature = 2420
+verified = false
+
+[[algorithm]]
+name = "ML-DSA-65"
+kind = "signature"
+standard = "FIPS 204"
+public_key = 1952
+private_key = 4032
+signature = 3309
+verified = false
+
+[[algorithm]]
+name = "ML-DSA-87"
+kind = "signature"
+standard = "FIPS 204"
+public_key = 2592
+private_key = 4896
+signature = 4627
+verified = false
+
+[[algorithm]]
+name = "SLH-DSA-128s"
+kind = "signature"
+standard = "FIPS 205"
+public_key = 32
+private_key = 64
+signature = 7856
+verified = false
+
+[[algorithm]]
+name = "SLH-DSA-128f"
+kind = "signature"
+standard = "FIPS 205"
+public_key = 32
+private_key = 64
+signature = 17088
+verified = false
+
+[[algorithm]]
+name = "SLH-DSA-192s"
+kind = "signature"
+standard = "FIPS 205"
+public_key = 48
+private_key = 96
+signature = 16224
+verified = false
+
+[[algorithm]]
+name = "SLH-DSA-192f"
+kind = "signature"
+standard = "FIPS 205"
+public_key = 48
+private_key = 96
+signature = 35664
+verified = false
+
+[[algorithm]]
+name = "SLH-DSA-256s"
+kind = "signature"
+standard = "FIPS 205"
+public_key = 64
+private_key = 128
+signature = 29792
+verified = false
+
+[[algorithm]]
+name = "SLH-DSA-256f"
+kind = "signature"
+standard = "FIPS 205"
+public_key = 64
+private_key = 128
+signature = 49856
+verified = false
+
+# TLS hybrid group: the client key share and the server key share.
+[[algorithm]]
+name = "X25519MLKEM768"
+kind = "hybrid_kem"
+standard = "IETF TLS hybrid key exchange"
+public_key = 1216
+ciphertext = 1120
+verified = false
