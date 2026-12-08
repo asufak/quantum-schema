@@ -30,3 +30,6 @@ pub use misc::*;
 
 mod coverage;
 pub use coverage::*;
+
+mod record;
+pub use record::*;
