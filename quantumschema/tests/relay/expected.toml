@@ -6,6 +6,7 @@
 # contradicts a value, the value changes.
 #
 # needs_tracing = true: may be reported as a stop in 0.1 and moved to milestone 6.
+# In 0.1, A4, A5 and A9 are stops; A7 is not reported at all (see the test).
 
 [system]
 revision = "dbf922f5c13b44e96b8509e111a96db37784b9e1"
@@ -94,6 +95,9 @@ what = "PostgreSQL text tag index: a composite tag embedding the key"
 files = ["src/repo/postgres.rs", "src/repo/postgres_migration.rs"]
 flagged_at = "ML-DSA-44"
 needs_tracing = true
+# Version 0.1 reports neither a site nor a stop here: the column is named
+# "value" and nothing is traced to it. The acceptance test pins that gap.
+reported_in_0_1 = false
 
 [[test]]
 id = "A8"
@@ -142,6 +146,10 @@ files_in_scope = 57
 id = "A14"
 what = "Classes the engine does not check are deferred"
 deferred = ["I5", "I6", "I7", "I8", "I9", "I10", "I11", "I12", "I14"]
+# At least these. Version 0.1 also defers I2 and I13: it examines neither
+# length prefixes nor what a message carries. I1, I3 and I4 are checked
+# only at the sites the engine found, and their reasons say so.
+also_deferred_in_0_1 = ["I2", "I13"]
 
 [[test]]
 id = "A15"
