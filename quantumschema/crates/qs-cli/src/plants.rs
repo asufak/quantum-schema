@@ -142,6 +142,18 @@ pub fn plants(parse: Option<&KnownType>) -> Vec<Plant> {
             Expect::Finding,
         ));
         out.push(Plant::new(
+            "column-other-name-params-list",
+            "The same, with the value passed in a params! list",
+            "written_params_postgres.rs",
+            stored(
+                "X",
+                "penman",
+                "    db.execute(\n        \"INSERT INTO qs_planted_story_penman (penman, body) VALUES (?1, ?2)\",\n        params![&author.planted_author, \"text\"],\n    );\n",
+            ),
+            "penman TEXT PRIMARY KEY",
+            Expect::Finding,
+        ));
+        out.push(Plant::new(
             "list-compared-through-a-call",
             "A list matched against a parsed field through a helper function",
             "traced_list.rs",
@@ -222,6 +234,26 @@ pub fn plants(parse: Option<&KnownType>) -> Vec<Plant> {
             "pub const MAX_PLANTED_EVENT_S_BYTES: usize = 65536;\n\npub fn read(text: &str) -> Result<PlantedEventS, serde_json::Error> {\n    assert!(MAX_PLANTED_EVENT_S_BYTES >= text.len());\n    serde_json::from_str(text)\n}\n",
         ),
         "// planted S",
+        Expect::Finding,
+    ));
+
+    // A document known from the protocol table by its URL.
+    out.push(Plant::new(
+        "document-names",
+        "A NIP-05 names document fetched in a function that defines a limit for the response",
+        "names_document.rs",
+        "pub async fn planted(domain: &str, client: &Client) -> bool {\n    const MAX_PLANTED_NAMES_BYTES: u64 = 65536;\n    let url = format!(\"https://{}/.well-known/nostr.json?name=planted-a\", domain);\n    client.get(url).await.len() <= MAX_PLANTED_NAMES_BYTES\n}\n"
+            .to_string(),
+        "name=planted-a",
+        Expect::Finding,
+    ));
+    out.push(Plant::new(
+        "document-names-limit-outside",
+        "The same, with the limit defined as a constant outside the function",
+        "names_document_outside.rs",
+        "pub const MAX_PLANTED_DOCUMENT_BYTES: u64 = 65536;\n\npub async fn planted(domain: &str, client: &Client) -> bool {\n    let url = format!(\"https://{}/.well-known/nostr.json?name=planted-b\", domain);\n    client.get(url).await.len() <= MAX_PLANTED_DOCUMENT_BYTES\n}\n"
+            .to_string(),
+        "name=planted-b",
         Expect::Finding,
     ));
 
@@ -331,7 +363,7 @@ mod tests {
     #[test]
     fn every_plant_has_one_planted_line_and_a_unique_name_and_file() {
         let all = plants(Some(row()));
-        assert_eq!(all.len(), 22);
+        assert_eq!(all.len(), 25);
         for (index, plant) in all.iter().enumerate() {
             let hits = plant
                 .content
@@ -350,7 +382,7 @@ mod tests {
     #[test]
     fn without_a_library_row_the_cases_that_need_a_parse_are_left_out() {
         let all = plants(None);
-        assert_eq!(all.len(), 14);
+        assert_eq!(all.len(), 16);
         assert!(all.iter().all(|p| !p.name.starts_with("parse-")
             && !p.name.starts_with("field-")
             && !p.name.starts_with("list-")

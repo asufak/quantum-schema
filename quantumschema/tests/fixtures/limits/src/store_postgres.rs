@@ -39,6 +39,13 @@ CREATE TABLE "label" (
 CREATE INDEX label_value_idx ON label (value); -- PLANT:pg-index-tag-value
 CREATE INDEX label_value_hex_idx ON label (value_hex); -- PLANT:pg-index-tag-value-hex
 "#,
+        r#"
+-- A later migration.
+ALTER TABLE label ADD COLUMN extra text;
+ALTER TABLE label ALTER COLUMN value DROP NOT NULL;
+CREATE INDEX label_extra_idx ON label (extra); -- NEAR:pg-added-column-nothing-traced-to
+ALTER TABLE label ADD CONSTRAINT label_unique UNIQUE (note_id, value); -- PLANT:pg-unique-added
+"#,
     ]
 }
 

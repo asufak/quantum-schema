@@ -19,6 +19,7 @@ use crate::structs::innermost;
 use crate::ParsedFile;
 use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet};
+use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{BinOp, Expr, Pat};
@@ -207,6 +208,9 @@ pub struct Function {
     pub length_checks: Vec<LengthChecked>,
     pub parsed_as: Vec<ParsedAs>,
     pub configured: Vec<Configured>,
+    /// Methods called on something other than `self`, by name and line.
+    /// Whose method each is, is not known: types are not inferred.
+    pub methods_called: Vec<(u32, String)>,
 }
 
 /// Methods that hand out a field of their own type: (type, method) to
@@ -488,6 +492,57 @@ impl FlowCollector {
                 Some((origin, through))
             }
             other => self.open.last()?.derived.get(&single_name(other)?).cloned(),
+        }
+    }
+
+    /// Names written inside the format string itself: `{pubkey}` and
+    /// `{pubkey:?}` in `format!("key {pubkey}")`.
+    fn captured(&mut self, kind: UseKind, arguments: &Punctuated<Expr, syn::Token![,]>) {
+        let Some(text) = arguments.iter().find_map(|a| match unwrapped(a) {
+            Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(text),
+                ..
+            }) => Some(text),
+            _ => None,
+        }) else {
+            return;
+        };
+        let line = text.span().start().line as u32;
+        let value = text.value();
+        let mut rest = value.as_str();
+        while let Some(open) = rest.find('{') {
+            rest = &rest[open + 1..];
+            // `{{` is a brace, not a placeholder.
+            if let Some(after) = rest.strip_prefix('{') {
+                rest = after;
+                continue;
+            }
+            let end = rest.find(['}', ':']).unwrap_or(rest.len());
+            let name = &rest[..end];
+            rest = &rest[end..];
+            let is_name = name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !is_name {
+                continue;
+            }
+            let Ok(expr) = syn::parse_str::<Expr>(name) else {
+                continue;
+            };
+            let Some((origin, through)) = self.carried(&expr) else {
+                continue;
+            };
+            if let Some(state) = self.open.last_mut() {
+                state.function.used.push(Used {
+                    line,
+                    kind,
+                    origin,
+                    through,
+                    query: None,
+                });
+            }
         }
     }
 
@@ -797,6 +852,7 @@ impl FlowCollector {
                 length_checks: Vec::new(),
                 parsed_as: Vec::new(),
                 configured: Vec::new(),
+                methods_called: Vec::new(),
             },
             names,
             types,
@@ -984,6 +1040,44 @@ impl<'ast> Visit<'ast> for FlowCollector {
         } else if method == "push_bind" {
             self.put_to_use(UseKind::QueryParameter, call.args.iter());
         }
+        // `tx.execute("… ?1 … ?2", params![a, b])`: the list is the
+        // parameters in order, and the text, if it is there, comes first.
+        for argument in &call.args {
+            let Expr::Macro(list) = unwrapped(argument) else {
+                continue;
+            };
+            if !list
+                .mac
+                .path
+                .segments
+                .last()
+                .is_some_and(|s| s.ident == "params")
+            {
+                continue;
+            }
+            let Some(values) = macro_arguments(&list.mac) else {
+                continue;
+            };
+            let sql = match call.args.first().map(unwrapped) {
+                Some(Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(text),
+                    ..
+                })) => Some((text.value(), text.span().start().line as u32)),
+                Some(other) => single_name(other).and_then(|name| {
+                    self.open
+                        .last()
+                        .and_then(|state| state.texts.get(&name).cloned())
+                }),
+                None => None,
+            };
+            for (index, value) in values.iter().enumerate() {
+                let query = Some(Bound {
+                    position: index as u32 + 1,
+                    sql: sql.clone(),
+                });
+                self.put_to_use_in(UseKind::QueryParameter, std::iter::once(value), query);
+            }
+        }
         let arguments = self.pass(call.args.iter());
         if single_name(unwrapped(&call.receiver)).as_deref() == Some("self") {
             if let Some(state) = self.open.last_mut() {
@@ -994,6 +1088,8 @@ impl<'ast> Visit<'ast> for FlowCollector {
                     arguments,
                 });
             }
+        } else if let Some(state) = self.open.last_mut() {
+            state.function.methods_called.push((line, method));
         }
         visit::visit_expr_method_call(self, call);
     }
@@ -1051,6 +1147,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
             };
             if let Some(kind) = kind {
                 self.put_to_use(kind, arguments.iter());
+                self.captured(kind, &arguments);
             }
             for argument in &arguments {
                 self.visit_expr(argument);
@@ -1597,5 +1694,76 @@ fn handle(m: String, settings: &Settings) {
             uses,
             [(5, &part, vec![]), (8, &part, vec!["hex::decode", "ok"])]
         );
+    }
+
+    #[test]
+    fn methods_called_on_other_values_are_listed_by_name() {
+        let source = "impl V {\n    fn check(&self, nip: &Name) {\n        let url = nip.to_url();\n        self.fetch(url);\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.methods_called, [(3, "to_url".to_string())]);
+        assert_eq!(f.calls[0].callee, "fetch");
+    }
+
+    #[test]
+    fn a_params_list_gives_each_value_its_place_and_the_text_before_it() {
+        let source = "fn write(e: &Event, tx: &Tx) {\n    let blob = hex::decode(&e.pubkey).ok();\n    tx.execute(\n        \"INSERT INTO event (kind, author) VALUES (?1, ?2)\",\n        params![e.kind, blob],\n    );\n    stmt.execute(params![&e.sig]);\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let uses: Vec<(u32, &str, Option<Bound>)> = f
+            .used
+            .iter()
+            .map(|u| {
+                let Origin::Field { name, .. } = &u.origin else {
+                    panic!()
+                };
+                (u.line, name.as_str(), u.query.clone())
+            })
+            .collect();
+        let text = Some((
+            "INSERT INTO event (kind, author) VALUES (?1, ?2)".to_string(),
+            4,
+        ));
+        assert_eq!(
+            uses,
+            [
+                (
+                    5,
+                    "kind",
+                    Some(Bound {
+                        position: 1,
+                        sql: text.clone()
+                    })
+                ),
+                (
+                    5,
+                    "pubkey",
+                    Some(Bound {
+                        position: 2,
+                        sql: text
+                    })
+                ),
+                // A prepared statement: the text is somewhere else.
+                (
+                    7,
+                    "sig",
+                    Some(Bound {
+                        position: 1,
+                        sql: None
+                    })
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_written_inside_the_format_string_is_a_use() {
+        let source = "fn show(e: &Event) -> String {\n    let author = &e.pubkey;\n    info!(\"from {author:?}, {{author}} {0} {missing}\", 1);\n    format!(\"nostr:{author}\")\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let uses: Vec<(u32, UseKind)> = f.used.iter().map(|u| (u.line, u.kind)).collect();
+        assert_eq!(uses, [(3, UseKind::Logged), (4, UseKind::Formatted)]);
+        assert!(f.used.iter().all(|u| u.origin
+            == Origin::Field {
+                owner: "Event".to_string(),
+                name: "pubkey".to_string()
+            }));
     }
 }

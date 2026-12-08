@@ -135,9 +135,18 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
         let Some(location) = (file.locate)(lines.0, lines.1) else {
             return;
         };
+        // From the table's definition, or from a later ALTER TABLE.
         let type_name = tables
             .get(table)
             .and_then(|t| t.column(column))
+            .or_else(|| {
+                file.pieces
+                    .iter()
+                    .flat_map(|p| &p.schema.additions)
+                    .filter(|a| a.table == table)
+                    .filter_map(|a| a.column.as_ref())
+                    .find(|c| c.name == column)
+            })
             .map(|c| c.type_name.as_str());
         let limit_row = file
             .dialect
@@ -285,6 +294,30 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
                 });
             }
         }
+        // Keys added to a table after it was created.
+        for addition in &piece.schema.additions {
+            let Some(key) = &addition.key else { continue };
+            let kind = match key.kind {
+                KeyKind::PrimaryKey => "primary key",
+                KeyKind::Unique => "unique constraint",
+            };
+            for column in &key.columns {
+                let line = base + key.line;
+                let mut enclosing =
+                    format!("{kind} of table {}, added by ALTER TABLE", addition.table);
+                if key.columns.len() > 1 {
+                    enclosing.push_str(&format!(" ({})", key.columns.join(", ")));
+                }
+                indexed_site(
+                    inventory,
+                    &addition.table,
+                    column,
+                    (line, line),
+                    enclosing,
+                    true,
+                );
+            }
+        }
         for index in &piece.schema.indexes {
             // The default limit in the table is for b-tree entries.
             let btree = index.method.as_deref().is_none_or(|m| m == "btree");
@@ -323,10 +356,11 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
             );
         }
     }
-    let has_sites = file
-        .pieces
-        .iter()
-        .any(|p| !p.schema.tables.is_empty() || !p.schema.indexes.is_empty());
+    let has_sites = file.pieces.iter().any(|p| {
+        !p.schema.tables.is_empty()
+            || !p.schema.indexes.is_empty()
+            || !p.schema.additions.is_empty()
+    });
     if has_sites && file.dialect == Dialect::Unknown {
         summary.unknown_dialect += 1;
     }

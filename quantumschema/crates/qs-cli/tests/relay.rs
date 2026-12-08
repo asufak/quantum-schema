@@ -606,6 +606,19 @@ fn a7_the_tag_value_index_is_a_finding() {
         .any(|s| s.reason == StopReason::NotAttempted
             && s.location.as_ref().is_some_and(|l| at(l, 124))));
 
+    // The unique constraint added at line 255 holds the same column with
+    // three others. The engine counts the one column and says the others
+    // add to the entry; the second pilot assessor counted them and found
+    // 16 bytes to spare.
+    let unique: Vec<&qs_model::Site> = record
+        .sites
+        .iter()
+        .filter(|s| at(&s.location, 255))
+        .collect();
+    assert_eq!(unique.len(), 3);
+    assert!(unique.iter().all(|s| s.enclosing.as_deref()
+        == Some("unique constraint of table tag, added by ALTER TABLE (event_id, name, value, value_hex)")));
+
     // A p tag's value is plain hex: decoded, it goes to value_hex, whose
     // index (line 169) has room at every level.
     let hex = record
@@ -632,11 +645,48 @@ fn a8_path_and_query_length_with_the_key() {
 }
 
 #[test]
-fn a9_capacity_under_the_nip05_cap_is_a_stop() {
+fn a9_names_under_the_nip05_cap_are_a_finding() {
+    // The names document is read as untyped JSON. The protocol table
+    // recognises it by the URL built at nip05.rs:59 and says an entry is a
+    // name and a key. The cap is defined inside the function that requests
+    // that URL. Pilot: about 396 names with a 14-character name; counted
+    // with a one-character name the engine gets 398.
+    use qs_model::Status;
     let Some(path) = relay() else { return };
     let record = record(&path);
-    assert!(stop_at(&record, "src/nip05.rs", 227));
-    assert!(findings_at(&record, "src/nip05.rs", 227).is_empty());
+    let found = findings_at(&record, "src/nip05.rs", 59);
+    assert_eq!(found.len(), 1);
+    let finding = found[0];
+    assert_eq!(finding.status, Status::Conditional);
+    assert_eq!(finding.impact_class, "I4");
+    assert_eq!(
+        (
+            finding.sizes[0].before,
+            finding.sizes[0].after,
+            finding.sizes[0].margin
+        ),
+        (71, 2_631, 398)
+    );
+    assert!(finding
+        .arithmetic
+        .contains("Limit: 1,048,576 bytes at src/nip05.rs:227"));
+    let tied = record
+        .constraints
+        .iter()
+        .find(|c| c.id == finding.constraints[0])
+        .unwrap();
+    let basis = tied.basis.as_deref().unwrap();
+    assert!(
+        basis.contains("is defined inside get_web_verification_res (src/nip05.rs:192)"),
+        "{basis}"
+    );
+    assert!(
+        basis.contains("calls to_url at src/nip05.rs:207, matched by name"),
+        "{basis}"
+    );
+    assert!(basis.contains("the comparison was not traced"), "{basis}");
+    // The cap itself is no longer a stop.
+    assert!(!stop_at(&record, "src/nip05.rs", 227));
 }
 
 #[test]
@@ -673,7 +723,7 @@ fn the_documents_render_from_the_relay_record() {
     assert_eq!(rendered.documents.len(), 5);
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
-    assert!(report.contains("| Findings | 0 established · 4 provisional · 13 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains("| Findings | 0 established · 4 provisional · 17 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
         "57 in scope = 2 read in full + 0 in part + 38 searched + 0 skipped + 17 not examined"
     ));
@@ -687,7 +737,7 @@ fn the_self_test_on_the_relay_counts_its_misses() {
     let target = resolve_target("ML-DSA-44", &[]).unwrap();
     let test = qs_cli::selftest(&path, &record, target).unwrap();
     let rate = test.miss_rate();
-    assert_eq!((rate.planted, rate.missed, rate.self_graded), (22, 1, true));
+    assert_eq!((rate.planted, rate.missed, rate.self_graded), (25, 2, true));
     // The checkout is only read: nothing planted is left in it.
     assert!(!path.join(qs_cli::PLANT_DIR).exists());
 }
@@ -750,9 +800,19 @@ fn the_event_key_is_followed_to_the_postgres_queries_and_a_log_line() {
     let traced = record
         .sites
         .iter()
-        .filter(|s| s.subject.as_deref() == Some("Event.pubkey"))
+        .filter(|s| {
+            s.subject.as_deref() == Some("Event.pubkey") && s.action != qs_model::Action::Index
+        })
         .count();
-    assert_eq!(traced, 10);
+    // Ten in the PostgreSQL code and the log line; eight in the SQLite
+    // code and the bulk loader, where values are passed in params! lists.
+    assert_eq!(traced, 18);
+    let written = site_at(&record, "src/repo/sqlite.rs", 142);
+    assert!(written
+        .basis
+        .as_deref()
+        .unwrap()
+        .contains("It is parameter 5 of the query at src/repo/sqlite.rs:141, which writes it to column author of table event"));
 }
 
 #[test]

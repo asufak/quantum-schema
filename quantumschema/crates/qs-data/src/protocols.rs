@@ -89,12 +89,45 @@ impl Protocol {
     }
 }
 
+/// A document recognised by text in the code, with the entries it holds.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Document {
+    pub id: String,
+    pub name: String,
+    /// Text that appears in a string literal where the system handles the
+    /// document: the path of its URL.
+    pub recognised_by_text: String,
+    /// What an entry is called: "name".
+    pub what: String,
+    pub object: Object,
+    pub encoding: Encoding,
+    /// What is written before and after the object in the shortest entry.
+    pub before: String,
+    pub after: String,
+    /// The document with no entries.
+    pub around: String,
+    #[serde(default)]
+    pub longer: Option<String>,
+    pub verified: bool,
+    pub source: String,
+}
+
+impl Document {
+    /// Characters the shortest entry adds around the object.
+    pub fn overhead(&self) -> u64 {
+        (self.before.chars().count() + self.after.chars().count()) as u64
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProtocolTable {
     pub version: String,
     #[serde(rename = "protocol")]
     pub protocols: Vec<Protocol>,
+    #[serde(rename = "document", default)]
+    pub documents: Vec<Document>,
 }
 
 pub fn protocols() -> &'static ProtocolTable {
@@ -182,5 +215,16 @@ mod tests {
         assert!(!a.is_whole());
         assert!(a.longer.as_deref().unwrap().contains("30023:<key>:<d>"));
         assert!(values.iter().all(|v| v.verified && !v.source.is_empty()));
+    }
+
+    #[test]
+    fn the_nip05_document_is_recognised_by_its_url_and_an_entry_adds_seven() {
+        let document = &protocols().documents[0];
+        assert_eq!(document.id, "nostr/nip05/names");
+        assert_eq!(document.recognised_by_text, "/.well-known/nostr.json");
+        // "a":" before the key and ", after it.
+        assert_eq!(document.overhead(), 7);
+        assert_eq!(document.around.chars().count(), 12);
+        assert!(document.verified && document.source.contains("05.md"));
     }
 }

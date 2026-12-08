@@ -19,8 +19,15 @@
 - Code inside macros such as `tokio::select!` is read when following values. The detectors still skip it (#64).
 - A tied list whose entry size is not known is a stop, not silence.
 - The record names the versions of the protocol and library-limits tables.
-- Not done, each recorded as an issue: the column a query parameter goes to (#56, A7); query parameters passed without `.bind` (#57); results of functions and a second comparison step (#58); names per response (A9, #63); a parse whose type only the function's return gives (#65).
-- **Self-test: 20 cases planted, 2 missed** (0.1: 12 planted, 5 missed). Read this with care: most cases now found were fixed because the self-test showed them, so the figure says the engine handles those forms, not that it misses one form in ten in general. It is still self-graded. Cases written by someone else would be a fairer measure (#41).
+- **A value is followed to the column it is written to.** The query's text says which column each bound value goes to: an INSERT with a column list, or a comparison with `=`; values bound with `.bind` or passed in a `params!` list; the text as a literal or held in a local. A traced key written to a column that is in an index, a primary key or a unique constraint makes the column a site whatever its name, in place of the stop that said it was passed over.
+- **Entries of a list are followed** through `for x in list` and `x[1]`, and the protocol table says what stands there: the value of a p tag is a key; the value of an a tag is `<kind>:<key>:<d>`, counted at its shortest. A key inside a longer value is counted with the rest of the value in a PostgreSQL index entry.
+- **A document known by its URL.** The NIP-05 names document, read as untyped JSON, is recognised by the path of its URL (protocol table, read in NIP-05). A limit defined inside the function that requests it is tied to its entries; that the limit is applied to the body is taken on trust and said.
+- `ALTER TABLE … ADD` of a column, a primary key or a unique constraint is read. An index over several columns is still counted for one column, with that stated (#71).
+- Detectors read the blocks of code inside macros such as `tokio::select!`. Names written inside a format string (`{name}`) are uses of the value.
+- On the pilot system acceptance tests **A7 and A9 are now findings**: an a tag's value in the index on `tag.value` is 2,640 bytes at its shortest with ML-DSA-44, 64 under the limit, and over it with ML-DSA-65; 398 names fit under the NIP-05 cap. The SQLite code is followed too. 79 sites, 24 findings (4 provisional, 17 conditional, 3 contradictory), 13 stops.
+- The code does not look at which tag it is storing and the engine does not evaluate conditions around a use: sites made from a tag's value say that whether that kind of value reaches the line was not checked.
+- Not done, each recorded as an issue: results of functions, a second comparison step, types of locals (#58, and `event.delegated_by` in #24); an index entry of several columns (#71); a document's limit defined outside the function that fetches it (#73).
+- **Self-test: 25 cases planted, 2 missed** (0.1: 12 planted, 5 missed). Read this with care: most cases now found were fixed because the self-test showed them, so the figure says the engine handles those forms, not that it misses two forms in twenty-five in general. It is still self-graded. Cases written by someone else would be a fairer measure (#41).
 
 ## 0.1.0 (2026-12-08)
 
