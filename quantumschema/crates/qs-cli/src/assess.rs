@@ -43,12 +43,20 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     let mut inventory = inventory_dependencies(&mut builder);
     let (source, sources) = find_source_references(&mut builder, &mut inventory);
-    detect_fixed_size_parses(&sources, &mut inventory);
-    crate::detect_length_leads(&sources, &mut inventory);
+    let parses = detect_fixed_size_parses(&sources, &mut inventory);
+    let leads = crate::detect_length_leads(&sources, &mut inventory);
     let code_limits = crate::detect_code_limits(&sources, &mut inventory);
+    let limit_sites = inventory.sites.len() as u64 - parses;
     let settings = crate::detect_config_limits(&mut builder, &mut inventory, &code_limits);
-    let _sql = crate::detect_sql_sites(&sources, &mut builder, &mut inventory);
-    crate::detect_url_sites(&sources, &mut inventory);
+    let sql = crate::detect_sql_sites(&sources, &mut builder, &mut inventory);
+    let urls = crate::detect_url_sites(&sources, &mut inventory);
+    let detected = Detected {
+        parses,
+        leads,
+        limit_sites,
+        urls,
+        sql,
+    };
 
     let ledger = builder.finish();
     let incidental_count = inventory.incidental.len() as u64;
@@ -74,7 +82,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
             (_, "Source code") if source.files_searched > 0 => AssetSource {
                 source: source_name.to_string(),
                 state: SourceState::PartlyExamined,
-                note: source_note(&source),
+                note: source_note(&source, &detected),
             },
             (_, "Configuration") if settings.files_searched > 0 => AssetSource {
                 source: source_name.to_string(),
@@ -127,12 +135,12 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
             tools: vec![ToolEntry {
                 name: TOOL_NAME.to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
-                blind_spots: blind_spots(&source),
+                blind_spots: blind_spots(&source, &detected),
                 miss_rate: None,
             }],
             completeness: Completeness {
                 estimate: "Not estimated".to_string(),
-                basis: "This version inventories dependencies and where source names them; it traces nothing".to_string(),
+                basis: "This version inventories dependencies and finds limits that are visible in one place; it traces nothing and computes no sizes".to_string(),
             },
         },
     })
@@ -224,23 +232,54 @@ fn resolve_existing_part(out: &Path) -> Result<PathBuf, String> {
     }
 }
 
-fn source_note(source: &SourceSummary) -> String {
+/// What the detectors recorded, for the coverage statement.
+struct Detected {
+    parses: u64,
+    leads: u64,
+    limit_sites: u64,
+    urls: u64,
+    sql: crate::SqlSummary,
+}
+
+fn source_note(source: &SourceSummary, detected: &Detected) -> String {
     format!(
-        "{} Rust files parsed and searched for names from directly used cryptographic packages: {} places found; {} files could not be parsed. Nothing else was read from them",
-        source.files_searched, source.references, source.files_not_parsed
+        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}). Nothing else was read from them",
+        source.files_searched,
+        source.files_not_parsed,
+        source.references,
+        detected.parses,
+        detected.leads,
+        detected.limit_sites,
+        detected.sql.literals_read,
+        detected.sql.files_read,
+        detected.sql.tables,
+        detected.sql.indexes,
+        detected.sql.unread,
+        detected.urls
     )
 }
 
 /// What this version cannot see, with the counts that this run produced.
-fn blind_spots(source: &SourceSummary) -> Vec<String> {
+fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
     let mut spots = vec![
         "Reads the manifest and lock file at the root only; other manifests, and dependencies of other languages, are not read".to_string(),
-        "What a package does comes from a built-in table; the package's own source is not read".to_string(),
+        "What a package does, and the size a library type accepts, come from built-in tables; the package's own source is not read".to_string(),
+        "Nothing is traced: an object is not followed from where it is parsed to where it is stored, sent or embedded".to_string(),
         "Finds names, not values: a method called on a value whose type came from a cryptographic package is not seen".to_string(),
         "A local name that shadows an import is taken for the import".to_string(),
         "Packages renamed in the manifest, and cryptography reached through another package's re-export, are not recognised in source".to_string(),
-        "Only Rust source is searched; SQL, configuration and documentation are not".to_string(),
+        "Columns, settings and query parameters are recognised by name only: a key held under another name is not found, and a name can mislead".to_string(),
+        "Size limits are taken from constants, struct-literal fields and configuration lines of the form key = integer; limits computed at run time, enforced by a library, or set in YAML or JSON are not found".to_string(),
+        "SQL is read only from string literals and .sql files, and only table and index definitions; the database is guessed from the file path".to_string(),
+        "Test functions, test modules and test directories are not examined for sites, limits or leads".to_string(),
+        "Documentation is not read".to_string(),
     ];
+    if detected.sql.unknown_dialect > 0 {
+        spots.push(format!(
+            "{} files define tables or indexes for a database that could not be told from the path: no index limit was applied to them",
+            detected.sql.unknown_dialect
+        ));
+    }
     if source.opaque_macros > 0 {
         spots.push(format!(
             "{} macro calls in {} files could not be read; code inside them was not examined",
