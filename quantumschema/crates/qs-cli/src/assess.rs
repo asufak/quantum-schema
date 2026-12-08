@@ -48,6 +48,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let code_limits = crate::detect_code_limits(&sources, &mut inventory);
     let settings = crate::detect_config_limits(&mut builder, &mut inventory, &code_limits);
     let _sql = crate::detect_sql_sites(&sources, &mut builder, &mut inventory);
+    crate::detect_url_sites(&sources, &mut inventory);
 
     let ledger = builder.finish();
     let incidental_count = inventory.incidental.len() as u64;

@@ -30,3 +30,6 @@ pub use settings::*;
 
 mod sqlsites;
 pub use sqlsites::*;
+
+mod urls;
+pub use urls::*;

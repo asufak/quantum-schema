@@ -470,3 +470,48 @@ mod test_code {
         assert!(!qs_cli::is_test_path("src/attestation.rs"));
     }
 }
+
+mod urls {
+    use super::*;
+    use qs_model::{Action, Object};
+
+    const FILE: &str = "src/pages.rs";
+
+    #[test]
+    fn a_key_in_a_query_string_is_a_site_inside_a_long_literal() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:url-key");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == FILE && s.location.line_start == line)
+            .expect("a site on the line of the link, not on the line the literal starts");
+        assert_eq!(
+            (site.object, site.action),
+            (Object::PublicKey, Action::Embed)
+        );
+        assert_eq!(
+            site.enclosing.as_deref(),
+            Some("URL query string: /account?pubkey={}")
+        );
+    }
+
+    #[test]
+    fn it_carries_the_strictest_and_the_most_permissive_common_limit() {
+        let record = record();
+        let found = constraints_at(&record, FILE, "PLANT:url-key");
+        let rows: Vec<(&str, u64)> = found
+            .iter()
+            .map(|c| (c.table_row.as_deref().unwrap(), c.value))
+            .collect();
+        assert_eq!(rows, [("http/url-low", 2000), ("http/url-high", 8000)]);
+        assert!(found.iter().all(|c| c.table_row_verified == Some(false)));
+    }
+
+    #[test]
+    fn other_parameters_and_text_that_is_not_a_url_are_left_alone() {
+        let record = record();
+        no_site_at(&record, FILE, "NEAR:url-not-a-key");
+        no_site_at(&record, FILE, "NEAR:not-a-url");
+    }
+}
