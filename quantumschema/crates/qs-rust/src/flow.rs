@@ -207,6 +207,9 @@ pub struct Function {
     pub length_checks: Vec<LengthChecked>,
     pub parsed_as: Vec<ParsedAs>,
     pub configured: Vec<Configured>,
+    /// Methods called on something other than `self`, by name and line.
+    /// Whose method each is, is not known: types are not inferred.
+    pub methods_called: Vec<(u32, String)>,
 }
 
 /// Methods that hand out a field of their own type: (type, method) to
@@ -797,6 +800,7 @@ impl FlowCollector {
                 length_checks: Vec::new(),
                 parsed_as: Vec::new(),
                 configured: Vec::new(),
+                methods_called: Vec::new(),
             },
             names,
             types,
@@ -994,6 +998,8 @@ impl<'ast> Visit<'ast> for FlowCollector {
                     arguments,
                 });
             }
+        } else if let Some(state) = self.open.last_mut() {
+            state.function.methods_called.push((line, method));
         }
         visit::visit_expr_method_call(self, call);
     }
@@ -1597,5 +1603,13 @@ fn handle(m: String, settings: &Settings) {
             uses,
             [(5, &part, vec![]), (8, &part, vec!["hex::decode", "ok"])]
         );
+    }
+
+    #[test]
+    fn methods_called_on_other_values_are_listed_by_name() {
+        let source = "impl V {\n    fn check(&self, nip: &Name) {\n        let url = nip.to_url();\n        self.fetch(url);\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.methods_called, [(3, "to_url".to_string())]);
+        assert_eq!(f.calls[0].callee, "fetch");
     }
 }
