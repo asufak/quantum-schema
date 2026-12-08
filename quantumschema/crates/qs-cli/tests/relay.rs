@@ -737,7 +737,7 @@ fn the_self_test_on_the_relay_counts_its_misses() {
     let target = resolve_target("ML-DSA-44", &[]).unwrap();
     let test = qs_cli::selftest(&path, &record, target).unwrap();
     let rate = test.miss_rate();
-    assert_eq!((rate.planted, rate.missed, rate.self_graded), (25, 2, true));
+    assert_eq!((rate.planted, rate.missed, rate.self_graded), (26, 2, true));
     // The checkout is only read: nothing planted is left in it.
     assert!(!path.join(qs_cli::PLANT_DIR).exists());
 }
