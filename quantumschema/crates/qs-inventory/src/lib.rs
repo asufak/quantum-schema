@@ -13,3 +13,6 @@ pub use manifest::*;
 
 mod built;
 pub use built::*;
+
+mod uses;
+pub use uses::*;
