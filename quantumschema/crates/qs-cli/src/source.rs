@@ -125,6 +125,7 @@ pub fn find_source_references(
                     location: None,
                     reason: StopReason::UnsupportedForm,
                     note,
+                    origin: Default::default(),
                 });
             }
         }

@@ -50,6 +50,9 @@ pub struct Stop {
     pub location: Option<Location>,
     pub reason: StopReason,
     pub note: String,
+    /// Who recorded the stop. Absent means the engine.
+    #[serde(default, skip_serializing_if = "crate::Origin::is_engine")]
+    pub origin: crate::Origin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

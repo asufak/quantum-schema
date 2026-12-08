@@ -90,6 +90,7 @@ impl Inventory {
             location,
             reason,
             note,
+            origin: Default::default(),
         });
     }
 }
@@ -102,6 +103,7 @@ fn stop(inventory: &mut Inventory, reason: StopReason, note: String) {
         location: None,
         reason,
         note,
+        origin: Default::default(),
     });
 }
 

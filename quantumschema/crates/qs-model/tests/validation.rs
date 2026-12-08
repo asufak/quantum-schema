@@ -141,3 +141,29 @@ fn wrong_schema_version_is_caught() {
     r.schema_version = "9.9".into();
     fails_with(&r, "schema_version");
 }
+
+#[test]
+fn a_site_stated_by_an_assistant_needs_hashed_lines_and_a_sentence() {
+    let mut r = example();
+    r.sites[0].evidence = qs_model::Evidence::stated();
+    r.sites[0].basis = Some("The key is read from the request here".into());
+    assert_eq!(validate(&r), Vec::<String>::new());
+    r.sites[0].basis = None;
+    fails_with(&r, "does not say what the cited lines show");
+    r.sites[0].location.text_sha256 = None;
+    fails_with(&r, "its lines carry no hash");
+}
+
+#[test]
+fn a_limit_stated_by_an_assistant_needs_hashed_lines() {
+    let mut r = example();
+    let i = r
+        .constraints
+        .iter()
+        .position(|c| !c.source.is_table() && c.location.is_some())
+        .unwrap();
+    r.constraints[i].evidence = qs_model::Evidence::stated();
+    assert_eq!(validate(&r), Vec::<String>::new());
+    r.constraints[i].location.as_mut().unwrap().text_sha256 = None;
+    fails_with(&r, "stated by an assistant but its lines carry no hash");
+}

@@ -48,6 +48,26 @@ pub enum CapableOrObserved {
     Observed,
 }
 
+/// Who put a fact in the record.
+///
+/// The engine finds facts by fixed rules. An assistant states them, and
+/// the engine then checks only that the text it cites is there
+/// (`docs/assisted-assessment.md`). A reader must be able to tell the
+/// two apart, so every fact carries this. Absent means the engine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    #[default]
+    Engine,
+    Assistant,
+}
+
+impl Origin {
+    pub fn is_engine(&self) -> bool {
+        *self == Origin::Engine
+    }
+}
+
 /// The grade of a fact, with text and meaning graded apart.
 ///
 /// `text` is the claim that the cited text is there. `meaning` is what it
@@ -61,6 +81,8 @@ pub struct Evidence {
     pub located: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capable_or_observed: Option<CapableOrObserved>,
+    #[serde(default, skip_serializing_if = "Origin::is_engine")]
+    pub origin: Origin,
 }
 
 impl Evidence {
@@ -71,6 +93,17 @@ impl Evidence {
             meaning: EvidenceClass::E3,
             located: true,
             capable_or_observed: Some(CapableOrObserved::Capable),
+            origin: Origin::Engine,
+        }
+    }
+
+    /// A fact an assistant stated about cited lines. The engine checked
+    /// that the text is there, which is why `text` is E1; what it means
+    /// is the assistant's assertion, and it cannot raise it.
+    pub fn stated() -> Self {
+        Evidence {
+            origin: Origin::Assistant,
+            ..Evidence::located()
         }
     }
 
@@ -81,6 +114,7 @@ impl Evidence {
             meaning: EvidenceClass::E3,
             located: false,
             capable_or_observed: None,
+            origin: Origin::Engine,
         }
     }
 }
@@ -110,6 +144,22 @@ mod tests {
         assert_eq!(l.display(), "a.rs:3");
         l.line_end = 5;
         assert_eq!(l.display(), "a.rs:3-5");
+    }
+
+    #[test]
+    fn the_engine_as_origin_is_not_written_and_an_assistant_is() {
+        let found = serde_json::to_value(Evidence::located()).unwrap();
+        assert!(found.get("origin").is_none());
+        let stated = serde_json::to_value(Evidence::stated()).unwrap();
+        assert_eq!(stated["origin"], "assistant");
+        assert_eq!(
+            (stated["text"].as_str(), stated["meaning"].as_str()),
+            (Some("E1"), Some("E3"))
+        );
+        // A record written before origins existed reads as the engine's.
+        let old: Evidence =
+            serde_json::from_str(r#"{"text":"E1","meaning":"E3","located":true}"#).unwrap();
+        assert_eq!(old.origin, Origin::Engine);
     }
 
     #[test]
