@@ -1,0 +1,311 @@
+# QuantumSchema engine — implementation plan
+
+Draft 2, 8 December 2026. Replaces draft 1. Status: sprint 0 complete except the LICENSE file; no engine code exists.
+Implements PQ-Trace v0.4 (`docs/PQ-Trace-v0.4.md`).
+
+## 1. Goal
+
+A tool that takes a codebase and a target algorithm and reports, for every place a key, signature or key share travels, the limit at that place, the size before and after, the margin, and what it could not determine. It automates the mechanical parts of PQ-Trace stages 2, 3 and 6 and writes the coverage statement. It decides nothing and changes no code.
+
+**Version 0.1 is done when** it runs on nostr-rs-relay at `dbf922f` and passes the acceptance tests in section 8.
+
+## 2. Scope of version 0.1
+
+| In | Out (later) |
+|---|---|
+| Rust codebases | Other languages |
+| Inventory from `Cargo.toml` and `Cargo.lock` | Binaries, network observation |
+| Direct limits: fixed-size library types, length checks, numeric constants, configuration defaults, SQL column and index definitions | Following values through arbitrary function calls (milestone 6) |
+| Impact classes I1 capacity, I2 length representation, I3 encoding, I4 transport, I13 multiplicity | I5–I12, I14: reported as "deferred: not checked by the engine" |
+| Targets from the built-in size table (PQ-Trace Annex C) | Custom algorithms |
+| JSON record, Markdown documents | CycloneDX, SARIF, MCP (milestone 7) |
+
+## 3. What the user sees
+
+### 3.1 Commands
+
+```
+quantumschema assess <path> --target ml-dsa-44 [--also ml-dsa-65,ml-dsa-87] [--out <dir>]
+quantumschema render <dir>            re-render documents after decisions are edited
+quantumschema check  <dir>            verify the record: totals add up, schema valid
+quantumschema selftest <path>         planted controls: measure the engine's miss rate on this codebase
+```
+
+### 3.2 Files written
+
+```
+<out>/
+  record.json            everything the engine found; the single source for all documents
+  decisions.toml         blanks for a person to fill; never overwritten once it exists
+  01-scope.md
+  02-inventory.md
+  03-flow-map.md
+  04-05-priority-and-disposition.md     rendered from decisions.toml; blank until filled
+  06-impact-report.md                   includes the coverage statement
+```
+
+- `record.json` is produced only by the engine. Same input and engine version give a byte-identical file.
+- `decisions.toml` holds what PQ-Trace reserves for people: boundary notes, protection lifetime X, migration time Y, class, disposition, target, review dates, sign-offs, and checks of Provisional findings (who read the lines, when, agreed or not).
+- `render` merges the two. A human check recorded in `decisions.toml` is what moves a finding from Provisional to Established; the engine never does that itself.
+
+## 4. How the engine maps to PQ-Trace v0.4
+
+| PQ-Trace rule | Engine behaviour |
+|---|---|
+| Text and meaning graded separately (4.1 rule 6) | "This file has this text at this line" is E1 with a content hash. "This is a signature parse" is a located E3 assertion |
+| Status (4.2) | Engine findings are **Provisional** at best. **Conditional** when a limit or size comes from a default table. **Contradictory** when two sources give different values. **Unresolved** where it stopped. Never Established |
+| Stop reasons (stage 3) | Every place the engine cannot continue becomes a `Stop` with one of the eight reasons |
+| Coverage that adds up (4.4) | File ledger: read in full, read in part, searched only, skipped with reason, not examined. The run fails if totals do not match |
+| Built or not built (stage 2) | Each crypto package: which dependency brings it in; whether its feature is enabled |
+| Collections and embedding (stage 3) | Sites carry a multiplicity and a bounded-by (count or bytes); embedded objects carry the enclosing format |
+| Deferred classes (stage 6) | Classes the engine does not check are listed as deferred, with the reason |
+| Planted controls (4.7) | `selftest` plants marked cases in a temporary copy and reports the miss rate; recorded as self-graded |
+| Incidental findings (stage 6) | `unwrap()` or `expect()` directly on a parse of external input is listed separately |
+| Static only (8) | Every report's first line says "from static sources only" |
+
+## 5. Design
+
+### 5.1 Pipeline
+
+```
+manifest + lock file ─► inventory ─┐
+source files ─► parse ─► sites ────┼─► constraints ─► arithmetic ─► findings ─► record.json ─► documents
+SQL in migrations ─► schema ───────┤                                   ▲                          ▲
+config defaults ───────────────────┘        size table + default limits┘            decisions.toml┘
+every file ─► ledger ─────────────────────────────────────────────────► coverage statement
+```
+
+### 5.2 Workspace layout
+
+```
+quantumschema/
+  Cargo.toml             workspace
+  LICENSE                MIT
+  crates/
+    qs-model/      data types, JSON schema, record validation; no analysis logic
+    qs-data/       TOML data: post-quantum sizes, classical sizes, encodings, default limits, known crypto packages and their fixed-size types
+    qs-ledger/     walks the boundary, hashes files, tracks what was read
+    qs-inventory/  manifest and lock-file reader; dependency parents; enabled features; call sites
+    qs-rust/       Rust source reader: crypto type parses, length checks, constants, unwrap-on-parse, string and URL formats
+    qs-schema/     SQL reader: tables, column types, indexes, keys, unique constraints
+    qs-calc/       encodings, multiplicity, index-entry size, margins, status
+    qs-report/     record writer; Markdown templates; decisions merge
+    qs-cli/        the `quantumschema` command
+  tests/
+    relay/         acceptance tests against the pilot (expected values in a data file)
+    planted/       planted-control cases
+    fixtures/      small synthetic Rust and SQL samples for unit tests
+```
+
+### 5.3 Core data types
+
+| Type | Holds |
+|---|---|
+| `Use` | Operation, side, algorithm, package and version, built or not, location, negotiated or not |
+| `Object` | What travels: public key, signature, key share, ciphertext |
+| `Site` | File, line, content hash, what happens there (parse, store, index, embed, queue), encoding, multiplicity, bounded by count or bytes |
+| `Constraint` | Operator (exactly, at most), value, unit, fixed or upper bound, source (code, schema, config, default table), evidence class |
+| `Finding` | One site and one constraint: size before, size after, margin, impact class, status, lines to read or assumptions, who fixes |
+| `Incidental` | Location and description of a defect unrelated to migration |
+| `Stop` | Where tracing ended and which stop reason applies |
+| `Ledger` | Every file in the boundary and how it was examined |
+| `Record` | All of the above, plus tool version, data-table versions, revision, target |
+
+### 5.4 Rules the engine must obey
+
+1. **No silent gaps.** Every file is in the ledger, and the totals add up or the run fails.
+2. **No guessing.** Where it cannot determine a fact it emits a `Stop`, not a finding.
+3. **Recalled limits are labelled.** A limit or size from a data table makes the finding Conditional and names the table row.
+4. **Contradictions are kept.** Two sources giving different values produce a Contradictory finding with both.
+5. **Deterministic.** Same input and version, byte-identical `record.json`.
+6. **Reads only.** It never executes or builds the target, and writes only inside `--out`.
+7. **Never Established.** Only a person's recorded check can do that.
+
+### 5.5 Dependencies and licence
+
+Project licence MIT. All engine code is written from scratch. Third-party crates are dependencies only, never copied in. Each is checked before adoption: MIT or dual MIT/Apache-2.0; no AGPL, GPL or unlicensed.
+
+| Need | Choice | Note |
+|---|---|---|
+| Rust parsing | `syn` | Licence to confirm at adoption. Revisit tree-sitter when a second language is added |
+| TOML | `toml` | Licence to confirm |
+| SQL | Hand-written reader for `CREATE TABLE`, `CREATE INDEX`, `ALTER TABLE ADD` | Avoids an Apache-only dependency and covers what migrations contain. Default unless the owner prefers a library |
+| CLI, JSON, hashing | `clap`, `serde`, `serde_json`, `sha2` | Licences to confirm |
+
+## 6. Milestones and tasks
+
+Each milestone ends with: tests passing, a short note of what was built and what was not, and the owner's review before the next starts.
+
+### Milestone 0 — Method and formats (remaining: about half a day)
+
+| Task | State |
+|---|---|
+| PQ-Trace v0.4 with the pilot's changes | Done, unreviewed |
+| JSON schema for `record.json` | Done: `quantumschema/spec/record.schema.json` |
+| Layout of `decisions.toml` | Done: `quantumschema/spec/decisions.example.toml` |
+| Markdown template for each of the five documents | Done: `quantumschema/spec/templates/` |
+| Acceptance-test expected values written as a data file | Done: `quantumschema/tests/relay/expected.toml` |
+| Worked example | Done: `quantumschema/spec/example/`. Record validates; one document rendered by hand |
+| git repository | Initialised, nothing committed |
+| LICENSE file | Waiting for the copyright holder's name |
+
+**Done when** the schema validates a hand-written record for three relay findings, and the templates render it.
+
+### Milestone 1 — Skeleton (1–2 days)
+
+1. Create the workspace, licence file, and continuous test command.
+2. `qs-model`: types from 5.3 with serialisation; record validation.
+3. `qs-data`: tables from PQ-Trace Annexes A, B, C as TOML, each row with a "verified" flag.
+4. `qs-ledger`: walk a folder, respect an ignore list, hash each file, record the revision if it is a git checkout.
+5. `qs-cli`: `assess` that writes a record containing only the ledger; `check`.
+
+**Done when** `assess` on the relay lists 57 files, and `check` fails if one is removed from the record.
+
+### Milestone 2 — Inventory (1–2 days)
+
+1. Parse `Cargo.toml`: direct dependencies and enabled features.
+2. Parse `Cargo.lock`: all packages, and for each crypto package its chain of parents.
+3. Decide built, not built or unknown from features.
+4. Find call sites of known crypto packages in source.
+5. Emit `Use` entries, one per operation and side where the table of known packages says which side.
+
+**Done when** acceptance tests A11, A12 pass and every public-key use both assessors listed appears.
+
+### Milestone 3 — Direct limits (3–5 days)
+
+1. Parses into fixed-size crypto types (`from_str`, `from_slice` and similar on known types), with the size from `qs-data`.
+2. `unwrap()` or `expect()` directly on such a parse: incidental finding.
+3. Length comparisons against literals; classify with Annex B, and report as a lead, not a finding, unless tied to a crypto object.
+4. Numeric constants and defaults that name a size limit; evaluate simple constant expressions (`2 << 17`, `1024 * 1024`).
+5. Configuration files: the same settings, for contradiction checks.
+6. SQL: columns, types, primary keys, unique constraints and indexes from migration strings embedded in source.
+7. Format strings and HTML that place a key in a URL, memo or composite value.
+
+**Done when** sites and constraints for A1, A2, A3, A6, A8, A9 are in the record.
+
+### Milestone 4 — Arithmetic and findings (1–2 days)
+
+1. Encoded size of each object at each site, for the target and any `--also` targets.
+2. Margins against fixed-size and upper-bound constraints.
+3. Collection capacity: how many objects fit under a message limit, given a per-item overhead.
+4. Database index-entry size with overhead and alignment, against the default limit.
+5. Status per section 4; assumptions and lines-to-read filled in.
+6. Markdown rendering; `decisions.toml` created with blanks; `render` merge.
+
+**Done when** A4, A5 and the margins in A1, A6, A8, A9 match, and re-running gives an identical record.
+
+### Milestone 5 — Pilot as test (2–3 days)
+
+1. All acceptance tests automated against the relay.
+2. `selftest`: planted controls, miss rate in the coverage statement.
+3. Compare the engine's findings with both pilot reports: found by all, found by the engine only, missed by the engine. Record the result in the pilot folder.
+4. Ground truth, if the owner permits building and running the relay (section 10, decision 4).
+5. Tag version 0.1.
+
+**Done when** section 8 passes, or each failing test is recorded as a stop moved to milestone 6.
+
+### Later
+
+| # | Milestone | Delivers | Estimate |
+|---|---|---|---|
+| 6 | Tracing | Follows an object across functions and files; links a tag, memo or URL field to the key inside it | 2–4 weeks, uncertain |
+| 7 | Integration | MCP server; CycloneDX and SARIF output | 3–5 days |
+| 8 | Breadth | Second system (rauthy), then a second language | 2–4 weeks each |
+
+## 7. Estimate
+
+Version 0.1: about 1–2 weeks of working sessions, assuming I write the code and the owner reviews and runs it. Milestone 3 is the most likely to overrun within 0.1; milestone 6 overall.
+
+## 8. Acceptance tests for version 0.1
+
+Run against nostr-rs-relay at `dbf922f`, target ML-DSA-44. Expected values are those both pilot assessors agreed on.
+
+| # | The engine must report | Expected |
+|---|---|---|
+| A1 | Fixed-size parse of signature and key | `src/event.rs:360`, `362`; margins −4,712 and −2,560 hex characters; Conditional while the known-types row for the library type is unverified, Provisional once a person has verified it |
+| A2 | `unwrap()` on signature parse | `src/delegation.rs:116`, in the incidental list and as a finding |
+| A3 | Default limit contradiction | `src/config.rs:328-330` gives 262,144; `config.toml` gives 131,072; Contradictory |
+| A4 | Follow-list capacity | 96 and 46 entries |
+| A5 | Authors per subscription request | 99 |
+| A6 | PostgreSQL account key | Fits ML-DSA-44 narrowly; violated for ML-DSA-65 and 87; Conditional on the default index limit |
+| A7 | PostgreSQL text tag index | Flagged at ML-DSA-44 |
+| A8 | Public key in URL | 2,640 bytes; Conditional |
+| A9 | NIP-05 response cap | `src/nip05.rs:227`; about 397 names |
+| A10 | False lead handled | `len() == 64` at `src/repo/sqlite.rs:208` reported as a lead with no crypto object tied to it, not as a finding |
+| A11 | RSA packages | Attributed to `sqlx-mysql`; not built |
+| A12 | TLS stack | `rustls` 0.21.12 via `hyper-rustls`; `ring` only for the PostgreSQL connection |
+| A13 | Ledger | 57 files, all accounted for |
+| A14 | Deferred classes | I5–I12 and I14 listed as deferred |
+| A15 | No Established findings | Zero, before any human check is recorded |
+| A16 | Repeatable | Two runs give byte-identical `record.json` |
+
+A4, A5, A7 and A9 need the engine to know which message or column a key sits in. Where that cannot be done without milestone 6, version 0.1 reports a stop and the test moves to milestone 6.
+
+**Caution:** the expected values come from two AI readings, not from running the relay. If a ground-truth run contradicts one, the test changes.
+
+## 9. Risks
+
+| Risk | Response |
+|---|---|
+| Tracing proves much harder than pattern matching | Version 0.1 does not depend on it; stops are reported |
+| The engine is tuned to one codebase | Planted controls; synthetic fixtures; a second system before any claim of generality |
+| Default limits or sizes are wrong | Every such finding is Conditional and names its table row; tables carry a verified flag |
+| Scope creep | Section 2 is the contract for 0.1 |
+| Method changes after engine work starts | The vocabulary lives only in `qs-model` and `qs-data` |
+| Provisional status proves unworkable (PQ-Trace O-12) | Status logic is one function in `qs-calc` |
+
+## 10. Decisions needed from the owner
+
+Work on milestone 0 can continue without these. Milestone 1 needs the first two.
+
+1. **Go-ahead to write engine code** (milestone 1). The standing instruction has been methodology first.
+2. **Copyright holder name** for the LICENSE file.
+3. **Engine and command name.** Default if not decided: QuantumSchema, command `quantumschema`.
+4. **Ground truth.** Permission to build and run the relay's code, and whether before or during milestone 5.
+5. **SQL reader.** Default: hand-written. Alternative: an Apache-2.0-only library.
+
+## 11. Tech stack
+
+Licences are as I recall them and are confirmed when each crate is added (section 5.5).
+
+| Layer | Choice | Why |
+|---|---|---|
+| Language | Rust, stable toolchain (1.100 is installed) | One static binary; strong parsing libraries; the first target language is Rust |
+| Project layout | Cargo workspace, nine crates (section 5.2) | Keeps the method's vocabulary in two crates |
+| Rust source parsing | `syn` with `proc-macro2` span locations | Full syntax tree with line numbers; no need to build the target |
+| Folder walking | `walkdir` or `ignore` | Deterministic ordering, ignore lists |
+| Manifest and lock file | `toml` + `serde` | Both files are TOML |
+| SQL | Hand-written reader | Only table, index and constraint definitions are needed |
+| Data tables | TOML files compiled into the binary | Sizes and limits are reviewable as plain text, versioned with the tool |
+| Record | `serde_json`, sorted keys | Byte-identical output |
+| Schema | JSON Schema file, validated in tests (`jsonschema`, development only) | Other tools can read the record |
+| Hashing | `sha2` | Evidence records |
+| Documents | Plain Rust formatting functions, no template engine | Fewer dependencies; output is simple tables |
+| Command line | `clap` | Standard |
+| Errors | `thiserror` in libraries, `anyhow` in the CLI | Standard |
+| Tests | `cargo test`; `insta` snapshots for documents (development only) | Catches unintended output changes |
+| Quality gates | `cargo fmt`, `cargo clippy`, `cargo deny` | `cargo deny` enforces the licence rule automatically |
+| Version control | git, local repository to start | The project folder is not yet a repository |
+| Later: MCP | Official Rust MCP SDK, or a small JSON-RPC layer over stdio | Decide at milestone 7; licence to check |
+| Later: exports | CycloneDX and SARIF written as JSON by hand | Both are JSON formats; no library needed |
+| Later: more languages | tree-sitter grammars | One parsing approach for many languages |
+
+Not used: a database, a web server, a network connection, or any AI model inside the engine. The engine runs offline.
+
+## 12. Sprints
+
+One-week sprints. Each ends with a demo on the relay, tests passing, and the owner's review. Sprint 1 starts when decisions 1 and 2 in section 10 are made.
+
+| Sprint | Goal | Work | Demo at the end |
+|---|---|---|---|
+| **0** (2–3 days) | Formats fixed | JSON schema; `decisions.toml` layout; five document templates; expected values as a data file; git repository; licence file | A hand-written record for three relay findings validates and renders |
+| **1** | It runs and sees everything | Milestones 1 and 2: workspace, model, data tables, ledger, inventory, `assess` and `check` | `assess` on the relay: 57 files accounted for; inventory lists the crypto packages with parents and built status (tests A11, A12, A13) |
+| **2** | It finds limits | Milestone 3: fixed-size parses, unwrap-on-parse, constants, configuration, SQL, embedded keys | Record contains the sites and constraints for A1, A2, A3, A6, A8, A9 |
+| **3** | It produces the report | Milestones 4 and 5: arithmetic, statuses, documents, decisions merge, `selftest`, comparison with both pilot reports | Full report on the relay; acceptance results; measured miss rate. **Version 0.1** |
+| **4–6** | It follows data | Milestone 6: tracing across functions and files, starting with the cases 0.1 reported as stops | A4, A5, A7, A9 pass without hints |
+| **7** | It plugs in | Milestone 7: MCP server, CycloneDX, SARIF | An assistant calls the engine and explains a finding |
+| **8+** | It generalises | Second system (rauthy); second language | Report on a system the engine was not built against |
+
+Buffer: sprint 2 is the likeliest to spill into sprint 3. If it does, version 0.1 lands at the end of sprint 4 and the rest moves by a week.
+
+Ground truth (building and running the relay) fits in sprint 3 if permitted; it is not on the critical path for 0.1.
