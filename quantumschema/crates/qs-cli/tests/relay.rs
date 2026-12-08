@@ -392,12 +392,26 @@ fn a4_p_tags_per_event_are_a_finding() {
         .unwrap()
         .contains("row nostr/event/tag-p"));
 
+    // Two limits bound an EVENT message: the event limit the relay checks
+    // itself, and the WebSocket message limit. Each has a documented
+    // value too. The acceptance figures are for the event limit.
     let found = findings_at(&record, "src/event.rs", 55);
-    assert_eq!(found.len(), 2);
+    assert_eq!(found.len(), 4);
     let fits = |limit: &str| {
         let finding = found
             .iter()
-            .find(|f| f.arithmetic.contains(&format!("Limit: {limit} bytes")))
+            .find(|f| {
+                let tied = record
+                    .constraints
+                    .iter()
+                    .find(|c| c.id == f.constraints[0])
+                    .unwrap();
+                tied.basis
+                    .as_deref()
+                    .unwrap()
+                    .starts_with("Limit max_event_bytes")
+                    && f.arithmetic.contains(&format!("Limit: {limit} bytes"))
+            })
             .unwrap_or_else(|| panic!("no finding for {limit}"));
         assert_eq!(finding.status, Status::Conditional);
         assert_eq!(finding.impact_class, "I4");
@@ -413,7 +427,13 @@ fn a4_p_tags_per_event_are_a_finding() {
     let chain = record
         .constraints
         .iter()
-        .find(|c| c.site == tags.id && c.value == 262_144)
+        .find(|c| {
+            c.site == tags.id
+                && c.value == 262_144
+                && c.basis
+                    .as_deref()
+                    .is_some_and(|b| b.starts_with("Limit max_event_bytes"))
+        })
         .and_then(|c| c.basis.clone())
         .unwrap();
     assert!(chain.contains("defined at src/config.rs:328"), "{chain}");
@@ -424,36 +444,80 @@ fn a4_p_tags_per_event_are_a_finding() {
     );
     assert!(chain
         .contains("NostrMessage holds Event through NostrMessage::EventMsg, then EventCmd.event"));
-    // The limit at line 328 is no longer a stop; the two WebSocket limits are.
-    assert!(!stop_at(&record, "src/config.rs", 328));
-    assert!(stop_at(&record, "src/config.rs", 329) && stop_at(&record, "src/config.rs", 330));
+    // The two limits that were tied are no longer stops. The frame limit
+    // bounds a frame, not a message, and still is one.
+    assert!(!stop_at(&record, "src/config.rs", 328) && !stop_at(&record, "src/config.rs", 329));
+    assert!(stop_at(&record, "src/config.rs", 330));
 }
 
 #[test]
-fn a5_authors_per_request_are_counted_in_a_stop_not_a_finding() {
-    // The list is traced to the event key and the entry cost computed.
-    // Which limit bounds a subscription request is not traced, so the
-    // figure both pilot assessors gave, 99, appears with that condition.
+fn a5_authors_per_request_are_a_finding() {
+    // The list is traced to the event key by the comparison in
+    // prefix_match. A request is not an EVENT, so the event limit does not
+    // bound it; the WebSocket message limit does. The relay hands that to
+    // tungstenite (server.rs:103), and the library row, read for the
+    // locked version, says what it bounds. Both pilot assessors: 99.
+    use qs_model::Status;
     let Some(path) = relay() else { return };
     let record = record(&path);
-    let stop = record
-        .stops
+    let authors = site_at(&record, "src/subscription.rs", 53);
+    assert_eq!(authors.multiplicity.bounded_by, qs_model::BoundedBy::Bytes);
+    let found = findings_at(&record, "src/subscription.rs", 53);
+    assert_eq!(found.len(), 2);
+    let code = found
         .iter()
-        .find(|s| {
-            s.location
-                .as_ref()
-                .is_some_and(|l| l.file == "src/subscription.rs" && l.line_start == 53)
+        .find(|f| {
+            f.arithmetic
+                .contains("Limit: 262,144 bytes at src/config.rs:329")
         })
-        .expect("a stop at the authors field");
-    assert!(stop.note.contains("2,624 + 3 = 2,627 with ML-DSA-44"));
-    assert!(stop
-        .note
-        .contains("under 262,144 bytes (S-5, S-6, S-7): 3,912 today, 99 with ML-DSA-44"));
-    assert!(stop.note.contains("so this is not a finding"));
-    assert!(!record
-        .findings
+        .expect("a finding for the code's limit");
+    assert_eq!(code.status, Status::Conditional);
+    assert_eq!(
+        (
+            code.sizes[0].before,
+            code.sizes[0].after,
+            code.sizes[0].margin
+        ),
+        (67, 2_627, 99)
+    );
+    assert!(code
+        .arithmetic
+        .contains("today: 262,144 / 67 = 3,912. ML-DSA-44: 262,144 / 2,627 = 99."));
+
+    let tied = record
+        .constraints
         .iter()
-        .any(|f| f.arithmetic.contains("2,627")));
+        .find(|c| c.id == code.constraints[0])
+        .unwrap();
+    assert_eq!(
+        tied.table_row.as_deref(),
+        Some("tungstenite/WebSocketConfig/max_message_size")
+    );
+    assert_eq!(tied.table_row_verified, Some(true));
+    let chain = tied.basis.as_deref().unwrap();
+    assert!(
+        chain.contains("given to WebSocketConfig.max_message_size at src/server.rs:103"),
+        "{chain}"
+    );
+    assert!(chain.contains("In tungstenite 0.17.3"), "{chain}");
+    assert!(
+        chain.contains("read in the source of this version"),
+        "{chain}"
+    );
+    assert!(
+        chain.contains("A text taken from Message::Text (src/server.rs:1267)"),
+        "{chain}"
+    );
+    assert!(chain.contains(
+        "NostrMessage holds ReqFilter through NostrMessage::SubMsg, then Subscription.filters"
+    ));
+    // The event limit is checked for EVENT messages only.
+    assert!(!record.constraints.iter().any(|c| c.site == authors.id
+        && c.basis
+            .as_deref()
+            .is_some_and(|b| b.contains("max_event_bytes"))));
+    // No stop is left at the list.
+    assert!(!stop_at(&record, "src/subscription.rs", 53));
 }
 
 #[test]
@@ -561,7 +625,7 @@ fn the_documents_render_from_the_relay_record() {
     assert_eq!(rendered.documents.len(), 5);
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
-    assert!(report.contains("| Findings | 0 established · 4 provisional · 6 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains("| Findings | 0 established · 4 provisional · 10 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
         "57 in scope = 2 read in full + 0 in part + 38 searched + 0 skipped + 17 not examined"
     ));

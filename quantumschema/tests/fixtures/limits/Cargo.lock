@@ -8,6 +8,7 @@ dependencies = [
  "secp256k1",
  "serde",
  "sqlx",
+ "tungstenite",
 ]
 
 [[package]]
@@ -45,4 +46,9 @@ dependencies = [
 [[package]]
 name = "sqlx-postgres"
 version = "0.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "tungstenite"
+version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

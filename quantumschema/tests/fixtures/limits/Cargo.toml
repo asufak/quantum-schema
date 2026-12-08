@@ -7,3 +7,4 @@ edition = "2021"
 secp256k1 = "0.21"
 serde = "1"
 sqlx = { version = "0.8", features = ["postgres"] }
+tungstenite = "0.20"

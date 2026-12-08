@@ -68,7 +68,8 @@ needs_tracing = true
 # protocol's rule. Since sprint 5 the protocol table supplies it (owner's
 # decision, 2026-12-08), and the limit is traced from config.rs:328 to the
 # check at server.rs:1033 and down to Event. Two conditional findings at
-# src/event.rs:55: 96 at the code's limit, 46 at the documented one.
+# src/event.rs:55: 96 at the code's limit, 46 at the documented one. Two
+# more at the same line come from the WebSocket message limit.
 needs_protocol_knowledge = true
 reported_as = "finding"
 finding_file = "src/event.rs"
@@ -81,12 +82,14 @@ what = "Authors per subscription request"
 per_entry_after = 2627
 fits_at_262144 = 99
 needs_tracing = true
-# Sprint 4: the list is traced to the event key without a hint, and 2627 and
-# 99 are computed. They are reported in a stop at src/subscription.rs:53,
-# because which limit bounds a request is not traced yet.
-reported_as = "stop"
-stop_file = "src/subscription.rs"
-stop_line = 53
+# The list is traced to the event key without a hint. Since sprint 5 the
+# WebSocket message limit is tied to it through the library-limits table
+# (tungstenite 0.17.3, read in its source). Two conditional findings at
+# src/subscription.rs:53: 99 at the code's limit, 49 at the documented one.
+reported_as = "finding"
+finding_file = "src/subscription.rs"
+finding_line = 53
+status = "conditional"
 
 [[test]]
 id = "A6"

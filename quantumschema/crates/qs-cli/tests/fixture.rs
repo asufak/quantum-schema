@@ -1045,6 +1045,67 @@ mod limit_links {
     }
 
     #[test]
+    fn a_limit_handed_to_a_library_is_tied_through_the_library_row() {
+        let record = record();
+        let tags = tags(&record);
+        let tied = record
+            .constraints
+            .iter()
+            .find(|c| c.site == tags.id && c.value == 1 << 20)
+            .expect("the WebSocket message limit on the list");
+        assert_eq!(
+            tied.table_row.as_deref(),
+            Some("tungstenite/WebSocketConfig/max_message_size")
+        );
+        // The fixture locks a version whose source was not read.
+        assert_eq!(tied.table_row_verified, Some(false));
+        let basis = tied.basis.as_deref().unwrap();
+        let at = |marker: &str| format!("src/inbox.rs:{}", line_of("src/inbox.rs", marker));
+        assert!(basis.starts_with("Limit max_ws_message_bytes ("), "{basis}");
+        assert!(
+            basis.contains(&format!(
+                "given to WebSocketConfig.max_message_size at {}",
+                at("PLANT:library-setting")
+            )),
+            "{basis}"
+        );
+        assert!(basis.contains("In tungstenite 0.20.1"), "{basis}");
+        assert!(basis.contains("not read for this version"), "{basis}");
+        assert!(
+            basis.contains(&format!(
+                "A text taken from Message::Text ({})",
+                at("PLANT:text-from-message")
+            )),
+            "{basis}"
+        );
+        // The whole message, not one variant of it.
+        assert!(
+            basis.contains("Incoming holds Note through Incoming::Post, then PostCmd.note"),
+            "{basis}"
+        );
+
+        let finding = record
+            .findings
+            .iter()
+            .find(|f| f.constraints == [tied.id.clone()])
+            .expect("a capacity finding");
+        assert!(finding
+            .assumptions
+            .iter()
+            .any(|a| a.contains("was not read for the version this system locks")));
+    }
+
+    #[test]
+    fn a_setting_the_table_has_no_row_for_ties_nothing() {
+        let record = record();
+        let line = line_of("src/inbox.rs", "NEAR:setting-with-no-row");
+        assert!(!record.constraints.iter().any(|c| c
+            .basis
+            .as_deref()
+            .is_some_and(|b| b.contains(&format!("at src/inbox.rs:{line}.")))));
+    }
+
+    #[test]
     fn a_draft_is_not_inside_the_variant_the_check_is_made_on() {
         // Incoming::Save carries a Draft, but the length is checked only
         // for Incoming::Post. Draft has no list site anyway; the point is

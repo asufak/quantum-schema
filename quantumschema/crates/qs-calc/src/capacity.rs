@@ -267,6 +267,12 @@ pub fn capacity_finding(
     if let Some(basis) = &constraint.basis {
         assumptions.push(format!("How the limit was tied to the list. {basis}"));
     }
+    if constraint.table_row_verified == Some(false) {
+        assumptions.push(format!(
+            "Row {} of the built-in tables, which the tie rests on, was not read for the version this system locks",
+            constraint.table_row.as_deref().unwrap_or("?")
+        ));
+    }
     if constraint.source == ConstraintSource::Documentation {
         assumptions.push(
             "The limit is a commented-out line: it documents a value and sets nothing".to_string(),
