@@ -320,3 +320,131 @@ mod configuration {
         assert!(qs_cli::is_configuration("deploy/.env"));
     }
 }
+
+mod sql {
+    use super::*;
+    use qs_model::{Action, ConstraintSource, Encoding, Object, StopReason, Unit};
+
+    const PG: &str = "src/store_postgres.rs";
+    const LITE: &str = "src/store_sqlite.rs";
+    const FILE: &str = "migrations/postgres/001_delegation.sql";
+
+    fn site_at<'a>(record: &'a Record, file: &str, marker: &str) -> &'a qs_model::Site {
+        let line = line_of(file, marker);
+        record
+            .sites
+            .iter()
+            .find(|s| {
+                s.location.file == file
+                    && s.location.line_start <= line
+                    && line <= s.location.line_end
+            })
+            .unwrap_or_else(|| panic!("no site at {file}:{line} ({marker})"))
+    }
+
+    #[test]
+    fn a_text_primary_key_on_postgresql_meets_the_index_entry_limit() {
+        let record = record();
+        let site = site_at(&record, PG, "PLANT:pg-primary-key");
+        assert_eq!(
+            (site.object, site.action),
+            (Object::PublicKey, Action::Index)
+        );
+        assert_eq!(
+            site.enclosing.as_deref(),
+            Some("primary key of table account")
+        );
+        assert_eq!(site.encoding, Encoding::Unknown);
+        assert_eq!(site.use_id, None);
+        assert!(site.basis.as_deref().unwrap().contains("by its name"));
+        // From the column to the constraint that makes it a key.
+        assert_eq!(site.location.line_end - site.location.line_start, 2);
+        let found = constraints_at(&record, PG, "PLANT:pg-primary-key");
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].value, found[0].unit), (2704, Unit::Bytes));
+        assert_eq!(found[0].source, ConstraintSource::DefaultLimitsTable);
+        assert_eq!(
+            found[0].table_row.as_deref(),
+            Some("postgresql/btree_index_entry")
+        );
+        assert_eq!(found[0].table_row_verified, Some(false));
+    }
+
+    #[test]
+    fn an_index_on_a_binary_key_column_is_raw() {
+        let record = record();
+        let site = site_at(&record, PG, "PLANT:pg-index");
+        assert_eq!(site.encoding, Encoding::Raw);
+        assert_eq!(constraints_at(&record, PG, "PLANT:pg-index").len(), 1);
+    }
+
+    #[test]
+    fn a_hash_index_is_a_site_without_the_btree_limit() {
+        let record = record();
+        assert_eq!(
+            site_at(&record, PG, "PLANT:pg-hash-index").object,
+            Object::Signature
+        );
+        assert!(constraints_at(&record, PG, "PLANT:pg-hash-index").is_empty());
+    }
+
+    #[test]
+    fn sqlite_keys_are_sites_with_no_index_limit() {
+        let record = record();
+        for marker in ["PLANT:sqlite-primary-key", "PLANT:sqlite-index"] {
+            site_at(&record, LITE, marker);
+            assert!(constraints_at(&record, LITE, marker).is_empty(), "{marker}");
+        }
+    }
+
+    #[test]
+    fn a_declared_length_in_a_sql_file_is_a_constraint() {
+        let record = record();
+        let key: Vec<_> = constraints_at(&record, FILE, "PLANT:sql-file-length")
+            .into_iter()
+            .filter(|c| c.source == ConstraintSource::Schema)
+            .collect();
+        assert_eq!((key[0].value, key[0].unit), (64, Unit::Characters));
+        let sig = constraints_at(&record, FILE, "PLANT:sql-file-sig-length");
+        assert_eq!(sig[0].value, 128);
+        no_site_at(&record, FILE, "NEAR:sql-file-length-not-a-key");
+    }
+
+    #[test]
+    fn a_unique_index_in_a_sql_file_gets_the_limit() {
+        let record = record();
+        let site = site_at(&record, FILE, "PLANT:sql-file-unique");
+        assert!(site
+            .enclosing
+            .as_deref()
+            .unwrap()
+            .starts_with("unique index delegation_key_idx"));
+        assert_eq!(
+            constraints_at(&record, FILE, "PLANT:sql-file-unique")[0].value,
+            2704
+        );
+    }
+
+    #[test]
+    fn columns_not_named_for_a_key_and_plain_queries_are_left_alone() {
+        let record = record();
+        no_site_at(&record, PG, "NEAR:pg-index-not-a-key");
+        no_site_at(&record, PG, "NEAR:query-not-a-definition");
+    }
+
+    #[test]
+    fn a_definition_that_cannot_be_read_is_a_stop() {
+        let record = record();
+        let line = line_of(LITE, "PLANT:sql-unread");
+        let stop = record
+            .stops
+            .iter()
+            .find(|s| {
+                s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == LITE && l.line_start == line)
+            })
+            .expect("a stop at the unreadable definition");
+        assert_eq!(stop.reason, StopReason::UnsupportedForm);
+    }
+}
