@@ -537,6 +537,21 @@ impl FlowCollector {
             Expr::MethodCall(call) if SAME_VALUE.contains(&call.method.to_string().as_str()) => {
                 self.origin_or_named(&call.receiver)
             }
+            // A constant, by the way it is written: MAX_EVENT_BYTES or
+            // limits::MAX_EVENT_BYTES. A lower-case name is a local whose
+            // value is not known, and is not matched by its name.
+            Expr::Path(path) => path
+                .path
+                .segments
+                .last()
+                .map(|s| s.ident.to_string())
+                .filter(|name| {
+                    name.chars().any(|c| c.is_ascii_uppercase())
+                        && name
+                            .chars()
+                            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                })
+                .map(Origin::Named),
             _ => None,
         })
     }
@@ -1322,6 +1337,17 @@ fn handle(m: String, settings: &Settings) {
         assert_eq!(
             f.calls[0].arguments[0],
             Some(Origin::Variant("Message::Text".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_length_checked_against_a_constant_names_the_constant() {
+        let source = "fn read(text: &str, cap: usize) -> bool {\n    let local = cap;\n    text.len() > limits::MAX_NOTE_BYTES || text.len() > unknown\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.length_checks.len(), 1);
+        assert_eq!(
+            f.length_checks[0].limit,
+            Origin::Named("MAX_NOTE_BYTES".to_string())
         );
     }
 }
