@@ -591,6 +591,18 @@ impl FlowCollector {
         }
     }
 
+    /// A parse that is the value of the function: its type is the one
+    /// the function says it returns.
+    fn parse_returned(&mut self, sig: &syn::Signature, block: &syn::Block) {
+        let syn::ReturnType::Type(_, ty) = &sig.output else {
+            return;
+        };
+        let declared = declared_type(ty);
+        if let Some(syn::Stmt::Expr(tail, None)) = block.stmts.last() {
+            self.parse_target(tail, declared);
+        }
+    }
+
     fn parse_target(&mut self, value: &Expr, declared: Option<String>) {
         let Some((text, named)) = json_parse(value) else {
             return;
@@ -726,6 +738,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
         };
         self.function(&item.sig, item.span());
         self.visit_block(&item.block);
+        self.parse_returned(&item.sig, &item.block);
         self.returns(&item.block);
         self.close();
         if outer.is_some() {
@@ -736,6 +749,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
         self.function(&item.sig, item.span());
         self.visit_block(&item.block);
+        self.parse_returned(&item.sig, &item.block);
         self.returns(&item.block);
         self.close();
     }
@@ -1345,6 +1359,26 @@ fn handle(m: String, settings: &Settings) {
         let source = "fn read(text: &str, cap: usize) -> bool {\n    let local = cap;\n    text.len() > limits::MAX_NOTE_BYTES || text.len() > unknown\n}\n";
         let f = &ParsedFile::parse(source).unwrap().functions()[0];
         assert_eq!(f.length_checks.len(), 1);
+        assert_eq!(
+            f.length_checks[0].limit,
+            Origin::Named("MAX_NOTE_BYTES".to_string())
+        );
+    }
+
+    #[test]
+    fn a_parse_that_is_the_functions_value_takes_the_type_it_returns() {
+        let source = "fn read(text: &str) -> Result<Note, serde_json::Error> {\n    assert!(MAX_NOTE_BYTES >= text.len());\n    serde_json::from_str(text)\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(
+            f.parsed_as,
+            [ParsedAs {
+                line: 3,
+                subject: Origin::Param(0),
+                type_name: "Note".to_string(),
+            }]
+        );
+        // The check inside assert!, with the sides swapped.
+        assert_eq!(f.length_checks[0].operator, "<=");
         assert_eq!(
             f.length_checks[0].limit,
             Origin::Named("MAX_NOTE_BYTES".to_string())
