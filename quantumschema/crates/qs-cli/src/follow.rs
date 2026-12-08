@@ -451,7 +451,10 @@ impl Follower<'_, '_> {
         for (unit, each) in program.units.iter().enumerate() {
             for (id, node) in each.graph.nodes.iter().enumerate() {
                 let Node::Call {
-                    line, callee, args, ..
+                    line,
+                    callee,
+                    args,
+                    receiver,
                 } = node
                 else {
                     continue;
@@ -484,9 +487,23 @@ impl Follower<'_, '_> {
                         })
                     }),
                     Callee::Method(name) => {
-                        let rows = sources().match_method(name, args.len(), |krate| {
+                        let mut rows = sources().match_method(name, args.len(), |krate| {
                             program.imports_crate(unit, krate)
                         });
+                        // Called on what a constructor of another type
+                        // returned, as written: `RsaKeyPair::from_pkcs8(…)`
+                        // then `.public_key()`. Not this library's method.
+                        let built_by = receiver.and_then(|r| match &each.graph.nodes[r] {
+                            Node::Call {
+                                callee: Callee::Path(path),
+                                ..
+                            } if path.len() >= 2 => Some(path[path.len() - 2].as_str()),
+                            _ => None,
+                        });
+                        if let Some(other) = built_by.filter(|t| t.starts_with(char::is_uppercase))
+                        {
+                            rows.retain(|row| row.on == other);
+                        }
                         // The system has a function of that name and
                         // number of arguments: which is called cannot be
                         // told without types. Said, not guessed.
@@ -1574,6 +1591,16 @@ mod tests {
         assert_eq!(followed.reached.len(), 1, "{followed:#?}");
         assert_eq!(followed.reached[0].line, 11);
         assert!(followed.lost.is_empty(), "{:#?}", followed.lost);
+    }
+
+    #[test]
+    fn a_method_called_on_what_another_type_s_constructor_returned_is_not_a_source() {
+        let (followed, _) = run(&[(
+            "src/a.rs",
+            "use ed25519_compact::Noise;\n\nfn f(bytes: &[u8]) {\n    let rsa = RsaKeyPair::from_pkcs8(bytes)?;\n    let a = rsa.public_key();\n    let ed = ed25519_compact::SecretKey::from_der(bytes)?;\n    let b = ed.public_key();\n}\n",
+        )]);
+        let lines: Vec<u32> = followed.made.iter().map(|m| m.line).collect();
+        assert_eq!(lines, [7]);
     }
 
     #[test]
