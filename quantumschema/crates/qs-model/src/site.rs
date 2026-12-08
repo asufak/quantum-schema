@@ -15,6 +15,9 @@ pub enum Object {
     KeyShare,
     SharedSecret,
     Certificate,
+    /// A message, document or record that may carry cryptographic objects;
+    /// which, and how many, is not established.
+    Container,
 }
 
 /// What happens to the object at the site.
@@ -92,8 +95,13 @@ impl Multiplicity {
 #[serde(deny_unknown_fields)]
 pub struct Site {
     pub id: String,
-    #[serde(rename = "use")]
-    pub use_id: String,
+    /// The use the site belongs to, when the engine has tied it to one.
+    #[serde(rename = "use", default, skip_serializing_if = "Option::is_none")]
+    pub use_id: Option<String>,
+    /// Why the site was recorded when it is not tied to a use: for example
+    /// the name of a column or setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
     pub object: Object,
     pub location: Location,
     pub action: Action,

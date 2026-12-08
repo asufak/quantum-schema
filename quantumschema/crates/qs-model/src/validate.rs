@@ -101,8 +101,17 @@ fn check_references(record: &Record, problems: &mut Vec<String>) {
     );
 
     for site in &record.sites {
-        if !uses.contains(site.use_id.as_str()) {
-            problems.push(format!("site {}: unknown use {}", site.id, site.use_id));
+        match &site.use_id {
+            Some(use_id) if !uses.contains(use_id.as_str()) => {
+                problems.push(format!("site {}: unknown use {use_id}", site.id));
+            }
+            None if site.basis.as_deref().unwrap_or("").trim().is_empty() => {
+                problems.push(format!(
+                    "site {}: tied to no use and gives no basis for being recorded",
+                    site.id
+                ));
+            }
+            _ => {}
         }
     }
     for constraint in &record.constraints {
@@ -120,11 +129,10 @@ fn check_references(record: &Record, problems: &mut Vec<String>) {
         }
     }
     for finding in &record.findings {
-        if !uses.contains(finding.use_id.as_str()) {
-            problems.push(format!(
-                "finding {}: unknown use {}",
-                finding.id, finding.use_id
-            ));
+        if let Some(use_id) = &finding.use_id {
+            if !uses.contains(use_id.as_str()) {
+                problems.push(format!("finding {}: unknown use {use_id}", finding.id));
+            }
         }
         if !sites.contains(finding.site.as_str()) {
             problems.push(format!(
