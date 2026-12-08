@@ -67,6 +67,85 @@ impl Tool {
     }
 }
 
+const STATUSES: &[&str] = &[
+    "provisional",
+    "conditional",
+    "unresolved",
+    "contradictory",
+    "no_impact_found_provisional",
+];
+
+/// Most entries a list returns when no limit is given, and the most it
+/// returns at all.
+const DEFAULT_LIMIT: usize = 50;
+const MAX_LIMIT: usize = 200;
+
+static LIMIT: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+    json!({
+        "type": "integer",
+        "minimum": 1,
+        "maximum": MAX_LIMIT,
+        "description": format!("Most entries to return. Default {DEFAULT_LIMIT}. The result says how many were left out."),
+    })
+});
+
+/// A text argument, if given.
+fn text<'a>(arguments: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>, String> {
+    match arguments.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text)),
+        Some(other) => Err(format!("{name} must be text; got {other}")),
+    }
+}
+
+/// A text argument that must be one of a few words.
+fn word<'a>(
+    arguments: &'a Map<String, Value>,
+    name: &str,
+    allowed: &[&str],
+) -> Result<Option<&'a str>, String> {
+    match text(arguments, name)? {
+        Some(given) if !allowed.contains(&given) => Err(format!(
+            "{name} must be one of: {}; got {given}",
+            allowed.join(", ")
+        )),
+        other => Ok(other),
+    }
+}
+
+fn limit(arguments: &Map<String, Value>) -> Result<usize, String> {
+    match arguments.get("limit") {
+        None | Some(Value::Null) => Ok(DEFAULT_LIMIT),
+        Some(given) => match given.as_u64() {
+            Some(n) if (1..=MAX_LIMIT as u64).contains(&n) => Ok(n as usize),
+            _ => Err(format!(
+                "limit must be a whole number from 1 to {MAX_LIMIT}; got {given}"
+            )),
+        },
+    }
+}
+
+/// The snake_case word a value of the model is written as.
+fn written(value: &impl serde::Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(Value::String(word)) => word,
+        _ => String::new(),
+    }
+}
+
+/// A list cut at the limit, with how many matched and how many were
+/// left out, so that a cut list is never taken for the whole.
+fn cut(name: &str, mut entries: Vec<Value>, limit: usize) -> Value {
+    let matched = entries.len();
+    entries.truncate(limit);
+    json!({
+        "matched": matched,
+        "shown": entries.len(),
+        "left_out": matched - entries.len(),
+        name: entries,
+    })
+}
+
 /// All tools, in the order `tools/list` gives them.
 pub(crate) fn all() -> Vec<Tool> {
     vec![Tool {
@@ -82,7 +161,23 @@ pub(crate) fn all() -> Vec<Tool> {
         properties: || json!({}),
         required: &[],
         run: coverage,
-    }]
+    },
+        Tool {
+            name: "list_findings",
+            description: "The findings, one line each: id, status, impact class, summary, where the site is, and the margin for the target algorithm (limit minus new size; negative when the limit is broken; for a capacity finding, the number of items that fit). Filter by status, impact class or file. A finding is what the engine computed from what it read; none is established, and each carries assumptions that explain_finding lists.",
+            properties: || {
+                json!({
+                    "status": { "type": "string", "enum": STATUSES, "description": "Only findings with this status." },
+                    "impact_class": { "type": "string", "description": "Only findings of this impact class, for example I4." },
+                    "file": { "type": "string", "description": "Only findings whose site, or a line to read, is in this file. The path as the record gives it, from the root of the system." },
+                    "limit": LIMIT.clone(),
+                })
+            },
+            required: &[],
+            run: list_findings,
+        },
+    // More tools go above this line.
+    ]
 }
 
 fn record_summary(record: &Record, _: &Map<String, Value>) -> Outcome {
@@ -124,4 +219,47 @@ fn coverage(record: &Record, _: &Map<String, Value>) -> Outcome {
         "findings_by_status": record.coverage.findings_by_status,
         "stops": record.stops.len(),
     }))
+}
+
+fn list_findings(record: &Record, arguments: &Map<String, Value>) -> Outcome {
+    let status = word(arguments, "status", STATUSES)?;
+    let class = text(arguments, "impact_class")?;
+    let file = text(arguments, "file")?;
+    let limit = limit(arguments)?;
+    let entries = record
+        .findings
+        .iter()
+        .filter_map(|finding| {
+            let site = record.sites.iter().find(|s| s.id == finding.site);
+            if status.is_some_and(|s| written(&finding.status) != s)
+                || class.is_some_and(|c| !finding.impact_class.eq_ignore_ascii_case(c))
+            {
+                return None;
+            }
+            if let Some(file) = file {
+                let in_file = site.is_some_and(|s| s.location.file == file)
+                    || finding.lines_to_read.iter().any(|l| l.file == file);
+                if !in_file {
+                    return None;
+                }
+            }
+            // The first row is the target; the others are the further
+            // targets the run was asked to compute.
+            let first = finding.sizes.first();
+            Some(json!({
+                "id": finding.id,
+                "status": finding.status,
+                "impact_class": finding.impact_class,
+                "summary": finding.summary,
+                "site": finding.site,
+                "location": site.map(|s| s.location.display()),
+                "target": first.map(|row| &row.target),
+                "margin": first.map(|row| row.margin),
+                "unit": first.map(|row| row.unit),
+                "violated": first.and_then(|row| row.violated),
+                "assumptions": finding.assumptions.len(),
+            }))
+        })
+        .collect();
+    Ok(cut("findings", entries, limit))
 }

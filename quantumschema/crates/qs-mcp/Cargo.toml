@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 qs-model = { path = "../qs-model" }
+serde.workspace = true
 serde_json.workspace = true
 
 [lints]

@@ -207,3 +207,65 @@ fn coverage_gives_the_blind_spots_and_the_miss_rate_as_recorded() {
         .count();
     assert_eq!(counted, with_reason as u64);
 }
+
+fn ids(list: &Value, name: &str) -> Vec<String> {
+    list[name]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn findings_are_listed_and_filtered() {
+    let server = server();
+    let all = call(&server, "list_findings", json!({})).unwrap();
+    assert_eq!(ids(&all, "findings"), ["F-1", "F-2", "F-3"]);
+    assert_eq!(
+        (all["matched"].clone(), all["left_out"].clone()),
+        (json!(3), json!(0))
+    );
+    let first = &all["findings"][0];
+    let recorded = &server.record().findings[0];
+    assert_eq!(first["margin"], recorded.sizes[0].margin);
+    assert_eq!(first["location"], "src/event.rs:360");
+
+    let by = |arguments: Value| {
+        ids(
+            &call(&server, "list_findings", arguments).unwrap(),
+            "findings",
+        )
+    };
+    assert_eq!(by(json!({"status": "contradictory"})), ["F-2"]);
+    assert_eq!(by(json!({"impact_class": "i1"})), ["F-1", "F-3"]);
+    // A file matches the site or any line to read.
+    assert_eq!(by(json!({"file": "config.toml"})), ["F-2"]);
+    assert_eq!(
+        by(json!({"file": "src/event.rs", "status": "conditional"})),
+        ["F-1"]
+    );
+    assert!(by(json!({"file": "event.rs"})).is_empty());
+}
+
+#[test]
+fn a_cut_list_says_how_many_were_left_out() {
+    let server = server();
+    let cut = call(&server, "list_findings", json!({"limit": 2})).unwrap();
+    assert_eq!(ids(&cut, "findings"), ["F-1", "F-2"]);
+    assert_eq!(cut["matched"], 3);
+    assert_eq!(cut["shown"], 2);
+    assert_eq!(cut["left_out"], 1);
+}
+
+#[test]
+fn a_filter_that_cannot_be_applied_is_refused_not_dropped() {
+    let server = server();
+    let refused = |arguments: Value| call(&server, "list_findings", arguments).unwrap_err();
+    assert!(refused(json!({"status": "established"})).contains("must be one of"));
+    assert!(refused(json!({"status": 3})).contains("must be text"));
+    assert!(refused(json!({"limit": 0})).contains("from 1 to 200"));
+    assert!(refused(json!({"limit": 1000})).contains("from 1 to 200"));
+    assert!(refused(json!({"limit": "ten"})).contains("from 1 to 200"));
+    assert!(refused(json!({"severity": "high"})).contains("has no argument severity"));
+}
