@@ -167,3 +167,18 @@ fn a_limit_stated_by_an_assistant_needs_hashed_lines() {
     r.constraints[i].location.as_mut().unwrap().text_sha256 = None;
     fails_with(&r, "stated by an assistant but its lines carry no hash");
 }
+
+#[test]
+fn a_route_must_start_at_another_site_of_the_record() {
+    let mut r = example();
+    let first = r.sites[0].id.clone();
+    r.sites[1].route = Some(qs_model::Route {
+        from: first,
+        lines: Vec::new(),
+    });
+    assert_eq!(validate(&r), Vec::<String>::new());
+    r.sites[1].route.as_mut().unwrap().from = "S-999".into();
+    fails_with(&r, "which is not a site");
+    r.sites[1].route.as_mut().unwrap().from = r.sites[1].id.clone();
+    fails_with(&r, "starts at itself");
+}

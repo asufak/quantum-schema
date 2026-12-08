@@ -199,6 +199,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
             multiplicity: Multiplicity::single(),
             enclosing: Some(enclosing),
             today: None,
+            route: None,
             evidence: Evidence::located(),
         });
         remembered.site = Some(site.clone());
@@ -274,6 +275,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
                         column.type_name, table.name
                     )),
                     today: None,
+                    route: None,
                     evidence: Evidence::located(),
                 });
                 inventory.add_constraint(Constraint {

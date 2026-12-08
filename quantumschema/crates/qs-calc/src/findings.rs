@@ -141,6 +141,12 @@ fn unresolved(id: String, site: &Site, constraint: &Constraint, missing: String)
 
 fn lines_to_read(site: &Site, constraints: &[&Constraint]) -> Vec<Location> {
     let mut lines = vec![site.location.clone()];
+    // The way the object came: a reader checks the site by walking it.
+    for location in site.route.iter().flat_map(|route| &route.lines) {
+        if !lines.contains(location) {
+            lines.push(location.clone());
+        }
+    }
     for constraint in constraints {
         if let Some(location) = &constraint.location {
             if !lines.contains(location) {
@@ -521,7 +527,7 @@ fn growth_finding(id: String, site: &Site, targets: &[&PqAlgorithm]) -> Option<F
             parts.join("; ")
         ),
         status: Status::Conditional,
-        lines_to_read: vec![site.location.clone()],
+        lines_to_read: lines_to_read(site, &[]),
         assumptions,
         remediating_party: RemediatingParty::OwnSystem,
     })

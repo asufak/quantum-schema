@@ -124,6 +124,7 @@ mod tests {
             multiplicity: Multiplicity::single(),
             enclosing: None,
             today: None,
+            route: None,
             evidence: Evidence::located(),
         }
     }

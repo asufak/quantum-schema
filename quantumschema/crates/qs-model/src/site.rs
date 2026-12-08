@@ -123,7 +123,24 @@ pub struct Site {
     /// elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub today: Option<Today>,
+    /// How the object gets here, for a site reached by following it
+    /// from where it is made or parsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<Route>,
     pub evidence: Evidence,
+}
+
+/// The way an object takes to a site: where it starts and the lines it
+/// passes through, in order. Each line is cited, so that a reader can
+/// walk the route and a finding can list it among the lines to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    /// The site the object comes from.
+    pub from: String,
+    /// The lines between that site and this one. Empty when the two are
+    /// next to each other.
+    pub lines: Vec<Location>,
 }
 
 /// What an object is today, known from the call that makes it.

@@ -133,6 +133,7 @@ pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSu
             multiplicity: Multiplicity::single(),
             enclosing: None,
             today: None,
+            route: None,
             evidence: Evidence::located(),
         });
         inventory.add_constraint(Constraint {
@@ -176,6 +177,7 @@ pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSu
                 bytes,
                 algorithm: made.algorithm.clone(),
             }),
+            route: None,
             evidence: Evidence::located(),
         });
     }
@@ -255,6 +257,7 @@ pub fn detect_followed(sources: &Sources, inventory: &mut Inventory) -> FollowSu
                 bytes,
                 algorithm: made.algorithm.clone(),
             }),
+            route: None,
             evidence: Evidence::located(),
         });
         if let Some(row) = limit {

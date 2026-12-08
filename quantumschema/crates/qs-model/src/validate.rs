@@ -114,6 +114,17 @@ fn check_references(record: &Record, problems: &mut Vec<String>) {
             }
             _ => {}
         }
+        if let Some(route) = &site.route {
+            if !sites.contains(route.from.as_str()) {
+                problems.push(format!(
+                    "site {}: its route starts at {}, which is not a site",
+                    site.id, route.from
+                ));
+            }
+            if route.from == site.id {
+                problems.push(format!("site {}: its route starts at itself", site.id));
+            }
+        }
     }
     for constraint in &record.constraints {
         if !sites.contains(constraint.site.as_str()) {

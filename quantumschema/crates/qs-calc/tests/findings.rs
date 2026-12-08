@@ -29,6 +29,7 @@ fn site(id: &str, object: Object, action: Action, encoding: Encoding) -> Site {
         multiplicity: Multiplicity::single(),
         enclosing: None,
         today: None,
+        route: None,
         evidence: Evidence::located(),
     }
 }
@@ -957,4 +958,41 @@ fn a_site_with_no_limit_and_no_size_of_its_own_still_says_nothing() {
         &target(),
     );
     assert!(out.findings.is_empty());
+}
+
+#[test]
+fn the_lines_of_a_route_are_among_the_lines_to_read() {
+    let line = |file: &str, n: u32| qs_model::Location {
+        file: file.into(),
+        line_start: n,
+        line_end: n,
+        text_sha256: None,
+    };
+    let mut made = followed("S-1", None);
+    made.action = Action::Create;
+    let mut sent = followed("S-2", Some(4));
+    sent.route = Some(qs_model::Route {
+        from: "S-1".into(),
+        lines: vec![line("src/sign.rs", 40), line("src/send.rs", 12)],
+    });
+    let at = sent.location.clone();
+    let constraints = vec![table(
+        "C-1",
+        "S-2",
+        "http/header",
+        Operator::AtMost,
+        8192,
+        Unit::Bytes,
+    )];
+    let out = build_findings(&[made, sent.clone()], &constraints, &target());
+    assert_eq!(out.findings.len(), 1);
+    assert_eq!(
+        out.findings[0].lines_to_read,
+        [at.clone(), line("src/sign.rs", 40), line("src/send.rs", 12)]
+    );
+    // The same where nothing bounds the object and only growth is reported.
+    let out = build_findings(&[sent], &[], &target());
+    assert_eq!(out.findings[0].impact_class, "I7");
+    assert_eq!(out.findings[0].lines_to_read.len(), 3);
+    assert_eq!(out.findings[0].lines_to_read[0], at);
 }
