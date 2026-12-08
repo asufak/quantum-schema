@@ -16,6 +16,9 @@
 //! line, or in formatted text. Which column a query parameter goes to is
 //! not worked out.
 //!
+//! A method that takes nothing but `self` and hands out a field is read as
+//! that field wherever it is called on a value whose type is written.
+//!
 //! The second is one step only: a field compared with a field that was
 //! itself found by comparison is not taken further. Calls are resolved by
 //! name; a name that two functions share is not followed. See
@@ -100,8 +103,18 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
     // The system's own functions and structs, test code left out.
     let mut functions: Vec<(&str, Function)> = Vec::new();
     let mut structs: BTreeMap<String, Vec<(&str, StructDef)>> = BTreeMap::new();
+    // Methods that hand out a field, anywhere in the system, so that
+    // `event.author()` reads as the field in every file.
+    let getters = {
+        let first: Vec<Function> = sources
+            .files
+            .values()
+            .flat_map(|file| file.parsed.functions())
+            .collect();
+        qs_rust::getters(first.iter())
+    };
     for (path, file) in &sources.files {
-        for function in file.parsed.functions() {
+        for function in file.parsed.functions_with(&getters) {
             if !sources.is_test_code(path, function.line) {
                 functions.push((path, function));
             }

@@ -100,7 +100,14 @@ pub struct Function {
     pub calls: Vec<LocalCall>,
     pub passed: Vec<Passed>,
     pub used: Vec<Used>,
+    /// Where the value of the function's last expression comes from:
+    /// `Event.pubkey` for `fn author(&self) -> &str { &self.pubkey }`.
+    pub returns: Option<Origin>,
 }
+
+/// Methods that hand out a field of their own type: (type, method) to
+/// the field's name.
+pub type Getters = BTreeMap<(String, String), String>;
 
 /// Methods whose result is still the value they were called on, as far as
 /// its origin goes.
@@ -181,6 +188,7 @@ struct State {
 
 #[derive(Default)]
 struct FlowCollector {
+    getters: Getters,
     self_type: Option<String>,
     open: Vec<State>,
     done: Vec<Function>,
@@ -204,6 +212,10 @@ impl FlowCollector {
                     owner,
                     name: name.to_string(),
                 })
+            }
+            // `note.signer()` where `signer` hands out a field of its type.
+            Expr::MethodCall(call) if call.args.is_empty() && self.getter(call).is_some() => {
+                self.getter(call)
             }
             Expr::MethodCall(call) if SAME_VALUE.contains(&call.method.to_string().as_str()) => {
                 self.origin(&call.receiver)
@@ -319,6 +331,33 @@ impl FlowCollector {
         }
     }
 
+    fn getter(&self, call: &syn::ExprMethodCall) -> Option<Origin> {
+        let state = self.open.last()?;
+        let base = single_name(unwrapped(&call.receiver))?;
+        let owner = if base == "self" {
+            state.function.self_type.clone()?
+        } else {
+            state.types.get(&base)?.clone()
+        };
+        let field = self
+            .getters
+            .get(&(owner.clone(), call.method.to_string()))?;
+        Some(Origin::Field {
+            owner,
+            name: field.clone(),
+        })
+    }
+
+    fn returns(&mut self, block: &syn::Block) {
+        let origin = match block.stmts.last() {
+            Some(syn::Stmt::Expr(expr, None)) => self.origin(expr),
+            _ => None,
+        };
+        if let Some(state) = self.open.last_mut() {
+            state.function.returns = origin;
+        }
+    }
+
     fn bind(&mut self, pat: &Pat, origin: Option<Origin>) {
         let (Some(name), Some(state)) = (bound_name(pat), self.open.last_mut()) else {
             return;
@@ -390,6 +429,7 @@ impl FlowCollector {
                 calls: Vec::new(),
                 passed: Vec::new(),
                 used: Vec::new(),
+                returns: None,
             },
             names,
             types,
@@ -423,6 +463,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
         };
         self.function(&item.sig, item.span());
         self.visit_block(&item.block);
+        self.returns(&item.block);
         self.close();
         if outer.is_some() {
             self.self_type = outer;
@@ -432,6 +473,7 @@ impl<'ast> Visit<'ast> for FlowCollector {
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
         self.function(&item.sig, item.span());
         self.visit_block(&item.block);
+        self.returns(&item.block);
         self.close();
     }
 
@@ -565,11 +607,40 @@ impl ParsedFile {
     /// Every function and method in the file, with what its text says
     /// about where values come from. Trait declarations are not included.
     pub fn functions(&self) -> Vec<Function> {
-        let mut collector = FlowCollector::default();
+        self.functions_with(&Getters::new())
+    }
+
+    /// As [`ParsedFile::functions`], reading a call to one of `getters`
+    /// as the field it hands out. The getters of a whole system come from
+    /// [`getters`] over the functions of all its files.
+    pub fn functions_with(&self, getters: &Getters) -> Vec<Function> {
+        let mut collector = FlowCollector {
+            getters: getters.clone(),
+            ..Default::default()
+        };
         collector.visit_file(&self.file);
         collector.done.sort_by_key(|f| f.line);
         collector.done
     }
+}
+
+/// The methods among `functions` that take nothing but `self` and hand
+/// out a field of their own type.
+pub fn getters<'a>(functions: impl Iterator<Item = &'a Function>) -> Getters {
+    let mut found = Getters::new();
+    for function in functions {
+        let (Some(self_type), true, Some(Origin::Field { owner, name })) = (
+            &function.self_type,
+            function.params.is_empty(),
+            &function.returns,
+        ) else {
+            continue;
+        };
+        if owner == self_type {
+            found.insert((self_type.clone(), function.name.clone()), name.clone());
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -764,5 +835,40 @@ impl ReqFilter {
                 (&field("Filter", "ids"), &field("Note", "id")),
             ]
         );
+    }
+
+    const GETTER: &str = "impl Note {\n    pub fn signer(&self) -> &str {\n        &self.signer\n    }\n    pub fn size(&self) -> usize {\n        self.signer.len()\n    }\n    pub fn other(&self, n: &Note) -> &str {\n        &n.signer\n    }\n}\nimpl Filter {\n    fn matches(&self, note: &Note) -> bool {\n        self.readers.iter().any(|reader| reader == note.signer())\n    }\n}\n";
+
+    #[test]
+    fn a_method_that_hands_out_a_field_is_a_getter() {
+        let parsed = ParsedFile::parse(GETTER).unwrap();
+        let found = getters(parsed.functions().iter());
+        // `size` returns a length and `other` takes an argument.
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            [(
+                ("Note".to_string(), "signer".to_string()),
+                "signer".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_call_to_a_getter_is_read_as_the_field() {
+        let parsed = ParsedFile::parse(GETTER).unwrap();
+        let known = getters(parsed.functions().iter());
+        let functions = parsed.functions_with(&known);
+        let matches = functions.iter().find(|f| f.name == "matches").unwrap();
+        assert_eq!(matches.compared.len(), 1);
+        assert_eq!(matches.compared[0].left, field("Filter", "readers"));
+        assert_eq!(matches.compared[0].right, field("Note", "signer"));
+        // Without the getters the call is a result, and is not followed.
+        let plain = parsed.functions();
+        assert!(plain
+            .iter()
+            .find(|f| f.name == "matches")
+            .unwrap()
+            .compared
+            .is_empty());
     }
 }
