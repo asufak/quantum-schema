@@ -495,7 +495,7 @@ fn the_documents_render_from_the_relay_record() {
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
     assert!(report.contains("| Findings | 0 established · 4 provisional · 4 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
-        "57 in scope = 2 read in full + 0 in part + 35 searched + 0 skipped + 20 not examined"
+        "57 in scope = 2 read in full + 0 in part + 38 searched + 0 skipped + 17 not examined"
     ));
     fs::remove_dir_all(&out).unwrap();
 }
@@ -507,7 +507,7 @@ fn the_self_test_on_the_relay_counts_its_misses() {
     let target = resolve_target("ML-DSA-44", &[]).unwrap();
     let test = qs_cli::selftest(&path, &record, target).unwrap();
     let rate = test.miss_rate();
-    assert_eq!((rate.planted, rate.missed, rate.self_graded), (12, 3, true));
+    assert_eq!((rate.planted, rate.missed, rate.self_graded), (12, 2, true));
     // The checkout is only read: nothing planted is left in it.
     assert!(!path.join(qs_cli::PLANT_DIR).exists());
 }

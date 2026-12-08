@@ -8,7 +8,7 @@ use crate::{container_site, setting_key, upper_bound, Inventory};
 use qs_data::size_limit_unit;
 use qs_ledger::{locate, LedgerBuilder};
 use qs_model::{ConstraintSource, Examined};
-use qs_schema::read_settings;
+use qs_schema::{read_settings, read_yaml_settings};
 use std::collections::BTreeMap;
 
 /// Files that configure the build, not the system.
@@ -29,7 +29,7 @@ pub fn is_configuration(path: &str) -> bool {
         return false;
     }
     name == ".env"
-        || [".toml", ".ini", ".conf", ".cfg", ".env"]
+        || [".toml", ".ini", ".conf", ".cfg", ".env", ".yaml", ".yml"]
             .iter()
             .any(|ending| name.ends_with(ending))
 }
@@ -58,7 +58,13 @@ pub fn detect_config_limits(
         };
         builder.mark(&path, Examined::Searched, None);
         summary.files_searched += 1;
-        for setting in read_settings(text) {
+        let lower = path.to_ascii_lowercase();
+        let settings = if lower.ends_with(".yaml") || lower.ends_with(".yml") {
+            read_yaml_settings(text)
+        } else {
+            read_settings(text)
+        };
+        for setting in settings {
             let (Some(unit), Ok(value)) =
                 (size_limit_unit(&setting.key), u64::try_from(setting.value))
             else {

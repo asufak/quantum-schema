@@ -77,6 +77,60 @@ pub fn read_settings(text: &str) -> Vec<Setting> {
     found
 }
 
+/// Reads lines of the form `key: integer` from YAML text, commented-out
+/// ones included. The section is the nearest line above with less
+/// indentation that opens a mapping (`name:` with nothing after it).
+///
+/// This is not a YAML parser. Flow mappings (`{a: 1}`), anchors, multi-line
+/// scalars and lists of mappings are not understood; a setting written
+/// that way is not found.
+pub fn read_yaml_settings(text: &str) -> Vec<Setting> {
+    // Mappings open above the current line: (indentation, name).
+    let mut open: Vec<(usize, String)> = Vec::new();
+    let mut found = Vec::new();
+    for (index, raw) in text.lines().enumerate() {
+        let indent = raw.len() - raw.trim_start().len();
+        let mut line = raw.trim();
+        let mut commented = false;
+        while let Some(rest) = line.strip_prefix('#') {
+            commented = true;
+            line = rest.trim_start();
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim().trim_matches(|c| c == '"' || c == '\'');
+        if !is_key(key) {
+            continue;
+        }
+        if !commented {
+            open.retain(|(depth, _)| *depth < indent);
+        }
+        // A value must be separated from the colon: `a:1` is a plain scalar.
+        let value = value
+            .strip_prefix(' ')
+            .or_else(|| value.is_empty().then_some(""));
+        match value.map(str::trim) {
+            Some("") if !commented => open.push((indent, key.to_string())),
+            Some(value) => {
+                let unquoted = value.trim_matches(|c| c == '"' || c == '\'');
+                // A quoted number is a string in YAML, not a number.
+                if let (true, Some(number)) = (unquoted == value, integer(value)) {
+                    found.push(Setting {
+                        key: key.to_string(),
+                        section: open.last().map(|(_, name)| name.clone()),
+                        value: number,
+                        line: index as u32 + 1,
+                        commented,
+                    });
+                }
+            }
+            None => {}
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +168,50 @@ mod tests {
         assert_eq!(settings[0].value, 1_048_576);
         assert_eq!(settings[0].section, None);
         assert!(settings[1].commented);
+    }
+
+    const YAML: &str = "server:\n  port: 8080\n  limits:\n    max_event_bytes: 131072 # default\n    # max_frame_bytes: 65536\n    name: \"relay\"\n    quoted: \"42\"\nretention_days: 30\nurl: http://example.invalid:8080/x\n";
+
+    #[test]
+    fn yaml_settings_with_their_section() {
+        let settings = read_yaml_settings(YAML);
+        let found: Vec<_> = settings
+            .iter()
+            .map(|s| {
+                (
+                    s.key.as_str(),
+                    s.section.as_deref(),
+                    s.value,
+                    s.line,
+                    s.commented,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("port", Some("server"), 8080, 2, false),
+                ("max_event_bytes", Some("limits"), 131_072, 4, false),
+                ("max_frame_bytes", Some("limits"), 65_536, 5, true),
+                ("retention_days", None, 30, 8, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn yaml_strings_urls_and_quoted_numbers_are_not_settings() {
+        let keys: Vec<String> = read_yaml_settings(YAML)
+            .into_iter()
+            .map(|s| s.key)
+            .collect();
+        assert!(!keys.contains(&"name".to_string()));
+        assert!(!keys.contains(&"quoted".to_string()));
+        assert!(!keys.contains(&"url".to_string()));
+    }
+
+    #[test]
+    fn yaml_forms_that_are_not_understood_give_nothing() {
+        assert!(read_yaml_settings("limits: {max_event_bytes: 1024}\n").is_empty());
+        assert!(read_yaml_settings("max_event_bytes:1024\n").is_empty());
     }
 }
