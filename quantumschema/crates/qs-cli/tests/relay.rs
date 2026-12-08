@@ -280,7 +280,11 @@ fn a10_the_length_check_is_a_lead_and_not_a_site() {
         .iter()
         .any(|l| at(&l.location) && l.value == 64));
     assert!(!record.sites.iter().any(|s| at(&s.location)));
-    assert!(record.findings.is_empty());
+    assert!(!record
+        .findings
+        .iter()
+        .flat_map(|f| f.lines_to_read.iter())
+        .any(at));
 }
 
 #[test]

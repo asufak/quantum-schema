@@ -7,9 +7,9 @@ use crate::{
 use qs_data::{classical_sizes, default_limits, known_types, pq_sizes};
 use qs_ledger::{git_revision, sha256_hex, LedgerBuilder};
 use qs_model::{
-    impact_class_names, AssetSource, ClassState, Completeness, Coverage, DataTables,
-    ImpactClassEntry, Method, Record, RevisionKind, SourceState, StatusCounts, System, Target,
-    Tool, ToolEntry, SCHEMA_VERSION,
+    impact_class_names, AssetSource, ClassState, Completeness, Coverage, DataTables, Finding,
+    ImpactClassEntry, Method, Record, RevisionKind, SourceState, Status, StatusCounts, System,
+    Target, Tool, ToolEntry, SCHEMA_VERSION,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -58,18 +58,18 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         sql,
     };
 
+    let outcome = qs_calc::build_findings(&inventory.sites, &inventory.constraints, &target);
+    for stop in outcome.stops {
+        inventory.add_stop(stop.reason, stop.location, stop.note);
+    }
+    let findings = outcome.findings;
+    let findings_by_status = count_statuses(&findings);
+
     let ledger = builder.finish();
     let incidental_count = inventory.incidental.len() as u64;
     let system = describe_system(root, &ledger);
 
-    let impact_classes = impact_class_names()
-        .into_iter()
-        .map(|class| ImpactClassEntry {
-            class,
-            state: ClassState::Deferred,
-            reason: "Not checked by this version of the engine; for the assessor".to_string(),
-        })
-        .collect();
+    let impact_classes = impact_class_states(&findings);
 
     let asset_sources = ASSET_SOURCES
         .iter()
@@ -123,14 +123,14 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         uses: inventory.uses,
         sites: inventory.sites,
         constraints: inventory.constraints,
-        findings: Vec::new(),
+        findings,
         leads: inventory.leads,
         incidental: inventory.incidental,
         stops: inventory.stops,
         impact_classes,
         coverage: Coverage {
             asset_sources,
-            findings_by_status: StatusCounts::default(),
+            findings_by_status,
             incidental_count,
             tools: vec![ToolEntry {
                 name: TOOL_NAME.to_string(),
@@ -293,4 +293,62 @@ fn blind_spots(source: &SourceSummary, detected: &Detected) -> Vec<String> {
         ));
     }
     spots
+}
+
+fn count_statuses(findings: &[Finding]) -> StatusCounts {
+    let mut counts = StatusCounts::default();
+    for finding in findings {
+        match finding.status {
+            Status::Provisional => counts.provisional += 1,
+            Status::Conditional => counts.conditional += 1,
+            Status::Unresolved => counts.unresolved += 1,
+            Status::Contradictory => counts.contradictory += 1,
+            Status::NoImpactFoundProvisional => counts.no_impact_found += 1,
+        }
+    }
+    counts
+}
+
+/// What was done about each of the fourteen impact classes.
+///
+/// A class is `checked` only for the sites the engine found; the reason
+/// says so. Everything the engine does not examine is deferred to the
+/// assessor, never marked not applicable.
+fn impact_class_states(findings: &[Finding]) -> Vec<ImpactClassEntry> {
+    let count = |class: &str| findings.iter().filter(|f| f.impact_class == class).count();
+    impact_class_names()
+        .into_iter()
+        .map(|class| {
+            let (state, reason) = match class.as_str() {
+                "I1" | "I4" if count(&class) > 0 => (
+                    ClassState::Checked,
+                    format!(
+                        "Checked at the sites the engine found: {} findings. Sites it did not find are not covered",
+                        count(&class)
+                    ),
+                ),
+                "I3" if !findings.is_empty() => (
+                    ClassState::Checked,
+                    "Each size is computed in the encoding of its site, in the unit of its limit. Sites the engine did not find are not covered".to_string(),
+                ),
+                "I1" | "I3" | "I4" => (
+                    ClassState::Deferred,
+                    "No site with a limit was found by the engine; for the assessor".to_string(),
+                ),
+                "I2" => (
+                    ClassState::Deferred,
+                    "Length prefixes, counters and indexes are not examined by this version; for the assessor".to_string(),
+                ),
+                "I13" => (
+                    ClassState::Deferred,
+                    "Needs what each message carries to be traced, which this version does not do; for the assessor".to_string(),
+                ),
+                _ => (
+                    ClassState::Deferred,
+                    "Needs design review, measurement or a decision, not arithmetic; for the assessor at stage 6".to_string(),
+                ),
+            };
+            ImpactClassEntry { class, state, reason }
+        })
+        .collect()
 }
