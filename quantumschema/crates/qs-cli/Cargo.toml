@@ -16,6 +16,7 @@ qs-model = { path = "../qs-model" }
 qs-data = { path = "../qs-data" }
 qs-ledger = { path = "../qs-ledger" }
 qs-inventory = { path = "../qs-inventory" }
+qs-rust = { path = "../qs-rust" }
 clap.workspace = true
 serde_json.workspace = true
 
