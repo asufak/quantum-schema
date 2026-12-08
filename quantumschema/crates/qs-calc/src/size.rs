@@ -67,6 +67,7 @@ pub fn encoding_word(encoding: Encoding) -> &'static str {
         Encoding::Raw => "raw bytes",
         Encoding::Hex => "hex",
         Encoding::Base64 => "Base64",
+        Encoding::Base64Url => "base64url without padding",
         Encoding::Base32 => "Base32",
         Encoding::Bech32 => "Bech32",
         Encoding::Pem => "PEM",

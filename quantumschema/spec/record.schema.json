@@ -117,7 +117,7 @@
           "subject": { "description": "What the action is applied to, as written in the source: for a parse, the expression parsed, such as `self.pubkey`. It names where the object comes from within the function; it is not traced further.", "type": "string" },
           "location": { "$ref": "#/$defs/location" },
           "action": { "type": "string", "enum": ["create", "parse", "validate", "transport", "store", "index", "retrieve", "verify", "log", "queue", "cache", "embed"] },
-          "encoding": { "type": "string", "enum": ["raw", "hex", "base64", "base32", "bech32", "pem", "der", "unknown"] },
+          "encoding": { "type": "string", "enum": ["raw", "hex", "base64", "base64url", "base32", "bech32", "pem", "der", "unknown"] },
           "multiplicity": {
             "type": "object", "additionalProperties": false, "required": ["per_item", "bounded_by"],
             "properties": {

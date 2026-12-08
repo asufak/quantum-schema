@@ -13,6 +13,9 @@ pub fn encoded_len(bytes: u64, encoding: Encoding) -> Option<u64> {
         Encoding::Hex => Some(bytes * 2),
         // Four characters for every three bytes, rounded up, with padding.
         Encoding::Base64 => Some(bytes.div_ceil(3) * 4),
+        // The same without padding: four characters for every three
+        // bytes, and two or three for a remainder of one or two.
+        Encoding::Base64Url => Some((bytes * 4).div_ceil(3)),
         // Eight characters for every five bytes, rounded up, with padding.
         Encoding::Base32 => Some(bytes.div_ceil(5) * 8),
         Encoding::Bech32 | Encoding::Pem | Encoding::Der | Encoding::Unknown => None,
@@ -64,5 +67,30 @@ mod tests {
     fn structure_dependent_encodings_are_not_guessed() {
         assert_eq!(encoded_len(32, Encoding::Pem), None);
         assert_eq!(encoded_len(32, Encoding::Unknown), None);
+    }
+
+    /// The signature sizes of FIPS 204 as they stand in a JWS: without
+    /// padding a length that is not a multiple of three comes out one or
+    /// two characters shorter than padded Base64.
+    #[test]
+    fn base64url_has_no_padding() {
+        for (bytes, characters) in [
+            (0, 0),
+            (1, 2),
+            (2, 3),
+            (3, 4),
+            (32, 43),
+            (64, 86),
+            (2_420, 3_227),
+            (3_309, 4_412),
+            (4_627, 6_170),
+        ] {
+            assert_eq!(
+                encoded_len(bytes, Encoding::Base64Url),
+                Some(characters),
+                "{bytes}"
+            );
+        }
+        assert_eq!(encoded_len(2_420, Encoding::Base64), Some(3_228));
     }
 }
