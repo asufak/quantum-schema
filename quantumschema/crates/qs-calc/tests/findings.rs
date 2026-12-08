@@ -658,3 +658,42 @@ fn a_tied_list_whose_entry_size_is_not_known_is_a_stop_not_silence() {
         "is bounded by a limit of 262,144 bytes, but how many entries fit was not computed"
     ));
 }
+
+#[test]
+fn a7_a_key_inside_a_longer_value_in_an_index_entry() {
+    // An a tag, "30023:<key in hex>:", written as bytes to an indexed
+    // column: seven characters besides the key.
+    let (mut sites, mut constraints) = parses();
+    let mut value = named("S-3", Object::PublicKey, Action::Index);
+    value.multiplicity.overhead_per_entry = Some(7);
+    sites.push(value);
+    constraints.push(table(
+        "C-3",
+        "S-3",
+        "postgresql/btree_index_entry",
+        Operator::AtMost,
+        2704,
+        Unit::Bytes,
+    ));
+    let out = build_findings(&sites, &constraints, &target());
+    let f = out.findings.iter().find(|f| f.site == "S-3").unwrap();
+    // The second assessor of the pilot: 80 today, 2,648 and +56 with ML-DSA-44.
+    assert_eq!(
+        rows(f),
+        [
+            (80, 2648, 56, Some(false)),
+            (80, 3928, -1224, Some(true)),
+            (80, 5208, -2504, Some(true))
+        ]
+    );
+    assert!(
+        f.arithmetic
+            .contains("data 2,624 + 7 = 2,631: 8 + 4 + 2,631 = 2,643 -> 2,648"),
+        "{}",
+        f.arithmetic
+    );
+    assert!(f
+        .assumptions
+        .iter()
+        .any(|a| a.contains("counted in its shortest form: 7 characters besides the public key")));
+}

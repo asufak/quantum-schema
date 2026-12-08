@@ -34,8 +34,9 @@ pub struct Outcome {
 enum Mode {
     /// The encoded object is compared directly.
     Direct,
-    /// The object is the data of a PostgreSQL b-tree index entry.
-    PostgresEntry,
+    /// The object is the data of a PostgreSQL b-tree index entry, with
+    /// this many characters of other text in the same value.
+    PostgresEntry(u64),
     /// The object is the data of a MySQL index key.
     MySqlKey,
     /// The object follows a prefix of this many characters in a URL.
@@ -68,7 +69,9 @@ fn source_word(source: ConstraintSource) -> &'static str {
 
 fn mode_of(site: &Site, constraint: &Constraint) -> Mode {
     match constraint.table_row.as_deref() {
-        Some("postgresql/btree_index_entry") => Mode::PostgresEntry,
+        Some("postgresql/btree_index_entry") => {
+            Mode::PostgresEntry(site.multiplicity.overhead_per_entry.unwrap_or(0))
+        }
         Some("mysql/innodb_index_key") => Mode::MySqlKey,
         _ if site.action == Action::Embed => {
             Mode::Url(site.multiplicity.overhead_per_entry.unwrap_or(0))
@@ -80,7 +83,7 @@ fn mode_of(site: &Site, constraint: &Constraint) -> Mode {
 fn apply(mode: Mode, data: u64) -> u64 {
     match mode {
         Mode::Direct | Mode::MySqlKey => data,
-        Mode::PostgresEntry => postgres_btree_entry(data),
+        Mode::PostgresEntry(extra) => postgres_btree_entry(extra + data),
         Mode::Url(prefix) => prefix + data,
     }
 }
@@ -219,8 +222,14 @@ fn object_finding(
 
     let mode = mode_of(site, constraint);
     match mode {
-        Mode::PostgresEntry => {
-            assumptions.extend(POSTGRES_ENTRY_ASSUMPTIONS.iter().map(|s| s.to_string()))
+        Mode::PostgresEntry(extra) => {
+            assumptions.extend(POSTGRES_ENTRY_ASSUMPTIONS.iter().map(|s| s.to_string()));
+            if extra > 0 {
+                assumptions.push(format!(
+                    "The value is counted in its shortest form: {extra} characters besides the {}. A longer value leaves less room, or none",
+                    object_word(site.object)
+                ));
+            }
         }
         Mode::MySqlKey => assumptions.push(
             "The MySQL index key is counted as the length of the data only; row format and character set are not taken into account".to_string(),
@@ -235,10 +244,14 @@ fn object_finding(
     let mut sizes = Vec::new();
     let mut arithmetic = match mode {
         Mode::Direct => String::new(),
-        Mode::PostgresEntry => {
+        Mode::PostgresEntry(0) => {
             "Index entry = 8 header + length prefix + data, rounded up to a multiple of 8. "
                 .to_string()
         }
+        Mode::PostgresEntry(extra) => format!(
+            "Index entry = 8 header + length prefix + data, rounded up to a multiple of 8. The data is the {} and at least {extra} more characters of the same value. ",
+            object_word(site.object)
+        ),
         Mode::MySqlKey => "Index key = length of the data. ".to_string(),
         Mode::Url(prefix) => format!("Path and query before the value: {prefix} characters. "),
     };
@@ -282,7 +295,13 @@ fn object_finding(
             };
             let step = match mode {
                 Mode::Direct | Mode::MySqlKey => String::new(),
-                Mode::PostgresEntry => format!(": {}", postgres_btree_entry_text(data.value)),
+                Mode::PostgresEntry(0) => format!(": {}", postgres_btree_entry_text(data.value)),
+                Mode::PostgresEntry(extra) => format!(
+                    ": data {} + {extra} = {}: {}",
+                    grouped(data.value as i64),
+                    grouped((data.value + extra) as i64),
+                    postgres_btree_entry_text(data.value + extra)
+                ),
                 Mode::Url(prefix) => format!(
                     ": {prefix} + {} = {}",
                     grouped(data.value as i64),
@@ -321,7 +340,7 @@ fn object_finding(
             object_word(site.object)
         ),
         Mode::Direct => format!("The {} must fit within {where_}.", object_word(site.object)),
-        Mode::PostgresEntry | Mode::MySqlKey => format!(
+        Mode::PostgresEntry(_) | Mode::MySqlKey => format!(
             "The {} is indexed ({where_}); a larger one may not fit in an index entry.",
             object_word(site.object)
         ),
