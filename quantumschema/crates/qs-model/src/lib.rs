@@ -27,3 +27,6 @@ pub use finding::*;
 
 mod misc;
 pub use misc::*;
+
+mod coverage;
+pub use coverage::*;
