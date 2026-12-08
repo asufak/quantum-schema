@@ -23,6 +23,26 @@ pub struct Reference {
     pub algorithm: String,
     /// Parse sites this was read from.
     pub sites: Vec<String>,
+    /// Set when the size is not from the system's parse sites but from
+    /// what a protocol defines: where that was read.
+    pub defined_by: Option<String>,
+}
+
+/// The references to work with: those the system's own parse sites give,
+/// and for a kind of object they say nothing about, the one given. What
+/// the system's code accepts always comes before what a protocol says.
+pub fn references_with(
+    sites: &[Site],
+    constraints: &[Constraint],
+    given: &[Reference],
+) -> Vec<Reference> {
+    let mut out = references(sites, constraints);
+    for reference in given {
+        if !out.iter().any(|r| r.object == reference.object) {
+            out.push(reference.clone());
+        }
+    }
+    out
 }
 
 /// The size in bytes a parse site accepts, with the row it comes from.
@@ -59,6 +79,7 @@ pub fn references(sites: &[Site], constraints: &[Constraint]) -> Vec<Reference> 
                     text_encoding: None,
                     algorithm: row.algorithm.clone(),
                     sites: Vec::new(),
+                    defined_by: None,
                 });
                 encodings.push(Vec::new());
                 out.len() - 1
@@ -193,5 +214,39 @@ mod tests {
             "secp256k1/XOnlyPublicKey/from_str",
         )];
         assert!(references(&[site], &constraints).is_empty());
+    }
+
+    fn given(object: Object, bytes: u64) -> Reference {
+        Reference {
+            object,
+            bytes,
+            text_encoding: Some(Encoding::Hex),
+            algorithm: "as the protocol defines it".into(),
+            sites: vec!["S-9".into()],
+            defined_by: Some("a protocol row".into()),
+        }
+    }
+
+    #[test]
+    fn a_given_reference_is_used_only_where_the_system_shows_none() {
+        let sites = vec![parse_site("S-1", Object::PublicKey)];
+        let constraints = vec![from_table(
+            "C-1",
+            "S-1",
+            "secp256k1/XOnlyPublicKey/from_str",
+        )];
+        let found = references_with(
+            &sites,
+            &constraints,
+            &[given(Object::PublicKey, 99), given(Object::Signature, 64)],
+        );
+        assert_eq!(found.len(), 2);
+        // The key: what the system's parse accepts, not what was given.
+        assert_eq!((found[0].object, found[0].bytes), (Object::PublicKey, 32));
+        assert_eq!(found[0].defined_by, None);
+        // The signature: nothing in the system, so the given one.
+        assert_eq!((found[1].object, found[1].bytes), (Object::Signature, 64));
+        assert!(found[1].defined_by.is_some());
+        assert!(references_with(&[], &[], &[]).is_empty());
     }
 }

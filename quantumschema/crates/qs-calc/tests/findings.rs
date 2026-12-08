@@ -697,3 +697,54 @@ fn a7_a_key_inside_a_longer_value_in_an_index_entry() {
         .iter()
         .any(|a| a.contains("counted in its shortest form: 7 characters besides the public key")));
 }
+
+/// The same list in a system with no library parse: the size today is
+/// not known unless the protocol's own definition is given.
+#[test]
+fn a_tied_list_is_counted_from_the_protocols_definition_where_the_system_has_no_parse() {
+    let (sites, constraints) = tied_tags();
+    let sites: Vec<Site> = sites
+        .into_iter()
+        .filter(|s| s.action != Action::Parse)
+        .collect();
+    let constraints: Vec<Constraint> = constraints
+        .into_iter()
+        .filter(|c| sites.iter().any(|s| s.id == c.site))
+        .collect();
+
+    let without = build_findings(&sites, &constraints, &target());
+    assert!(without.findings.iter().all(|f| f.site != "S-6"));
+    assert!(without
+        .stops
+        .iter()
+        .any(|s| s.note.contains("the size of an entry today is not known")));
+
+    let defined = |object, bytes, algorithm: &str| qs_calc::Reference {
+        object,
+        bytes,
+        text_encoding: Some(Encoding::Hex),
+        algorithm: algorithm.into(),
+        sites: vec!["S-6".into()],
+        defined_by: Some("NIP-01, line 20".into()),
+    };
+    let given = [
+        defined(Object::PublicKey, 32, "x-only key"),
+        defined(Object::Signature, 64, "Schnorr signature"),
+    ];
+    let with = qs_calc::build_findings_given(&sites, &constraints, &target(), &given);
+    let finding = with
+        .findings
+        .iter()
+        .find(|f| f.site == "S-6")
+        .expect("a finding for the list");
+    // The same figures as with the system's own parse sites.
+    let first = &finding.sizes[0];
+    assert_eq!((first.before, first.after, first.margin), (73, 2_633, 96));
+    assert!(finding.assumptions.iter().any(|a| a
+        == "The size today (32 bytes, x-only key) is what the protocol defines, read in NIP-01, line 20. No library parse in the system shows what size it accepts"));
+    assert_eq!(finding.status, Status::Conditional);
+    assert!(!with
+        .stops
+        .iter()
+        .any(|s| s.note.contains("the size of an entry today is not known")));
+}
