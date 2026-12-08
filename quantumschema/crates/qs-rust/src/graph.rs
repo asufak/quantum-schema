@@ -139,6 +139,10 @@ pub fn inputs(node: &Node) -> Vec<NodeId> {
     }
 }
 
+/// The method name given to a call of a local value: `f(x)` where `f` is
+/// a parameter or a closure.
+pub const CALL_OF_A_VALUE: &str = "<call>";
+
 /// Wrappers a pattern looks through: the value inside `Some(x)` is the
 /// value matched, as far as following it goes.
 const TRANSPARENT_VARIANTS: &[&str] = &["Some", "Ok", "Err"];
@@ -415,6 +419,23 @@ impl Builder {
                 })
             }
             Expr::Call(call) => {
+                // A call of a local value, such as a closure handed in:
+                // `f(&text)`. Written as the method `<call>` on it.
+                if let Expr::Path(path) = &*call.func {
+                    let local = path
+                        .path
+                        .get_ident()
+                        .and_then(|ident| self.lookup(&ident.to_string()));
+                    if let Some(local) = local {
+                        let args = call.args.iter().map(|a| self.expr(a)).collect();
+                        return self.push(Node::Call {
+                            line: call.func.span().start().line as u32,
+                            callee: Callee::Method(CALL_OF_A_VALUE.to_string()),
+                            receiver: Some(local),
+                            args,
+                        });
+                    }
+                }
                 let callee = match &*call.func {
                     Expr::Path(path) => Callee::Path(
                         path.path
@@ -896,5 +917,25 @@ mod tests {
             Some("base64::engine::general_purpose::STANDARD")
         );
         assert_eq!(names.get("c").map(String::as_str), Some("a::b"));
+    }
+
+    #[test]
+    fn a_call_of_a_local_value_is_told_apart_from_a_call_by_path() {
+        let g = graph(
+            "fn f(keys: &[Key]) -> String {\n    keys.iter().format_with(\" \", |k, out| out(&encode(k))).to_string()\n}\n",
+        );
+        let (encode, _) = call(&g, "encode");
+        let (out, node) = call(&g, CALL_OF_A_VALUE);
+        let Node::Call { receiver, args, .. } = node else {
+            unreachable!()
+        };
+        assert_eq!(g.nodes[receiver.unwrap()], Node::ClosureParam { index: 1 });
+        assert_eq!(args, &[encode]);
+        let closure = g
+            .nodes
+            .iter()
+            .position(|n| matches!(n, Node::Closure { .. }))
+            .unwrap();
+        assert!(matches!(&g.nodes[closure], Node::Closure { body: Some(b), .. } if *b == out));
     }
 }
