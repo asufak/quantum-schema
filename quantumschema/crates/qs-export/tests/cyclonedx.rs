@@ -189,3 +189,23 @@ fn the_primitive_is_named_only_where_the_role_names_one() {
         );
     }
 }
+
+#[test]
+fn capable_or_observed_is_given_only_where_the_record_says() {
+    let mut record = record();
+    record.uses[0].evidence.capable_or_observed = Some(qs_model::CapableOrObserved::Capable);
+    let bom = cyclonedx(&record);
+    let asset = of_type(&bom, "cryptographic-asset")[0];
+    assert_eq!(value_of(asset, "capable-or-observed"), ["capable"]);
+
+    record.uses[0].evidence.capable_or_observed = None;
+    let bom = cyclonedx(&record);
+    let asset = of_type(&bom, "cryptographic-asset")[0];
+    assert!(value_of(asset, "capable-or-observed").is_empty());
+    // No property anywhere has an empty value.
+    for component in bom["components"].as_array().unwrap() {
+        for p in component["properties"].as_array().unwrap() {
+            assert!(!p["value"].as_str().unwrap().is_empty(), "{p}");
+        }
+    }
+}

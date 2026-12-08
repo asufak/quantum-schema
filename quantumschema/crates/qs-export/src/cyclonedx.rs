@@ -130,11 +130,14 @@ fn algorithms(record: &Record) -> Vec<Value> {
             // package that can.
             let mut seen: Vec<String> = uses
                 .iter()
-                .map(|u| word(&u.evidence.capable_or_observed))
+                .filter_map(|u| u.evidence.capable_or_observed.as_ref().map(word))
                 .collect();
             seen.sort();
             seen.dedup();
-            properties.push(property("capable-or-observed", seen.join(", ")));
+            // Left out where the record does not say.
+            if !seen.is_empty() {
+                properties.push(property("capable-or-observed", seen.join(", ")));
+            }
             let mut asset = json!({
                 "type": "cryptographic-asset",
                 "bom-ref": reference,
