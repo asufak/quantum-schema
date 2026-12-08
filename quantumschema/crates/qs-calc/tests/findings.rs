@@ -169,34 +169,47 @@ fn a1_fixed_size_parses() {
 }
 
 #[test]
-fn a1_is_conditional_while_its_rows_are_unverified() {
+fn a1_is_conditional_while_its_library_row_is_unverified() {
     let (sites, constraints) = parses();
     let out = build_findings(&sites, &constraints, &target());
     let sig = &out.findings[0];
     assert_eq!(sig.status, Status::Conditional);
-    assert!(
-        sig.assumptions
-            .iter()
-            .any(|a| a.contains("secp256k1/schnorr::Signature/from_str")
-                && a.contains("not verified"))
-    );
-    assert!(sig
-        .assumptions
-        .iter()
-        .any(|a| a.contains("ML-DSA-44") && a.contains("not verified")));
+    assert_eq!(sig.assumptions.len(), 1, "{:#?}", sig.assumptions);
+    assert!(sig.assumptions[0].contains("secp256k1/schnorr::Signature/from_str"));
+    assert!(sig.assumptions[0].contains("not verified"));
     assert!(!sig.lines_to_read.is_empty());
 }
 
 #[test]
-fn verifying_the_library_row_removes_that_assumption_only() {
+fn with_every_row_verified_the_finding_is_provisional_and_says_what_to_read() {
     let (sites, mut constraints) = parses();
     constraints[0].table_row_verified = Some(true);
     let out = build_findings(&sites, &constraints, &target());
     let sig = &out.findings[0];
-    assert_eq!(sig.assumptions.len(), 1, "{:#?}", sig.assumptions);
-    assert!(sig.assumptions[0].starts_with("Post-quantum sizes"));
-    // Still conditional: the size table itself is unverified.
+    assert!(sig.assumptions.is_empty(), "{:#?}", sig.assumptions);
+    assert_eq!(sig.status, Status::Provisional);
+    assert!(!sig.lines_to_read.is_empty());
+    // The other parse still rests on its own unverified row.
+    assert_eq!(out.findings[1].status, Status::Conditional);
+}
+
+#[test]
+fn a_target_whose_sizes_are_unverified_keeps_the_finding_conditional() {
+    let (sites, mut constraints) = parses();
+    constraints[0].table_row_verified = Some(true);
+    let slh = Target {
+        algorithm: "SLH-DSA-128s".into(),
+        also: vec!["ML-DSA-44".into()],
+    };
+    let out = build_findings(&sites, &constraints, &slh);
+    let sig = &out.findings[0];
     assert_eq!(sig.status, Status::Conditional);
+    assert_eq!(sig.assumptions.len(), 1, "{:#?}", sig.assumptions);
+    assert!(sig.assumptions[0].contains("SLH-DSA-128s"));
+    assert!(
+        !sig.assumptions[0].contains("ML-DSA-44"),
+        "that row is verified"
+    );
 }
 
 #[test]
@@ -234,7 +247,8 @@ fn a6_postgresql_index_entry() {
     assert!(all.contains("parsed at S-2"), "{all}");
     assert!(all.contains("its text encoding (hex)"), "{all}");
     assert!(all.contains("postgresql/btree_index_entry"), "{all}");
-    assert!(all.contains("not compressed"), "{all}");
+    assert!(all.contains("counted uncompressed"), "{all}");
+    assert!(all.contains("PostgreSQL 17.0"), "{all}");
 }
 
 #[test]

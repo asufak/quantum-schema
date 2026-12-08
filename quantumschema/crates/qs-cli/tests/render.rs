@@ -29,7 +29,7 @@ fn the_first_render_writes_blank_decisions_and_five_documents() {
     }
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(
-        report.contains("| 128 | 4,840 | -4,712 | conditional |"),
+        report.contains("| 128 | 4,840 | -4,712 | provisional |"),
         "{report}"
     );
     assert!(report.contains("| Findings | 0 established"));

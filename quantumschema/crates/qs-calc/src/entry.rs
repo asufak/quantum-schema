@@ -1,14 +1,25 @@
 //! The size of a database index entry that holds one value.
 //!
-//! The figures here are recalled, not verified against the database's
-//! documentation or source. Every finding that uses them says so.
+//! The layout was read in the PostgreSQL 17.0 source on 2026-12-08:
+//!
+//! - header of 8 bytes: `src/include/access/itup.h:35-51`;
+//! - a 1-byte length prefix when prefix and data together are at most 127
+//!   bytes, 4 bytes otherwise: `src/include/varatt.h:255-262`;
+//! - the whole entry padded to the platform's alignment:
+//!   `src/backend/access/common/indextuple.c:162-163`;
+//! - a value over `TOAST_INDEX_TARGET` is compressed in place if that
+//!   succeeds: `indextuple.c:119-135`, `src/include/access/heaptoast.h:64-68`.
+//!
+//! That is true of that version built with the default page size on a
+//! 64-bit platform. What the examined system runs is not known to the
+//! engine, so every finding that uses this says what it assumes.
 
 use crate::grouped;
 
 /// Assumptions behind [`postgres_btree_entry`], for the finding.
 pub const POSTGRES_ENTRY_ASSUMPTIONS: &[&str] = &[
-    "PostgreSQL index entry layout (8-byte header, 1-byte length prefix up to 126 bytes of data and 4 bytes above, rounded up to a multiple of 8) is recalled, not verified",
-    "The value is not compressed in the index",
+    "The database is PostgreSQL built with the default 8,192-byte page on a platform with 8-byte alignment. The limit and the entry layout (8-byte header, 1-byte length prefix for up to 126 bytes of data and 4 bytes above, padded to a multiple of 8) were read in the PostgreSQL 17.0 source; other versions were not read",
+    "PostgreSQL tries to compress an indexed value above about 510 bytes and stores it compressed if that saves enough. The entry is counted uncompressed. The hex or raw bytes of a key are not expected to compress, but this was not measured",
     "Only this column is counted; other columns of the same key or index add to the entry",
 ];
 

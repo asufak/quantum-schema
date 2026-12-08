@@ -12,6 +12,7 @@ State: version 0.1. The engine lists and hashes every file, inventories the Rust
 | Constants and defaults named as size limits | Container site with an upper bound |
 | The same settings in configuration files, commented defaults included | A second bound on the same site |
 | Key columns in primary keys, unique constraints and indexes | Site, with the default index-entry limit on PostgreSQL and MySQL |
+| Other indexed columns that could hold a key, where the database limits index entries | Stop: passed over, with the limit the entry would have to meet |
 | Keys in URL query strings | Site, with the commonly cited URL limits |
 
 | From those it computes | Recorded as |
@@ -23,9 +24,9 @@ State: version 0.1. The engine lists and hashes every file, inventories the Rust
 What to know before relying on a report:
 
 - **No finding is established.** The engine cannot emit that status. A document shows it only after a named person read the lines and agreed, in `decisions.toml`.
-- **Every computed finding is conditional** today, because no row of any built-in table has been verified against its source. Each finding lists what it rests on.
+- **A finding is provisional only when nothing is assumed.** That needs every table row it uses to be verified against its source: the library row for the exact version the system locks, the size row against the standard. Rows verified so far: `secp256k1` 0.21.3, ML-DSA (FIPS 204), the PostgreSQL index-entry limit (17.0 source), the RFC 9110 URL figure, two `sqlx` 0.8.6 feature gates. They were read by the assistant that wrote the engine, not by a second person. Everything else is conditional and lists what it rests on.
 - **It traces nothing.** A key that reaches a limit by another route, or sits in a column whose name does not say so, is not found. The absence of a finding is not the absence of an impact.
-- **It measures its own miss rate** on each system by planting twelve cases in a copy. On the pilot system it misses five. The cases were written by the authors of the detectors, so the figure is marked self-graded.
+- **It measures its own miss rate** on each system by planting twelve cases in a copy. On the pilot system it misses one (version 0.1 missed five; four were then fixed because the self-test showed them). The cases were written by the authors of the detectors, so the figure is marked self-graded and says little about forms nobody planted.
 - Impact classes I1, I3 and I4 are checked at the sites found. The other eleven are deferred to the assessor.
 
 It reads files only. It never builds or runs the system it examines, and never calls Cargo or git. The self-test copies the system's files to a temporary directory, reads the copy, and removes it.
@@ -57,7 +58,7 @@ Fill in `decisions.toml`, then run `render` to write the documents again. `rende
 | Crate | What |
 |---|---|
 | `qs-model` | The record types and `validate`. There is no Established status: the engine cannot emit one |
-| `qs-data` | Built-in tables as TOML under `crates/qs-data/tables/`. **Every row is unverified** |
+| `qs-data` | Built-in tables as TOML under `crates/qs-data/tables/`. Each row says whether it is verified, for which version, and where it was read |
 | `qs-ledger` | File walk, hashes, git revision, the ledger |
 | `qs-inventory` | `Cargo.toml` and `Cargo.lock` readers; parents; built, not built or unknown |
 | `qs-rust` | Parses Rust source: references, calls, length checks, constants, string literals, test code |

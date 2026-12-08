@@ -1,10 +1,18 @@
 # Library types that accept exactly one size.
 #
-# STATUS: written from general knowledge of these crates. No row has been
-# checked against the crate's source at any version. A constraint taken
-# from an unverified row makes its finding Conditional. To verify a row,
-# read the function in the crate at the locked version, set verified = true
-# and record the version and file in `source`.
+# STATUS: written from general knowledge of these crates, then checked row
+# by row. A row is verified only for the crate versions listed in
+# `verified_versions`: the function was read in the crate's source at that
+# version, as published on crates.io. For any other version the row is
+# unverified, and a constraint taken from it makes its finding Conditional.
+#
+# To verify a row for a version: fetch the crate at that version, check its
+# checksum against the lock file of the system being examined, read the
+# function, add the version to `verified_versions` and record the file and
+# lines in `source`. The crate is read, never built.
+#
+# Rows verified on 2026-12-08 were read by the assistant that wrote the
+# engine, not by a second person.
 #
 # crate     the crate, as written in Rust source
 # types     paths under the crate by which the type is reached
@@ -12,7 +20,7 @@
 # bytes     the size of the object the function accepts
 # encoding  how the input carries those bytes: raw (a byte slice) or hex (text)
 
-version = "draft-1-unverified-2026-12-08"
+version = "draft-2-2026-12-08"
 
 [[type]]
 crate = "secp256k1"
@@ -22,7 +30,8 @@ object = "signature"
 algorithm = "Schnorr over secp256k1 (BIP-340)"
 encoding = "hex"
 bytes = 64
-verified = false
+verified_versions = ["0.21.3"]
+source = "secp256k1 0.21.3 (crates.io checksum 9c42e6f1...1260): src/schnorr.rs:68-79, from_hex at src/lib.rs:503-525, SCHNORRSIG_SIGNATURE_SIZE = 64 at src/constants.rs:38"
 
 [[type]]
 crate = "secp256k1"
@@ -32,7 +41,8 @@ object = "signature"
 algorithm = "Schnorr over secp256k1 (BIP-340)"
 encoding = "raw"
 bytes = 64
-verified = false
+verified_versions = ["0.21.3"]
+source = "secp256k1 0.21.3 (crates.io checksum 9c42e6f1...1260): src/schnorr.rs:84-93, SCHNORRSIG_SIGNATURE_SIZE = 64 at src/constants.rs:38"
 
 [[type]]
 crate = "secp256k1"
@@ -42,7 +52,8 @@ object = "public_key"
 algorithm = "secp256k1 x-only public key (BIP-340)"
 encoding = "hex"
 bytes = 32
-verified = false
+verified_versions = ["0.21.3"]
+source = "secp256k1 0.21.3 (crates.io checksum 9c42e6f1...1260): src/key.rs:991-1002, from_hex at src/lib.rs:503-525, SCHNORRSIG_PUBLIC_KEY_SIZE = 32 at src/constants.rs:41"
 
 [[type]]
 crate = "secp256k1"
@@ -52,7 +63,8 @@ object = "public_key"
 algorithm = "secp256k1 x-only public key (BIP-340)"
 encoding = "raw"
 bytes = 32
-verified = false
+verified_versions = ["0.21.3"]
+source = "secp256k1 0.21.3 (crates.io checksum 9c42e6f1...1260): src/key.rs:1041-1059, SCHNORRSIG_PUBLIC_KEY_SIZE = 32 at src/constants.rs:41"
 
 [[type]]
 crate = "secp256k1"
@@ -62,7 +74,8 @@ object = "private_key"
 algorithm = "secp256k1 private key"
 encoding = "hex"
 bytes = 32
-verified = false
+verified_versions = ["0.21.3"]
+source = "secp256k1 0.21.3 (crates.io checksum 9c42e6f1...1260): src/key.rs:54-63, SECRET_KEY_SIZE = 32 at src/constants.rs:23"
 
 [[type]]
 crate = "secp256k1"
@@ -72,7 +85,8 @@ object = "private_key"
 algorithm = "secp256k1 private key"
 encoding = "raw"
 bytes = 32
-verified = false
+verified_versions = ["0.21.3"]
+source = "secp256k1 0.21.3 (crates.io checksum 9c42e6f1...1260): src/key.rs:168-186, SECRET_KEY_SIZE = 32 at src/constants.rs:23"
 
 [[type]]
 crate = "secp256k1"
@@ -82,7 +96,8 @@ object = "signature"
 algorithm = "ECDSA over secp256k1, compact form"
 encoding = "raw"
 bytes = 64
-verified = false
+verified_versions = ["0.21.3"]
+source = "secp256k1 0.21.3 (crates.io checksum 9c42e6f1...1260): src/ecdsa/mod.rs:159-177"
 
 [[type]]
 crate = "ed25519_dalek"
@@ -92,7 +107,7 @@ object = "signature"
 algorithm = "Ed25519"
 encoding = "raw"
 bytes = 64
-verified = false
+verified_versions = []
 
 [[type]]
 crate = "ed25519_dalek"
@@ -102,4 +117,4 @@ object = "public_key"
 algorithm = "Ed25519"
 encoding = "raw"
 bytes = 32
-verified = false
+verified_versions = []

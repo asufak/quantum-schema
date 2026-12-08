@@ -98,7 +98,8 @@ mod fixed_size_parses {
             c.table_row.as_deref(),
             Some("secp256k1/schnorr::Signature/from_str")
         );
-        assert_eq!(c.table_row_verified, Some(false));
+        // The fixture locks secp256k1 0.21.3, the version the row was read at.
+        assert_eq!(c.table_row_verified, Some(true));
     }
 
     #[test]
@@ -376,7 +377,7 @@ mod sql {
             found[0].table_row.as_deref(),
             Some("postgresql/btree_index_entry")
         );
-        assert_eq!(found[0].table_row_verified, Some(false));
+        assert_eq!(found[0].table_row_verified, Some(true));
     }
 
     #[test]
@@ -506,6 +507,25 @@ mod urls {
     }
 
     #[test]
+    fn a_key_joined_to_text_that_ends_with_the_parameter_is_a_site() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:url-joined");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == FILE && s.location.line_start == line)
+            .expect("a site at the joined URL");
+        assert_eq!(site.action, qs_model::Action::Embed);
+        assert_eq!(
+            site.enclosing.as_deref(),
+            Some("URL query string: /balance?pubkey=")
+        );
+        assert_eq!(site.multiplicity.overhead_per_entry, Some(16));
+        assert!(site.basis.as_deref().unwrap().contains("joined to it"));
+        no_site_at(&record, FILE, "NEAR:url-fixed-value");
+    }
+
+    #[test]
     fn it_carries_the_strictest_and_the_most_permissive_common_limit() {
         let record = record();
         let found = constraints_at(&record, FILE, "PLANT:url-key");
@@ -514,7 +534,9 @@ mod urls {
             .map(|c| (c.table_row.as_deref().unwrap(), c.value))
             .collect();
         assert_eq!(rows, [("http/url-low", 2000), ("http/url-high", 8000)]);
-        assert!(found.iter().all(|c| c.table_row_verified == Some(false)));
+        // The strict figure is folklore; the permissive one is RFC 9110's.
+        let verified: Vec<_> = found.iter().map(|c| c.table_row_verified).collect();
+        assert_eq!(verified, [Some(false), Some(true)]);
     }
 
     #[test]
@@ -549,18 +571,22 @@ mod findings {
     }
 
     #[test]
-    fn a_fixed_size_parse_is_a_conditional_finding_with_its_arithmetic() {
+    fn a_fixed_size_parse_is_a_provisional_finding_with_its_arithmetic() {
         let record = record();
         let found = finding_at(&record, "src/verify.rs", "PLANT:sig-parse");
         assert_eq!(found.len(), 1);
         let f = found[0];
-        assert_eq!(f.status, Status::Conditional);
+        // The library row is verified for the locked version and the
+        // ML-DSA sizes against FIPS 204: nothing is left to assume. It
+        // stays provisional until a person reads the line.
+        assert_eq!(f.status, Status::Provisional);
         assert_eq!(
             (f.sizes[0].before, f.sizes[0].after, f.sizes[0].margin),
             (128, 4840, -4712)
         );
         assert!(f.arithmetic.contains("Margin 128 - 4,840 = -4,712."));
-        assert!(!f.assumptions.is_empty());
+        assert!(f.assumptions.is_empty(), "{:#?}", f.assumptions);
+        assert!(!f.lines_to_read.is_empty());
         assert!(f.use_id.is_some());
     }
 
@@ -657,5 +683,69 @@ mod findings {
             assert_eq!(state(class), ClassState::Deferred, "{class}");
         }
         assert!(record.impact_classes.iter().all(|c| !c.reason.is_empty()));
+    }
+}
+
+mod unexplained_indexes {
+    use super::*;
+    use qs_model::StopReason;
+
+    const PG: &str = "migrations/postgres/002_tags.sql";
+
+    fn stops_at<'a>(record: &'a Record, file: &str, marker: &str) -> Vec<&'a qs_model::Stop> {
+        let line = line_of(file, marker);
+        record
+            .stops
+            .iter()
+            .filter(|s| {
+                s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == file && l.line_start == line)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_indexed_column_that_could_hold_a_key_is_a_stop_and_not_silence() {
+        let record = record();
+        let stops = stops_at(&record, PG, "PLANT:unexplained-index");
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].reason, StopReason::NotAttempted);
+        assert!(stops[0]
+            .note
+            .contains("index tag_value_idx on table tag (value)"));
+        assert!(stops[0].note.contains("type bytea"));
+        assert!(stops[0]
+            .note
+            .contains("2704 bytes (row postgresql/btree_index_entry)"));
+        no_site_at(&record, PG, "PLANT:unexplained-index");
+    }
+
+    #[test]
+    fn a_column_whose_type_is_not_in_the_file_is_still_a_stop_and_says_so() {
+        let record = record();
+        let stops = stops_at(&record, PG, "PLANT:unexplained-index-type-unknown");
+        assert_eq!(stops.len(), 1);
+        assert!(stops[0].note.contains("type not found in this file"));
+    }
+
+    #[test]
+    fn numbers_hash_indexes_and_databases_without_a_limit_are_not_stops() {
+        let record = record();
+        assert!(stops_at(&record, PG, "NEAR:index-on-a-number").is_empty());
+        assert!(stops_at(&record, PG, "NEAR:hash-index-has-no-entry-limit").is_empty());
+        let sqlite = "migrations/sqlite/001_tags.sql";
+        assert!(stops_at(&record, sqlite, "NEAR:sqlite-has-no-entry-limit").is_empty());
+    }
+
+    #[test]
+    fn a_stop_never_becomes_a_finding() {
+        let record = record();
+        let line = line_of(PG, "PLANT:unexplained-index");
+        assert!(!record
+            .findings
+            .iter()
+            .flat_map(|f| f.lines_to_read.iter())
+            .any(|l| l.file == PG && l.line_start == line));
     }
 }

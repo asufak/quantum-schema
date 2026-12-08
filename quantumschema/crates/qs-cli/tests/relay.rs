@@ -177,8 +177,8 @@ fn a1_the_signature_and_key_parses_are_fixed_size_sites() {
             .iter()
             .find(|c| c.site == site.id)
             .unwrap();
-        // The row is unverified, so the finding built on it will be conditional.
-        assert_eq!(c.table_row_verified, Some(false));
+        // The relay locks secp256k1 0.21.3, the version the row was read at.
+        assert_eq!(c.table_row_verified, Some(true));
     }
 }
 
@@ -331,14 +331,18 @@ fn a1_margins_of_the_event_signature_and_key() {
     let sig = findings_at(&record, "src/event.rs", 360);
     assert_eq!(sig.len(), 1);
     assert_eq!(sizes(sig[0])[0], ("ML-DSA-44", 128, 4840, -4712));
-    assert_eq!(sig[0].status, Status::Conditional);
-    assert!(sig[0]
+    assert_eq!(sig[0].status, Status::Provisional);
+    assert!(sig[0].assumptions.is_empty(), "{:#?}", sig[0].assumptions);
+    assert_eq!(sig[0].lines_to_read[0].display(), "src/event.rs:360");
+    // The library row is verified for the locked version: it is no longer
+    // among the assumptions.
+    assert!(!sig[0]
         .assumptions
         .iter()
         .any(|a| a.contains("secp256k1/schnorr::Signature/from_str")));
     let key = findings_at(&record, "src/event.rs", 362);
     assert_eq!(sizes(key[0])[0], ("ML-DSA-44", 64, 2624, -2560));
-    assert_eq!(key[0].status, Status::Conditional);
+    assert_eq!(key[0].status, Status::Provisional);
 }
 
 #[test]
@@ -405,25 +409,33 @@ fn a6_index_entry_sizes_and_margins() {
 }
 
 #[test]
-fn a7_the_tag_index_is_not_reported_in_this_version() {
+fn a7_the_tag_index_is_a_stop_until_tracing_can_say_what_it_holds() {
     // The tag table's value column holds keys among other things, under a
-    // name that says nothing. Nothing is traced, so there is neither a
-    // site nor a stop for it. This test pins the gap; when tracing finds
-    // the index, it fails and is replaced by the real expectation.
+    // name that says nothing. Nothing is traced, so there is no site and
+    // no finding. The index is reported as a stop, so the gap is visible.
+    // When tracing ties a key to the column, this test is replaced by the
+    // real expectation: flagged at ML-DSA-44.
+    use qs_model::StopReason;
     let Some(path) = relay() else { return };
     let record = record(&path);
-    let in_tag_table = |l: &qs_model::Location| {
-        l.file == "src/repo/postgres_migration.rs" && (116..=124).contains(&l.line_start)
+    let at = |l: &qs_model::Location, line: u32| {
+        l.file == "src/repo/postgres_migration.rs" && l.line_start == line
     };
-    assert!(!record.sites.iter().any(|s| in_tag_table(&s.location)));
-    assert!(!record
+    let stop = record
         .stops
         .iter()
-        .any(|s| s.location.as_ref().is_some_and(in_tag_table)));
-    assert!(record.coverage.tools[0]
-        .blind_spots
+        .find(|s| s.location.as_ref().is_some_and(|l| at(l, 124)))
+        .expect("a stop at the tag value index");
+    assert_eq!(stop.reason, StopReason::NotAttempted);
+    assert!(stop
+        .note
+        .contains("index tag_value_idx on table tag (value)"));
+    assert!(!record.sites.iter().any(|s| at(&s.location, 124)));
+    assert!(!record
+        .findings
         .iter()
-        .any(|b| b.contains("Nothing is traced")));
+        .flat_map(|f| f.lines_to_read.iter())
+        .any(|l| at(l, 124)));
 }
 
 #[test]
@@ -481,21 +493,21 @@ fn the_documents_render_from_the_relay_record() {
     assert_eq!(rendered.documents.len(), 5);
     let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
     assert!(report.contains("| 80 | 2,640 | +64 | conditional |"));
-    assert!(report.contains("| Findings | 0 established · 0 provisional · 8 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
+    assert!(report.contains("| Findings | 0 established · 4 provisional · 4 conditional · 0 unresolved · 3 contradictory · 0 no impact found |"));
     assert!(report.contains(
-        "57 in scope = 2 read in full + 0 in part + 35 searched + 0 skipped + 20 not examined"
+        "57 in scope = 2 read in full + 0 in part + 38 searched + 0 skipped + 17 not examined"
     ));
     fs::remove_dir_all(&out).unwrap();
 }
 
 #[test]
-fn the_self_test_on_the_relay_misses_five_of_twelve() {
+fn the_self_test_on_the_relay_counts_its_misses() {
     let Some(path) = relay() else { return };
     let record = record(&path);
     let target = resolve_target("ML-DSA-44", &[]).unwrap();
     let test = qs_cli::selftest(&path, &record, target).unwrap();
     let rate = test.miss_rate();
-    assert_eq!((rate.planted, rate.missed, rate.self_graded), (12, 5, true));
+    assert_eq!((rate.planted, rate.missed, rate.self_graded), (12, 1, true));
     // The checkout is only read: nothing planted is left in it.
     assert!(!path.join(qs_cli::PLANT_DIR).exists());
 }

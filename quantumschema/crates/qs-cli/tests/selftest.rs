@@ -39,25 +39,21 @@ fn the_forms_the_detectors_were_built_for_are_found() {
         "key-index-sql-file",
         "url-placeholder",
         "length-literal",
+        "url-concatenation",
+        "limit-yaml",
+        "length-constant",
+        "parse-type-alias",
     ] {
         assert!(found(&test, name), "{name} was missed");
     }
 }
 
 #[test]
-fn the_forms_known_to_be_missed_are_reported_as_missed() {
-    // If one of these starts to be found, the engine got better: move it
-    // to the test above.
+fn the_form_known_to_be_missed_is_reported_as_missed() {
+    // A key in a column whose name does not say so needs tracing. If this
+    // starts to be found, the engine got better: move it to the test above.
     let test = run();
-    for name in [
-        "parse-type-alias",
-        "limit-yaml",
-        "key-column-other-name",
-        "url-concatenation",
-        "length-constant",
-    ] {
-        assert!(!found(&test, name), "{name} is now found");
-    }
+    assert!(!found(&test, "key-column-other-name"), "now found");
 }
 
 #[test]
@@ -66,7 +62,7 @@ fn the_miss_rate_counts_the_misses_and_is_self_graded() {
     let rate = test.miss_rate();
     assert_eq!(rate.planted, 12);
     assert_eq!(rate.missed as usize, test.missed().len());
-    assert_eq!(rate.missed, 5);
+    assert_eq!(rate.missed, 1);
     assert!(rate.self_graded);
 }
 
@@ -110,8 +106,8 @@ fn the_result_goes_into_the_coverage_statement_and_the_record_stays_valid() {
     let tool = &record.coverage.tools[0];
     assert_eq!(tool.miss_rate, Some(test.miss_rate()));
     let last = tool.blind_spots.last().unwrap();
-    assert!(last.starts_with("Missed in the self-test on this system (5 of 12 planted cases):"));
-    assert!(last.contains("The same limit in a YAML configuration file"));
+    assert!(last.starts_with("Missed in the self-test on this system (1 of 12 planted cases):"));
+    assert!(last.contains("in a column named author"));
     assert_eq!(qs_model::validate(&record), Vec::<String>::new());
     // Nothing planted reaches the record of the system itself.
     let text = serde_json::to_string(&record).unwrap();

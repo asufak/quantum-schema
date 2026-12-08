@@ -23,8 +23,7 @@ encoding = "hex"
 before = 128
 after = 4840
 margin = -4712
-status = "conditional"      # rests on the known-types table row for secp256k1 schnorr::Signature
-status_when_row_verified = "provisional"
+status = "provisional"      # library row verified for secp256k1 0.21.3; sizes against FIPS 204
 
 [[test]]
 id = "A1b"
@@ -36,8 +35,7 @@ encoding = "hex"
 before = 64
 after = 2624
 margin = -2560
-status = "conditional"
-status_when_row_verified = "provisional"
+status = "provisional"
 
 [[test]]
 id = "A2"
@@ -95,9 +93,11 @@ what = "PostgreSQL text tag index: a composite tag embedding the key"
 files = ["src/repo/postgres.rs", "src/repo/postgres_migration.rs"]
 flagged_at = "ML-DSA-44"
 needs_tracing = true
-# Version 0.1 reports neither a site nor a stop here: the column is named
-# "value" and nothing is traced to it. The acceptance test pins that gap.
+# Version 0.1 reported neither a site nor a stop here: the column is named
+# "value" and nothing is traced to it. Since sprint 4 the index is a stop.
+# It becomes a finding when tracing ties a key to the column.
 reported_in_0_1 = false
+stop_at_line = 124
 
 [[test]]
 id = "A8"

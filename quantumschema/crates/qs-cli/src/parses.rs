@@ -31,10 +31,14 @@ pub fn detect_fixed_size_parses(sources: &Sources, inventory: &mut Inventory) ->
                 continue;
             };
             count += 1;
-            let use_id = sources
+            let used = sources
                 .use_of_crate
                 .get(&row.krate)
-                .map(|index| inventory.uses[*index].id.clone());
+                .map(|index| &inventory.uses[*index]);
+            let use_id = used.map(|u| u.id.clone());
+            // The row counts as verified only for the version this system
+            // locks. With no use to take a version from, it does not.
+            let verified = used.is_some_and(|u| row.verified_for(&u.package.version));
             let site = inventory.add_site(Site {
                 id: String::new(),
                 basis: use_id.is_none().then(|| format!("Call to {}", call.path)),
@@ -57,7 +61,7 @@ pub fn detect_fixed_size_parses(sources: &Sources, inventory: &mut Inventory) ->
                 source: ConstraintSource::KnownTypesTable,
                 location: None,
                 table_row: Some(row.row_id()),
-                table_row_verified: Some(row.verified),
+                table_row_verified: Some(verified),
                 evidence: Evidence::from_table(),
             });
             if let Some(method) = &call.panics_with {

@@ -5,25 +5,38 @@
 # not their feature is on, so presence in the lock file does not show that
 # a package is built.
 #
-# STATUS: written from general knowledge of these crates' manifests; not
-# verified. `in_default` says whether the gating feature is among the
-# parent's default features.
+# STATUS: written from general knowledge of these crates' manifests, then
+# checked row by row. A row is verified only for the versions listed in
+# `verified_versions`: the parent's manifest, and the manifest of every
+# other package that depends on the gated one, were read at that version
+# as published on crates.io. Read on 2026-12-08 by the assistant that
+# wrote the engine, not by a second person.
+#
+# `in_default` says whether the gating feature is among the parent's
+# default features.
 
-version = "draft-1-unverified-2026-12-08"
+version = "draft-2-2026-12-08"
 
 [[gate]]
 package = "sqlx-mysql"
 parent = "sqlx"
 feature = "mysql"
 in_default = false
+verified_versions = ["0.8.6"]
+source = "sqlx 0.8.6 Cargo.toml: sqlx-mysql is optional (lines 278-280) and named only by feature mysql (lines 437-440); default = any, macros, migrate, json (lines 397-402). Its other dependent, sqlx-macros-core 0.8.6, has it optional behind its own feature mysql (Cargo.toml line 170), which sqlx turns on only from its feature mysql. Checksums equal those in the pilot system's lock file"
 
 [[gate]]
 package = "sqlx-postgres"
 parent = "sqlx"
 feature = "postgres"
 in_default = false
+verified_versions = ["0.8.6"]
+source = "sqlx 0.8.6 Cargo.toml: sqlx-postgres is optional (lines 282-284) and named only by feature postgres (lines 441-444); not among the default features (lines 397-402)"
 
 [[gate]]
+# Not verified, and known to be incomplete: in sqlx 0.8.6 the feature
+# sqlite-unbundled also builds sqlx-sqlite. The table holds one feature
+# per row, so a manifest that asks for sqlite-unbundled is misread.
 package = "sqlx-sqlite"
 parent = "sqlx"
 feature = "sqlite"

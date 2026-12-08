@@ -28,22 +28,48 @@ struct CallCollector<'a> {
     calls: BTreeMap<(usize, usize), Call>,
 }
 
+/// A path with imports and aliases expanded, if it leads into a watched
+/// crate.
+fn expand_path(
+    path: &syn::Path,
+    watched: &BTreeSet<String>,
+    aliases: &BTreeMap<String, String>,
+) -> Option<String> {
+    let segments: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+    let first = segments.first()?;
+    if segments.len() > 1 && watched.contains(first) {
+        return Some(segments.join("::"));
+    }
+    if path.leading_colon.is_some() {
+        return None;
+    }
+    let mut full = aliases.get(first)?.clone();
+    for segment in &segments[1..] {
+        full.push_str("::");
+        full.push_str(segment);
+    }
+    Some(full)
+}
+
+/// `type Name = some::Path;` items, wherever they are in the file.
+#[derive(Default)]
+struct TypeAliases<'ast> {
+    found: Vec<(String, &'ast syn::Path)>,
+}
+
+impl<'ast> Visit<'ast> for TypeAliases<'ast> {
+    fn visit_item_type(&mut self, item: &'ast syn::ItemType) {
+        if let syn::Type::Path(target) = &*item.ty {
+            if target.qself.is_none() {
+                self.found.push((item.ident.to_string(), &target.path));
+            }
+        }
+    }
+}
+
 impl CallCollector<'_> {
     fn expand(&self, path: &syn::Path) -> Option<String> {
-        let segments: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
-        let first = segments.first()?;
-        if segments.len() > 1 && self.watched.contains(first) {
-            return Some(segments.join("::"));
-        }
-        if path.leading_colon.is_some() {
-            return None;
-        }
-        let mut full = self.aliases.get(first)?.clone();
-        for segment in &segments[1..] {
-            full.push_str("::");
-            full.push_str(segment);
-        }
-        Some(full)
+        expand_path(path, self.watched, &self.aliases)
     }
 
     fn record(&mut self, call: &syn::ExprCall) -> Option<(usize, usize)> {
@@ -101,7 +127,30 @@ impl ParsedFile {
             imports: Vec::new(),
         };
         imports.visit_file(&self.file);
-        imports.aliases()
+        let mut aliases = imports.aliases();
+
+        // Type aliases that lead into a watched crate count as names for
+        // it too. An alias is taken to hold for the whole file: scopes are
+        // not followed, and an import of the same name wins.
+        let mut types = TypeAliases::default();
+        types.visit_file(&self.file);
+        // An alias may be written in terms of an earlier or a later one.
+        for _ in 0..types.found.len() {
+            let mut added = false;
+            for (name, target) in &types.found {
+                if aliases.contains_key(name) {
+                    continue;
+                }
+                if let Some(full) = expand_path(target, watched, &aliases) {
+                    aliases.insert(name.clone(), full);
+                    added = true;
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+        aliases
     }
 
     /// Calls to functions of the watched crates, in source order.
@@ -131,6 +180,41 @@ mod tests {
     }
 
     const IMPORTS: &str = "use secp256k1::{schnorr, XOnlyPublicKey};\n";
+
+    #[test]
+    fn a_parse_through_a_type_alias() {
+        let source = "type Sig = secp256k1::schnorr::Signature;\nfn f(s: &str) -> bool {\n    Sig::from_str(s).is_ok()\n}\n";
+        assert_eq!(
+            calls(source),
+            [(
+                3,
+                "secp256k1::schnorr::Signature::from_str".to_string(),
+                None
+            )]
+        );
+    }
+
+    #[test]
+    fn an_alias_of_an_alias_and_one_written_with_an_import() {
+        let source = format!(
+            "{IMPORTS}type Key = Inner;\ntype Inner = XOnlyPublicKey;\nfn f(s: &str) {{\n    let _ = Key::from_str(s).unwrap();\n}}\n"
+        );
+        assert_eq!(
+            calls(&source),
+            [(
+                5,
+                "secp256k1::XOnlyPublicKey::from_str".to_string(),
+                Some("unwrap".to_string())
+            )]
+        );
+    }
+
+    #[test]
+    fn an_alias_of_a_local_type_is_not_a_library_call() {
+        let source =
+            "struct Mine;\ntype Sig = Mine;\nfn f(s: &str) {\n    let _ = Sig::from_str(s);\n}\n";
+        assert!(calls(source).is_empty());
+    }
 
     #[test]
     fn a_parse_whose_error_is_handled() {

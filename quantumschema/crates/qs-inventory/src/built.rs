@@ -98,8 +98,14 @@ fn decide_uncached(
             Some(_) => BuiltStatus::new(
                 Built::NotBuilt,
                 format!(
-                    "Built only with feature \"{}\" of {}, which Cargo.toml does not enable; assumes no other package enables it",
-                    gate.feature, gate.parent
+                    "Built only with feature \"{}\" of {}, which Cargo.toml does not enable; assumes no other package enables it. {}",
+                    gate.feature,
+                    gate.parent,
+                    if gate.verified_for(&package.version) {
+                        format!("The gate was read in the manifests at {}", package.version)
+                    } else {
+                        format!("The gate is from a table row not verified for {}", package.version)
+                    }
                 ),
                 true,
             ),
@@ -259,6 +265,9 @@ source = "registry"
         assert_eq!(s["sqlx-postgres 0.8.6"].built, Built::Built);
         assert_eq!(s["sqlx-mysql 0.8.6"].built, Built::NotBuilt);
         assert!(s["sqlx-mysql 0.8.6"].from_table);
+        assert!(s["sqlx-mysql 0.8.6"]
+            .reason
+            .contains("read in the manifests at 0.8.6"));
         let s = statuses("\"postgres\", \"mysql\"");
         assert_eq!(s["sqlx-mysql 0.8.6"].built, Built::Built);
     }
