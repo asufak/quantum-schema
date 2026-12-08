@@ -3,7 +3,8 @@
 //! Hand-written and small: it understands `CREATE TABLE` and
 //! `CREATE INDEX` well enough to say which columns exist, what type and
 //! length they have, and which are in a primary key, unique constraint or
-//! index. Everything else in the SQL is skipped, and counted as skipped.
+//! index, and which column a placeholder of an INSERT or a comparison goes
+//! to. Everything else in the SQL is skipped, and counted as skipped.
 
 mod token;
 pub use token::*;
@@ -13,6 +14,9 @@ pub use sql::{read_tables, Column, Key, KeyKind, Table};
 
 mod index;
 pub use index::*;
+
+mod statement;
+pub use statement::*;
 
 mod settings;
 pub use settings::*;
