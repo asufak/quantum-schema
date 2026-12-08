@@ -28,6 +28,7 @@ fn site(id: &str, object: Object, action: Action, encoding: Encoding) -> Site {
         encoding,
         multiplicity: Multiplicity::single(),
         enclosing: None,
+        today: None,
         evidence: Evidence::located(),
     }
 }

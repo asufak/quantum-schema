@@ -198,6 +198,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
             encoding: type_name.map_or(Encoding::Unknown, encoding_of),
             multiplicity: Multiplicity::single(),
             enclosing: Some(enclosing),
+            today: None,
             evidence: Evidence::located(),
         });
         remembered.site = Some(site.clone());
@@ -272,6 +273,7 @@ fn record_file(file: &FileSql, inventory: &mut Inventory, summary: &mut SqlSumma
                         "column of type {}({length}) in table {}",
                         column.type_name, table.name
                     )),
+                    today: None,
                     evidence: Evidence::located(),
                 });
                 inventory.add_constraint(Constraint {

@@ -118,5 +118,19 @@ pub struct Site {
     /// The larger value the object is embedded in, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enclosing: Option<String>,
+    /// The object's size today at this site, where the call that makes
+    /// it was found and fixes it. Absent where the size has to come from
+    /// elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub today: Option<Today>,
     pub evidence: Evidence,
+}
+
+/// What an object is today, known from the call that makes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Today {
+    /// Raw bytes.
+    pub bytes: u64,
+    pub algorithm: String,
 }

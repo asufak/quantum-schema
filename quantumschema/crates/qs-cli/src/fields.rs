@@ -435,6 +435,7 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
             encoding: parse.encoding,
             multiplicity,
             enclosing: Some(format!("field of {owner}")),
+            today: None,
             evidence: Evidence::located(),
         });
     }
@@ -470,6 +471,7 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
             encoding: parse.encoding,
             multiplicity,
             enclosing: Some(format!("field of {owner}")),
+            today: None,
             evidence: Evidence::located(),
         });
     }
@@ -526,6 +528,7 @@ pub fn detect_field_sites(sources: &Sources, inventory: &mut Inventory) -> Field
                 encoding,
                 multiplicity: Multiplicity::single(),
                 enclosing: Some(what.to_string()),
+                today: None,
                 evidence: Evidence::located(),
             });
             if let Some((table, column, written)) = placed {
