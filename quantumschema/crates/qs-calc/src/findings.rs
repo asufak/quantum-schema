@@ -456,6 +456,11 @@ fn object_finding(
 /// is today and what it becomes. Not a margin, since there is no limit;
 /// the method wants the growth on record (stage 6).
 fn growth_finding(id: String, site: &Site, targets: &[&PqAlgorithm]) -> Option<Finding> {
+    // The call that makes an object is where it starts, not a place it
+    // goes to.
+    if site.action == Action::Create {
+        return None;
+    }
     let today = site.today.as_ref()?;
     let extra = site.multiplicity.overhead_per_entry.unwrap_or(0);
     let before = encoded_size(today.bytes, site.encoding)?.value + extra;

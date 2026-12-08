@@ -64,5 +64,8 @@ pub use tokens::*;
 mod follow;
 pub use follow::*;
 
+mod followed;
+pub use followed::*;
+
 mod export;
 pub use export::*;

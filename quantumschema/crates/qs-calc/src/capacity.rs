@@ -215,7 +215,13 @@ pub fn capacity_finding(
     let place = constraint
         .location
         .as_ref()
-        .map_or("no location".to_string(), |l| l.display());
+        .map(|l| format!("at {}", l.display()))
+        .or_else(|| {
+            // A limit from a table has no line of the system to point at.
+            let row = constraint.table_row.as_ref()?;
+            Some(format!("by row {row} of the built-in tables"))
+        })
+        .unwrap_or_else(|| "at no location".to_string());
     let entry = |object: u64| grouped((object + cost.overhead) as i64);
     let division = |base: u64, object: u64, fits: u64| {
         if base == 0 {
@@ -237,7 +243,7 @@ pub fn capacity_finding(
     };
     let today = cost.fits_today(limit)?;
     let mut arithmetic = format!(
-        "{}. Limit: {} bytes at {place}; one character is one byte. Entries that fit, rounded down, today: {}.",
+        "{}. Limit: {} bytes {place}; one character is one byte. Entries that fit, rounded down, today: {}.",
         cost.text(),
         grouped(limit as i64),
         division(cost.base_today, cost.object_today, today)
