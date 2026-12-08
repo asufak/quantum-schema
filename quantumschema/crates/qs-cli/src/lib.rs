@@ -10,6 +10,9 @@ pub use plants::*;
 mod render;
 pub use render::*;
 
+mod selftest;
+pub use selftest::*;
+
 mod target;
 pub use target::*;
 
