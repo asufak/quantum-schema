@@ -240,3 +240,64 @@ pub fn detect_protocol_value_uses(sources: &Sources, inventory: &mut Inventory) 
     }
     summary
 }
+
+/// What the protocol table says a key or signature is today, for each
+/// protocol the inventory has a site from. Handed to the arithmetic,
+/// which uses it only where no library parse in the system shows a size.
+pub fn protocol_references(sites: &[Site]) -> Vec<qs_calc::Reference> {
+    let table = qs_data::protocols();
+    let mut out: Vec<qs_calc::Reference> = Vec::new();
+    for protocol in &table.protocols {
+        // Every site made from one of the protocol's rows names the row.
+        let rows: Vec<&str> = protocol
+            .entries
+            .iter()
+            .map(|e| e.id.as_str())
+            .chain(protocol.values.iter().map(|v| v.id.as_str()))
+            .chain(
+                table
+                    .documents
+                    .iter()
+                    .filter(|d| d.protocol.as_deref() == Some(protocol.id.as_str()))
+                    .map(|d| d.id.as_str()),
+            )
+            .collect();
+        let from_rows: Vec<String> = sites
+            .iter()
+            .filter(|site| {
+                site.basis.as_deref().is_some_and(|basis| {
+                    rows.iter().any(|row| {
+                        basis.contains(&format!("row {row},"))
+                            || basis.contains(&format!("row {row})"))
+                    })
+                })
+            })
+            .map(|site| site.id.clone())
+            .collect();
+        if from_rows.is_empty() {
+            continue;
+        }
+        for today in &protocol.today {
+            if out.iter().any(|r| r.object == today.object) {
+                continue;
+            }
+            out.push(qs_calc::Reference {
+                object: today.object,
+                bytes: today.bytes,
+                text_encoding: None,
+                algorithm: today.algorithm.clone(),
+                sites: from_rows.clone(),
+                defined_by: Some(format!(
+                    "{} (protocol table, {})",
+                    today.source,
+                    if today.verified {
+                        "read in its source"
+                    } else {
+                        "not verified"
+                    }
+                )),
+            });
+        }
+    }
+    out
+}

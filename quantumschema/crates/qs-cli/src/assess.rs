@@ -77,7 +77,9 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         documents,
     };
 
-    let outcome = qs_calc::build_findings(&inventory.sites, &inventory.constraints, &target);
+    let defined = crate::protocol_references(&inventory.sites);
+    let outcome =
+        qs_calc::build_findings_given(&inventory.sites, &inventory.constraints, &target, &defined);
     for stop in outcome.stops {
         inventory.add_stop(stop.reason, stop.location, stop.note);
     }
