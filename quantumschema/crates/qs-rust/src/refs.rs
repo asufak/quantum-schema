@@ -74,14 +74,13 @@ impl<'ast> Visit<'ast> for PathCollector<'_> {
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         // Most macro calls (format!, assert!, vec!, info!) take a list of
         // expressions. Where the contents read as one, look inside.
-        let parser = Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
-        match mac.parse_body_with(parser) {
-            Ok(arguments) => {
+        match macro_arguments(mac) {
+            Some(arguments) => {
                 for argument in &arguments {
                     self.visit_expr(argument);
                 }
             }
-            Err(_) => {
+            None => {
                 let line = mac
                     .path
                     .segments
@@ -94,37 +93,63 @@ impl<'ast> Visit<'ast> for PathCollector<'_> {
     }
 }
 
+/// The arguments of a macro call, if they read as a list of expressions.
+/// Most macro calls do: `format!`, `assert!`, `vec!`, `info!`.
+pub(crate) fn macro_arguments(mac: &syn::Macro) -> Option<Punctuated<syn::Expr, syn::Token![,]>> {
+    mac.parse_body_with(Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated)
+        .ok()
+}
+
+/// A Rust source file, parsed once and then asked several questions.
+pub struct ParsedFile {
+    pub(crate) file: syn::File,
+}
+
+impl ParsedFile {
+    /// Returns an error naming the line if the text is not Rust this
+    /// parser accepts; the caller records a stop.
+    pub fn parse(source: &str) -> Result<Self, String> {
+        syn::parse_file(source)
+            .map(|file| ParsedFile { file })
+            .map_err(|e| format!("line {}: {e}", e.span().start().line))
+    }
+
+    /// Lists references to the watched crates.
+    pub fn references(&self, watched: &BTreeSet<String>) -> FileReferences {
+        let file = &self.file;
+        let mut imports = ImportCollector {
+            watched: Some(watched),
+            imports: Vec::new(),
+        };
+        imports.visit_file(file);
+        let mut paths = PathCollector {
+            watched,
+            aliases: imports.aliases(),
+            references: BTreeSet::new(),
+            opaque_macros: Vec::new(),
+        };
+        paths.visit_file(file);
+        let glob_imports = imports
+            .imports
+            .iter()
+            .filter(|i| i.path.ends_with("::*"))
+            .map(|i| i.line)
+            .collect();
+        FileReferences {
+            imports: imports.imports,
+            references: paths.references.into_iter().collect(),
+            opaque_macros: paths.opaque_macros,
+            glob_imports,
+        }
+    }
+}
+
 /// Parses one file and lists its references to the watched crates.
 ///
 /// `watched` holds crate names as written in source. Returns an error if
 /// the text is not Rust this parser accepts; the caller records a stop.
 pub fn find_references(source: &str, watched: &BTreeSet<String>) -> Result<FileReferences, String> {
-    let file =
-        syn::parse_file(source).map_err(|e| format!("line {}: {e}", e.span().start().line))?;
-    let mut imports = ImportCollector {
-        watched: Some(watched),
-        imports: Vec::new(),
-    };
-    imports.visit_file(&file);
-    let mut paths = PathCollector {
-        watched,
-        aliases: imports.aliases(),
-        references: BTreeSet::new(),
-        opaque_macros: Vec::new(),
-    };
-    paths.visit_file(&file);
-    let glob_imports = imports
-        .imports
-        .iter()
-        .filter(|i| i.path.ends_with("::*"))
-        .map(|i| i.line)
-        .collect();
-    Ok(FileReferences {
-        imports: imports.imports,
-        references: paths.references.into_iter().collect(),
-        opaque_macros: paths.opaque_macros,
-        glob_imports,
-    })
+    Ok(ParsedFile::parse(source)?.references(watched))
 }
 
 #[cfg(test)]

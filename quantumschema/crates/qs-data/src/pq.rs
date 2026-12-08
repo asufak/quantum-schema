@@ -45,7 +45,7 @@ impl PqAlgorithm {
             // server answers with the ciphertext; the larger is the one that
             // matters for a single-message limit.
             Object::KeyShare => Some(self.public_key.max(self.ciphertext.unwrap_or(0))),
-            Object::SharedSecret | Object::Certificate => None,
+            Object::SharedSecret | Object::Certificate | Object::Container => None,
         }
     }
 }

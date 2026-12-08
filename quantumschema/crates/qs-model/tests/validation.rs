@@ -56,6 +56,22 @@ fn dangling_site_reference_is_caught() {
 }
 
 #[test]
+fn dangling_use_reference_is_caught() {
+    let mut r = example();
+    r.sites[0].use_id = Some("U-99".into());
+    fails_with(&r, "unknown use U-99");
+}
+
+#[test]
+fn a_site_tied_to_no_use_must_say_why_it_was_recorded() {
+    let mut r = example();
+    r.sites[0].use_id = None;
+    fails_with(&r, "gives no basis");
+    r.sites[0].basis = Some("Column is named pubkey".into());
+    assert!(!validate(&r).iter().any(|p| p.contains("gives no basis")));
+}
+
+#[test]
 fn table_constraint_without_a_row_is_caught() {
     let mut r = example();
     r.constraints[0].table_row = None;

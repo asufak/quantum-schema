@@ -106,11 +106,12 @@
       "type": "array",
       "items": {
         "type": "object", "additionalProperties": false,
-        "required": ["id", "use", "object", "location", "action", "encoding", "multiplicity", "evidence"],
+        "required": ["id", "object", "location", "action", "encoding", "multiplicity", "evidence"],
         "properties": {
           "id": { "type": "string", "pattern": "^S-[0-9]+$" },
-          "use": { "type": "string", "pattern": "^U-[0-9]+$" },
-          "object": { "type": "string", "enum": ["public_key", "private_key", "signature", "ciphertext", "key_share", "shared_secret", "certificate"] },
+          "use": { "description": "The use the site belongs to. Absent when the engine has not tied the site to a use; `basis` then says why the site was recorded.", "type": "string", "pattern": "^U-[0-9]+$" },
+          "basis": { "description": "On what basis the site was recorded when it is not tied to a use: for example the name of a column or setting.", "type": "string" },
+          "object": { "description": "`container` is a message, document or record that may carry cryptographic objects; which, and how many, is not established.", "type": "string", "enum": ["public_key", "private_key", "signature", "ciphertext", "key_share", "shared_secret", "certificate", "container"] },
           "location": { "$ref": "#/$defs/location" },
           "action": { "type": "string", "enum": ["create", "parse", "validate", "transport", "store", "index", "retrieve", "verify", "log", "queue", "cache", "embed"] },
           "encoding": { "type": "string", "enum": ["raw", "hex", "base64", "base32", "bech32", "pem", "der", "unknown"] },
@@ -155,7 +156,7 @@
       "type": "array",
       "items": {
         "type": "object", "additionalProperties": false,
-        "required": ["id", "use", "site", "constraints", "impact_class", "sizes", "arithmetic", "status", "lines_to_read", "assumptions", "remediating_party"],
+        "required": ["id", "site", "constraints", "impact_class", "sizes", "arithmetic", "status", "lines_to_read", "assumptions", "remediating_party"],
         "properties": {
           "id": { "type": "string", "pattern": "^F-[0-9]+$" },
           "use": { "type": "string", "pattern": "^U-[0-9]+$" },

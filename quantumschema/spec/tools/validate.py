@@ -38,13 +38,14 @@ for f in rec["ledger"]["files"]:
     if f["examined"] in ("skipped","not_examined") and not f.get("reason"): errs.append("no reason: "+f["path"])
 ids={k:{x["id"] for x in rec[k]} for k in ("uses","sites","constraints")}
 for s in rec["sites"]:
-    if s["use"] not in ids["uses"]: errs.append("site use "+s["id"])
+    if "use" in s and s["use"] not in ids["uses"]: errs.append("site use "+s["id"])
+    if "use" not in s and not s.get("basis"): errs.append("site with neither use nor basis "+s["id"])
 for c in rec["constraints"]:
     if c["site"] not in ids["sites"]: errs.append("constraint site "+c["id"])
     if c["source"].endswith("_table") and "table_row" not in c: errs.append("table constraint without row "+c["id"])
 by={}
 for f in rec["findings"]:
-    if f["site"] not in ids["sites"] or f["use"] not in ids["uses"]: errs.append("finding refs "+f["id"])
+    if f["site"] not in ids["sites"] or ("use" in f and f["use"] not in ids["uses"]): errs.append("finding refs "+f["id"])
     for c in f["constraints"]:
         if c not in ids["constraints"]: errs.append("finding constraint "+f["id"])
     if f["status"]=="contradictory" and len(f["constraints"])<2: errs.append("contradiction needs two sides "+f["id"])

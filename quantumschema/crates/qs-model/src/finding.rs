@@ -45,8 +45,8 @@ pub struct SizeRow {
 #[serde(deny_unknown_fields)]
 pub struct Finding {
     pub id: String,
-    #[serde(rename = "use")]
-    pub use_id: String,
+    #[serde(rename = "use", default, skip_serializing_if = "Option::is_none")]
+    pub use_id: Option<String>,
     pub site: String,
     /// One constraint, or the two sides of a contradiction.
     pub constraints: Vec<String>,
