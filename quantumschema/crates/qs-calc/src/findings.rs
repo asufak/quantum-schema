@@ -414,7 +414,16 @@ pub fn build_findings(sites: &[Site], constraints: &[Constraint], target: &Targe
                     remediating_party: RemediatingParty::OwnSystem,
                 });
             }
-            if !own.is_empty() {
+            // Tied to a list by tracing: the list's finding does the sums.
+            let tied = own.iter().any(|limit| {
+                constraints.iter().any(|c| {
+                    c.site != site.id
+                        && c.basis.is_some()
+                        && c.value == limit.value
+                        && c.location == limit.location
+                })
+            });
+            if !own.is_empty() && !tied {
                 outcome.stops.push(NewStop {
                     reason: StopReason::GenericContainer,
                     location: Some(site.location.clone()),
@@ -424,6 +433,20 @@ pub fn build_findings(sites: &[Site], constraints: &[Constraint], target: &Targe
                         unit_word(own[0].unit)
                     ),
                 });
+            }
+            continue;
+        }
+        // A list tied to the limit that bounds it: how many entries fit.
+        if site.multiplicity.collection.is_some()
+            && site.multiplicity.bounded_by == qs_model::BoundedBy::Bytes
+        {
+            for constraint in own {
+                let id = format!("F-{}", outcome.findings.len() + 1);
+                if let Some(finding) =
+                    crate::capacity_finding(id, site, constraint, sites, &refs, &targets)
+                {
+                    outcome.findings.push(finding);
+                }
             }
             continue;
         }

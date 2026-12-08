@@ -7,7 +7,10 @@
 
 use crate::{encoded_size, grouped, references, target_size, NewStop, Reference};
 use qs_data::PqAlgorithm;
-use qs_model::{BoundedBy, Constraint, Object, Operator, Site, StopReason, Unit};
+use qs_model::{
+    BoundedBy, Constraint, ConstraintSource, Finding, Object, Operator, RemediatingParty, Site,
+    SizeRow, Status, StopReason, Unit,
+};
 use std::collections::BTreeMap;
 
 /// What one entry of a list costs, and how many fit under a limit.
@@ -184,6 +187,126 @@ pub fn list_cost<'a>(
         cost.counted.push(&sibling.id);
     }
     Some(cost)
+}
+
+/// A finding for a list tied to the byte limit that bounds it: how many
+/// entries fit today and with each target.
+///
+/// The count is an upper bound. Only the entries and the single objects
+/// tied to the same type are counted; the rest of the message is not.
+pub fn capacity_finding(
+    id: String,
+    site: &Site,
+    constraint: &Constraint,
+    sites: &[Site],
+    refs: &[Reference],
+    targets: &[&PqAlgorithm],
+) -> Option<Finding> {
+    if constraint.operator != Operator::AtMost || constraint.unit != Unit::Bytes {
+        return None;
+    }
+    let cost = list_cost(site, sites, refs, targets)?;
+    let limit = constraint.value;
+    let place = constraint
+        .location
+        .as_ref()
+        .map_or("no location".to_string(), |l| l.display());
+    let entry = |object: u64| grouped((object + cost.overhead) as i64);
+    let division = |base: u64, object: u64, fits: u64| {
+        if base == 0 {
+            format!(
+                "{} / {} = {}",
+                grouped(limit as i64),
+                entry(object),
+                grouped(fits as i64)
+            )
+        } else {
+            format!(
+                "({} - {}) / {} = {}",
+                grouped(limit as i64),
+                grouped(base as i64),
+                entry(object),
+                grouped(fits as i64)
+            )
+        }
+    };
+    let today = cost.fits_today(limit)?;
+    let mut arithmetic = format!(
+        "{}. Limit: {} bytes at {place}; one character is one byte. Entries that fit, rounded down, today: {}.",
+        cost.text(),
+        grouped(limit as i64),
+        division(cost.base_today, cost.object_today, today)
+    );
+    let mut sizes = Vec::new();
+    let mut unverified = Vec::new();
+    for (index, (name, object)) in cost.object_after.iter().enumerate() {
+        let fits = cost.fits_after(limit, index)?;
+        arithmetic.push_str(&format!(
+            " {name}: {}.",
+            division(cost.base_after[index], *object, fits)
+        ));
+        sizes.push(SizeRow {
+            target: name.to_string(),
+            constraint: constraint.id.clone(),
+            before: (cost.object_today + cost.overhead) as i64,
+            after: (*object + cost.overhead) as i64,
+            unit: crate::unit_of(site.encoding),
+            margin: fits as i64,
+            violated: None,
+        });
+        if targets.iter().any(|t| t.name == *name && !t.verified) {
+            unverified.push(name.to_string());
+        }
+    }
+    arithmetic.push_str(" Nothing else in the message is counted, so fewer fit than this.");
+
+    let mut assumptions = Vec::new();
+    if let Some(basis) = &site.basis {
+        assumptions.push(format!("How the list was found. {basis}"));
+    }
+    if let Some(basis) = &constraint.basis {
+        assumptions.push(format!("How the limit was tied to the list. {basis}"));
+    }
+    if constraint.source == ConstraintSource::Documentation {
+        assumptions.push(
+            "The limit is a commented-out line: it documents a value and sets nothing".to_string(),
+        );
+    }
+    if !unverified.is_empty() {
+        assumptions.push(format!(
+            "Post-quantum sizes for {} come from table rows not verified against the standard",
+            unverified.join(", ")
+        ));
+    }
+    let mut lines_to_read = vec![site.location.clone()];
+    if let Some(location) = &constraint.location {
+        if !lines_to_read.contains(location) {
+            lines_to_read.push(location.clone());
+        }
+    }
+    Some(Finding {
+        id,
+        use_id: site.use_id.clone(),
+        site: site.id.clone(),
+        constraints: vec![constraint.id.clone()],
+        impact_class: "I4".to_string(),
+        summary: Some(format!(
+            "The list {} shares a size limit with the rest of the {}; larger {} leave room for fewer entries.",
+            cost.collection,
+            cost.holder(),
+            plural(site.object)
+        )),
+        sizes,
+        arithmetic,
+        status: if assumptions.is_empty() {
+            Status::Provisional
+        } else {
+            Status::Conditional
+        },
+        lines_to_read,
+        assumptions,
+        remediating_party: RemediatingParty::OwnSystem,
+    })
 }
 
 /// One stop per list of keys or signatures whose bound is not known,

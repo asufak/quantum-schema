@@ -488,6 +488,90 @@ fn a4_p_tags_are_counted_after_the_events_own_key_and_signature() {
     );
 }
 
+/// The p-tag list of an event, with the limit tied to it by tracing.
+fn tied_tags() -> (Vec<Site>, Vec<Constraint>) {
+    let (mut sites, mut constraints) = parses();
+    sites.push(named("S-3", Object::Container, Action::Validate));
+    constraints.push(stated(
+        "C-3",
+        "S-3",
+        262_144,
+        ConstraintSource::Code,
+        "src/config.rs",
+        328,
+    ));
+    for (id, object) in [("S-4", Object::PublicKey), ("S-5", Object::Signature)] {
+        let mut field = site(id, object, Action::Transport, Encoding::Hex);
+        field.enclosing = Some("field of Event".into());
+        sites.push(field);
+    }
+    let mut tags = key_list("S-6");
+    tags.basis = Some("Protocol table: a p tag carries a public key.".into());
+    tags.enclosing = Some("field of Event".into());
+    tags.multiplicity.collection = Some("tags (p tags)".into());
+    tags.multiplicity.overhead_per_entry = Some(9);
+    tags.multiplicity.bounded_by = BoundedBy::Bytes;
+    sites.push(tags);
+    let mut tied = stated(
+        "C-4",
+        "S-6",
+        262_144,
+        ConstraintSource::Code,
+        "src/config.rs",
+        328,
+    );
+    tied.basis = Some("Checked at src/server.rs:1033.".into());
+    constraints.push(tied);
+    (sites, constraints)
+}
+
+#[test]
+fn a4_a_list_tied_to_its_limit_is_a_capacity_finding() {
+    let (sites, constraints) = tied_tags();
+    let out = build_findings(&sites, &constraints, &target());
+    let finding = out
+        .findings
+        .iter()
+        .find(|f| f.site == "S-6")
+        .expect("a finding for the list");
+    assert_eq!(finding.impact_class, "I4");
+    assert_eq!(finding.constraints, ["C-4"]);
+    // Per entry before and after, and how many fit.
+    let rows: Vec<(&str, i64, i64, i64, Option<bool>)> = finding
+        .sizes
+        .iter()
+        .map(|r| (r.target.as_str(), r.before, r.after, r.margin, r.violated))
+        .collect();
+    assert_eq!(rows[0], ("ML-DSA-44", 73, 2_633, 96, None));
+    assert_eq!(rows.len(), 3);
+    let text = &finding.arithmetic;
+    assert!(
+        text.contains("today: (262,144 - 192) / 73 = 3,588."),
+        "{text}"
+    );
+    assert!(
+        text.contains("ML-DSA-44: (262,144 - 7,464) / 2,633 = 96."),
+        "{text}"
+    );
+    assert!(text.contains("so fewer fit than this"));
+    // It rests on how the list and the limit were found: conditional.
+    assert_eq!(finding.status, Status::Conditional);
+    assert!(finding.assumptions[0].starts_with("How the list was found. Protocol table"));
+    assert!(finding.assumptions[1].starts_with("How the limit was tied to the list. Checked at"));
+    assert_eq!(finding.lines_to_read.len(), 2);
+}
+
+#[test]
+fn a_limit_tied_to_a_list_leaves_no_stop_behind() {
+    let (sites, constraints) = tied_tags();
+    let out = build_findings(&sites, &constraints, &target());
+    assert!(
+        out.stops.is_empty(),
+        "{:?}",
+        out.stops.iter().map(|s| &s.note).collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn a_list_with_no_limit_in_sight_or_no_known_entry_cost_says_only_what_it_can() {
     let (mut sites, constraints) = parses();
