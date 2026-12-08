@@ -126,6 +126,54 @@ pub struct Used {
     /// Functions and methods the value went through first, in order:
     /// `["hex::decode", "ok"]` for `hex::decode(&e.pubkey).ok()`.
     pub through: Vec<String>,
+    /// For a query parameter bound with `.bind`: which one, and of what.
+    pub query: Option<Bound>,
+}
+
+/// A value bound to a query: `sqlx::query("… $1 … $2").bind(a).bind(b)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bound {
+    /// 1 for the first `.bind` of the chain.
+    pub position: u32,
+    /// The text of the query, when the chain starts at a call such as
+    /// `sqlx::query("…")` whose argument is a string literal, with the
+    /// line the literal starts on.
+    pub sql: Option<(String, u32)>,
+}
+
+/// Where a chain of `.bind` calls starts and how many come before this
+/// one. `receiver` is what this `.bind` is called on.
+fn bound(receiver: &Expr) -> Bound {
+    let mut position = 1;
+    let mut at = unwrapped(receiver);
+    loop {
+        match at {
+            Expr::MethodCall(call) => {
+                if call.method == "bind" {
+                    position += 1;
+                }
+                at = unwrapped(&call.receiver);
+            }
+            Expr::Call(call) => {
+                let named_query = matches!(&*call.func, Expr::Path(path)
+                    if path.path.segments.last().is_some_and(|s| s.ident.to_string().starts_with("query")));
+                let sql = match call.args.first().map(unwrapped) {
+                    Some(Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(text),
+                        ..
+                    })) if named_query => Some((text.value(), text.span().start().line as u32)),
+                    _ => None,
+                };
+                return Bound { position, sql };
+            }
+            _ => {
+                return Bound {
+                    position,
+                    sql: None,
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -409,6 +457,15 @@ impl FlowCollector {
     }
 
     fn put_to_use<'a>(&mut self, kind: UseKind, arguments: impl Iterator<Item = &'a Expr>) {
+        self.put_to_use_in(kind, arguments, None);
+    }
+
+    fn put_to_use_in<'a>(
+        &mut self,
+        kind: UseKind,
+        arguments: impl Iterator<Item = &'a Expr>,
+        query: Option<Bound>,
+    ) {
         for argument in arguments {
             let Some((origin, through)) = self.carried(argument) else {
                 continue;
@@ -419,6 +476,7 @@ impl FlowCollector {
                     kind,
                     origin,
                     through,
+                    query: query.clone(),
                 });
             }
         }
@@ -854,7 +912,10 @@ impl<'ast> Visit<'ast> for FlowCollector {
         if COMPARISONS.contains(&method.as_str()) && call.args.len() == 1 {
             self.compare(&call.receiver, &call.args[0], &method, line);
         }
-        if method == "bind" || method == "push_bind" {
+        if method == "bind" {
+            let query = Some(bound(&call.receiver));
+            self.put_to_use_in(UseKind::QueryParameter, call.args.iter(), query);
+        } else if method == "push_bind" {
             self.put_to_use(UseKind::QueryParameter, call.args.iter());
         }
         let arguments = self.pass(call.args.iter());
@@ -1382,6 +1443,50 @@ fn handle(m: String, settings: &Settings) {
         assert_eq!(
             f.length_checks[0].limit,
             Origin::Named("MAX_NOTE_BYTES".to_string())
+        );
+    }
+
+    #[test]
+    fn a_bound_value_knows_its_place_and_the_text_of_its_query() {
+        let source = "impl Repo {\n    async fn write(&self, e: &Event, id: &[u8]) {\n        sqlx::query(\"INSERT INTO event (id, pub_key) VALUES ($1, $2)\")\n            .bind(id)\n            .bind(hex::decode(&e.pubkey).ok())\n            .execute(&self.conn)\n            .await;\n        let mut q = builder();\n        q.bind(&e.sig);\n        b.push_bind(&e.pubkey);\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        let uses: Vec<(u32, Option<Bound>)> =
+            f.used.iter().map(|u| (u.line, u.query.clone())).collect();
+        assert_eq!(
+            uses,
+            [
+                // The id is a parameter of the function; its place is known too.
+                (
+                    4,
+                    Some(Bound {
+                        position: 1,
+                        sql: Some((
+                            "INSERT INTO event (id, pub_key) VALUES ($1, $2)".to_string(),
+                            3
+                        )),
+                    })
+                ),
+                (
+                    5,
+                    Some(Bound {
+                        position: 2,
+                        sql: Some((
+                            "INSERT INTO event (id, pub_key) VALUES ($1, $2)".to_string(),
+                            3
+                        )),
+                    })
+                ),
+                // A chain that does not start at a query call: place known, text not.
+                (
+                    9,
+                    Some(Bound {
+                        position: 1,
+                        sql: None
+                    })
+                ),
+                // push_bind appends to a query built in pieces.
+                (10, None),
+            ]
         );
     }
 }
