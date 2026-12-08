@@ -850,11 +850,87 @@ mod fields {
             .filter(|s| matches!(s.action, Action::Transport | Action::Log))
             .map(|s| s.id.as_str())
             .collect();
-        assert_eq!(ids.len(), 7);
+        // Four fields, three uses of them, and the protocol table's list.
+        assert_eq!(ids.len(), 8);
         assert!(!record
             .findings
             .iter()
             .any(|f| ids.contains(&f.site.as_str())));
+    }
+}
+
+mod protocol {
+    use super::*;
+    use qs_model::{Action, BoundedBy, Encoding, Object};
+
+    const FILE: &str = "src/nostr.rs";
+
+    #[test]
+    fn a_struct_with_the_fields_of_a_nostr_event_gets_a_list_of_p_tags() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:protocol-p-tags");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == FILE && s.location.line_start == line)
+            .expect("a site at the tags field");
+        assert_eq!(
+            (site.object, site.action, site.encoding),
+            (Object::PublicKey, Action::Transport, Encoding::Hex)
+        );
+        assert_eq!(
+            site.multiplicity.collection.as_deref(),
+            Some("tags (p tags)")
+        );
+        assert_eq!(site.multiplicity.overhead_per_entry, Some(9));
+        assert_eq!(site.multiplicity.bounded_by, BoundedBy::Unknown);
+        assert_eq!(site.enclosing.as_deref(), Some("field of Note"));
+        // It says where the rule comes from, and that the code does not say it.
+        let basis = site.basis.as_deref().unwrap();
+        assert!(
+            basis.starts_with("Protocol table: Note has the fields of a Nostr event"),
+            "{basis}"
+        );
+        assert!(basis.contains("row nostr/event/tag-p, read in its source"));
+        assert!(basis.contains("The code itself does not say so"));
+    }
+
+    #[test]
+    fn a_struct_without_every_field_or_whose_tags_are_not_a_list_is_left_alone() {
+        let record = record();
+        no_site_at(&record, FILE, "NEAR:protocol-fields-missing");
+        no_site_at(&record, FILE, "NEAR:protocol-field-not-a-list");
+        // The Event of src/verify.rs has three of the seven fields.
+        assert_eq!(
+            record
+                .sites
+                .iter()
+                .filter(|s| s
+                    .basis
+                    .as_deref()
+                    .is_some_and(|b| b.starts_with("Protocol table")))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_p_tag_list_gets_a_capacity_stop_not_a_finding() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:protocol-p-tags");
+        let stop = record
+            .stops
+            .iter()
+            .find(|s| {
+                s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == FILE && l.line_start == line)
+            })
+            .expect("a stop at the list");
+        assert!(stop
+            .note
+            .contains("An entry is 64 + 9 = 73 today, 2,624 + 9 = 2,633 with ML-DSA-44"));
+        assert!(stop.note.contains("so this is not a finding"));
     }
 }
 

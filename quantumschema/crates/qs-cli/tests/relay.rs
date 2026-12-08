@@ -374,15 +374,37 @@ fn a3_the_two_values_of_the_event_size_limit_are_contradictory() {
 }
 
 #[test]
-fn a4_p_tags_per_event_are_still_only_a_stop() {
-    // Nothing in the relay's code says that a tag holds a key: that is
-    // the protocol's rule. Without it the engine cannot count p tags.
+fn a4_p_tags_per_event_are_counted_from_the_protocol_table() {
+    // Nothing in the relay's code says that a tag holds a key. The
+    // protocol table does (NIP-01), and Event is recognised by its fields.
+    // The figures of both pilot assessors come out; they stay in a stop
+    // until the limit is tied to the event.
     let Some(path) = relay() else { return };
     let record = record(&path);
-    for line in [328, 329, 330] {
-        assert!(stop_at(&record, "src/config.rs", line), "line {line}");
-    }
-    assert!(!record.stops.iter().any(|s| s.note.contains("2,633")));
+    let tags = site_at(&record, "src/event.rs", 55);
+    assert_eq!(tags.multiplicity.overhead_per_entry, Some(9));
+    assert!(tags
+        .basis
+        .as_deref()
+        .unwrap()
+        .contains("row nostr/event/tag-p"));
+    let stop = record
+        .stops
+        .iter()
+        .find(|s| {
+            s.location
+                .as_ref()
+                .is_some_and(|l| l.file == "src/event.rs" && l.line_start == 55)
+        })
+        .expect("a stop at the tags field");
+    assert!(stop.note.contains("2,624 + 9 = 2,633 with ML-DSA-44"));
+    assert!(stop.note.contains("The same Event holds S-21 and S-22, taken off the limit first: 192 today, 7,464 with ML-DSA-44"));
+    assert!(stop
+        .note
+        .contains("under 131,072 bytes (S-5, S-6, S-7): 1,792 today, 46 with ML-DSA-44"));
+    assert!(stop
+        .note
+        .contains("under 262,144 bytes (S-5, S-6, S-7): 3,588 today, 96 with ML-DSA-44"));
     assert!(!record
         .findings
         .iter()

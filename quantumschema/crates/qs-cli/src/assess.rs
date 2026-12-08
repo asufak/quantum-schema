@@ -52,6 +52,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
     let urls = crate::detect_url_sites(&sources, &mut inventory);
     // Last, so that the sites found without tracing keep their numbers.
     let fields = crate::detect_field_sites(&sources, &mut inventory);
+    let protocol_sites = crate::detect_protocol_sites(&sources, &mut inventory);
     let detected = Detected {
         parses,
         leads,
@@ -59,6 +60,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         urls,
         sql,
         fields,
+        protocol_sites,
     };
 
     let outcome = qs_calc::build_findings(&inventory.sites, &inventory.constraints, &target);
@@ -243,11 +245,12 @@ struct Detected {
     urls: u64,
     sql: crate::SqlSummary,
     fields: crate::FieldSummary,
+    protocol_sites: u64,
 }
 
 fn source_note(source: &SourceSummary, detected: &Detected) -> String {
     format!(
-        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}). Nothing else was read from them",
+        "{} Rust files parsed; {} could not be parsed. Searched for: names from directly used cryptographic packages ({} places); parses into fixed-size library types ({}); length checks equal to a classical size ({} leads); constants and defaults named as size limits ({}); table and index definitions in {} string literals and {} .sql files ({} tables, {} indexes, {} unreadable); keys in URL query strings ({}); fields a library parse reads ({}) and fields compared with one of those ({}; {} calls not followed because two functions share the name); places where those fields are bound to a query, logged or formatted ({}); structs with the fields of a message in the protocol table ({} lists taken to hold keys by the protocol's rule). Nothing else was read from them",
         source.files_searched,
         source.files_not_parsed,
         source.references,
@@ -263,7 +266,8 @@ fn source_note(source: &SourceSummary, detected: &Detected) -> String {
         detected.fields.parsed,
         detected.fields.compared,
         detected.fields.ambiguous_calls,
-        detected.fields.used
+        detected.fields.used,
+        detected.protocol_sites
     )
 }
 

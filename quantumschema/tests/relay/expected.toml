@@ -64,9 +64,14 @@ per_entry_after = 2633
 fits_at_262144 = 96
 fits_at_131072 = 46
 needs_tracing = true
-# Sprint 4: still a stop. The relay's code does not say that a tag holds a
-# key; that is the protocol's rule (NIP-02). Needs a hint or a protocol table.
+# The relay's code does not say that a tag holds a key; that is the
+# protocol's rule. Since sprint 5 the protocol table supplies it (owner's
+# decision, 2026-12-08) and 2633, 96 and 46 are computed. They are reported
+# in a stop at src/event.rs:55 until the limit is tied to the event.
 needs_protocol_knowledge = true
+reported_as = "stop"
+stop_file = "src/event.rs"
+stop_line = 55
 
 [[test]]
 id = "A5"
