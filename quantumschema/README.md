@@ -48,6 +48,7 @@ cargo build --release
 ./target/release/quantumschema check <dir>
 ./target/release/quantumschema selftest <path-to-system> --target ML-DSA-44
 ./target/release/quantumschema mcp <dir>
+./target/release/quantumschema export cyclonedx|sarif <dir>
 ```
 
 `assess` writes into `<dir>`:
@@ -87,6 +88,34 @@ What the server does and does not do:
 - **A record quotes the system it describes**: paths, names, code, SQL. Such text could be written to look like an instruction to the assistant. The server says that it is data, in the instructions it gives when a session starts and in a notice on every result. That lowers the risk and does not remove it: treat an assistant's account of a record from a system you do not trust as you would treat the system.
 - The transport is written here on `serde_json`: one JSON-RPC message per line, no batches. Protocol versions 2024-11-05, 2025-03-26 and 2025-06-18 are answered as asked; a client that asks for another is offered the newest of these.
 
+## Exports
+
+```
+./target/release/quantumschema export cyclonedx <dir>     # writes <dir>/quantumschema.cdx.json
+./target/release/quantumschema export sarif <dir>         # writes <dir>/quantumschema.sarif
+```
+
+`--out <file>` names another file. An export holds less than the record, never more: a field of the format the record has no value for is left out.
+
+**CycloneDX 1.6.** Each package of the inventory as a library; what each provides as a cryptographic asset, with the lines it was read at; keys and signatures as related cryptographic material, with each site as an occurrence. Not written, because the record does not hold them: serial number, timestamp, package URL, licence, hashes, dependency edges between packages. An inventory entry that covers several algorithms ("ECDSA, Schnorr, ECDH") is one asset under that name (#84). Limits, findings and stops stay in the record; the document's metadata counts them.
+
+**SARIF 2.1.0.** One result per finding at its site, one rule per impact class, and one result per stop under the rule `PQT-STOP`, so that whoever reads the results also sees where the engine did not look. SARIF asks for a kind and a level; the record has a status, which says how well a finding is supported and not how severe it is. They are set by this table, and the status is in every result's message and properties:
+
+| The finding | kind | level |
+|---|---|---|
+| The target breaks the limit, provisional | `fail` | `error` |
+| The target breaks the limit, conditional | `fail` | `warning` |
+| The target fits; a further target given with `--also` breaks it | `fail` | `note` |
+| A capacity: fewer items fit and no limit is broken | `review` | `none` |
+| Contradictory | `review` | `none` |
+| Unresolved | `open` | `none` |
+| Every target computed fits, or no impact found | `pass` | `none` |
+| A stop | `review` | `none` |
+
+A viewer that shows only failures hides the capacity findings, the contradictions and the stops. They are in the file; whether a given code host displays them has not been tried.
+
+Both exports were checked against the schemas their maintainers publish, with `spec/tools/check_export.py`, for the example record and for the pilot system. The schemas are not in the repository; see Formats.
+
 ## Layout
 
 | Crate | What |
@@ -100,7 +129,8 @@ What the server does and does not do:
 | `qs-calc` | Stage 6 arithmetic: sizes, margins, index entries, URLs, list capacity, findings |
 | `qs-report` | The five documents, from the record and `decisions.toml` |
 | `qs-mcp` | Serves a record to an assistant: JSON-RPC over standard input and output, and the tools |
-| `qs-cli` | The `quantumschema` command: `assess`, `render`, `check`, `selftest`, `mcp` |
+| `qs-export` | CycloneDX 1.6 and SARIF 2.1.0, written from the record |
+| `qs-cli` | The `quantumschema` command: `assess`, `render`, `check`, `selftest`, `mcp`, `export` |
 
 Before committing: `./check.sh` (format, lint with warnings as errors, tests).
 
@@ -118,6 +148,7 @@ The acceptance tests in `crates/qs-cli/tests/relay.rs` read a checkout of the pi
 | `spec/example/` | A worked example: three relay findings as a record, and one document rendered by hand |
 | `spec/tools/validate.py` | Independent validator of a record against the schema |
 | `spec/tools/build_example.py` | How the example record was produced |
+| `spec/tools/check_export.py` | Checks an export against a published JSON Schema (CycloneDX `bom-1.6.schema.json` with the two files it refers to; SARIF `sarif-schema-2.1.0.json`). Fetch the schema yourself; it does not check formats such as `uri` |
 | `tests/relay/expected.toml` | Acceptance tests for version 0.1 as data |
 
 Check the example:
