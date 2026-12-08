@@ -35,7 +35,8 @@
       "properties": {
         "name": { "type": "string" },
         "revision_kind": { "type": "string", "enum": ["git", "none"] },
-        "revision": { "description": "Commit id, or a hash over the ledger when there is no repository.", "type": "string" }
+        "revision": { "description": "Commit id, or a hash over the ledger when there is no repository.", "type": "string" },
+        "directory": { "description": "Where the system lies inside the repository the commit is of, when it is not the whole of it.", "type": "string" }
       }
     },
     "target": {

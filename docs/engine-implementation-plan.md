@@ -211,7 +211,8 @@ Each milestone ends with: tests passing, a short note of what was built and what
 | 6 | Tracing | Follows an object across functions and files; links a tag, memo or URL field to the key inside it | 2–4 weeks, uncertain |
 | 7 | Integration | MCP server; CycloneDX and SARIF output | 3–5 days |
 | 8 | Breadth | Second system (rauthy): done 2026-12-08, see `pilot-2-rauthy.md` | 2–4 weeks each |
-| 9 | Breadth | A second language, moved here from sprint 8 | 2–4 weeks |
+| 9 | Measurement | Answer sheets and gradings on two systems: done 2026-12-08, see `measurement-sprint-9.md` | |
+| 10 | To be decided | A second language is set aside: on a system not seen before the engine found none of the impacts in its first language | |
 
 ## 7. Estimate
 
@@ -308,7 +309,8 @@ One-week sprints. Each ends with a demo on the relay, tests passing, and the own
 | **6** (done 2026-12-08) | It follows data to storage | Query parameter to column (#56) with `.bind` and `params!` (#57); entries of a list (#67); tag values in the protocol table (#68); ALTER TABLE (#71); a document known by its URL (#63); detectors inside macros (#64) | A7 and A9 are conditional findings: 2,640 bytes (64 to spare) for an a tag in the tag value index; 398 names under the NIP-05 cap. Self-test 25 planted, 2 missed. Open: results of functions (#58), an index entry of several columns (#71), #73 |
 | **7** (done 2026-12-08) | It plugs in | Milestone 7: MCP server on a small JSON-RPC layer of its own, seven read-only tools (#75 to #79); CycloneDX 1.6 (#80) and SARIF 2.1.0 (#81), validated against the published schemas (#82) | An assistant calls the engine and explains a finding: done on 2026-12-08 on the pilot system's record. A separate assistant session with this server as its only tools made six calls (summary, coverage, findings and stops of one file, two findings explained) and gave the sizes, margins, status, assumptions and coverage as the record holds them. One run, one question; it showed that the lines to read are short of what a traced finding rests on (#86). Open: one asset per algorithm (#84) |
 | **8** (done 2026-12-08) | It generalises, in part | Second system, rauthy (#87): workspace (#88), system name (#89), units in limit names (#90), sizes from the protocol table (#91), tables made from a query (#92), a token's length limit (#93), package rows (#95), grouped stops (#96) | Report on a system the engine was not built against: `pilot-2-rauthy.md`. First run 1 finding, a false lead; after the sprint the token limit is found, 3,778 characters to spare with ML-DSA-65. No hand-made ground truth for this system. Open: #94 |
-| **9+** | It generalises | A second language, not started in sprint 8 | A report on a system in that language |
+| **9** (done 2026-12-08) | It is measured | Grading rules (#99); answer sheets for a third system, the Svix server (#100), and for rauthy (#101), by readers that had not seen the engine; gradings (#102, #103); report (#104). Two defects fixed (#105, #106) | `measurement-sprint-9.md`: 0 of 16 found on the system never seen, 1 of 17 on rauthy. Causes recorded as #107 to #112. The second language is set aside until the owner decides between rebuilding the tracing from sources and sinks and narrowing the claim |
+| **10+** | Decided by the owner after sprint 9 | | Both sheets graded again after any change; a third sheet written before it |
 
 Buffer: sprint 2 is the likeliest to spill into sprint 3. If it does, version 0.1 lands at the end of sprint 4 and the rest moves by a week.
 

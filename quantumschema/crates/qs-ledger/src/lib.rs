@@ -12,7 +12,7 @@ mod walk;
 pub use walk::{walk, Entry, ALWAYS_IGNORED};
 
 mod revision;
-pub use revision::git_revision;
+pub use revision::{git_revision, git_revision_above};
 
 mod builder;
 pub use builder::*;

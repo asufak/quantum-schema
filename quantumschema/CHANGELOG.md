@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Measured against answer sheets** (`docs/ground-truth/`, report in `docs/measurement-sprint-9.md`). On a system the engine had never been run on, with a sheet written beforehand by a reader that had not seen the engine: **0 of 16 impacts found**, no false alarm. On the second system, after a sprint of fixes for it: 1 of 17 found, 1 false alarm in 2 findings. The self-test on the same runs reports 2 of 17 planted cases missed; it does not measure what the engine misses on a real system.
+- A system that is one directory of a repository is pinned to the repository's commit, and the record names the directory (new optional field `system.directory`).
+- The size of a pool, a queue or a batch is no longer recorded as a limit in bytes.
 - **`quantumschema export cyclonedx|sarif <dir>`** writes the record as CycloneDX 1.6 (packages, what they provide, keys and signatures with their sites) and as SARIF 2.1.0 (findings and stops as results). An export holds less than the record, never more. Both validate against the published schemas for the example and the pilot system, checked with `spec/tools/check_export.py`. SARIF's kind and level are set from status and margin by a table in the read-me.
 - Not done: one asset per algorithm in CycloneDX; the inventory names what a package provides as one entry (#84). Whether a code host displays the SARIF results that are not failures has not been tried.
 - **`quantumschema mcp <dir>`** serves a record to an assistant over the Model Context Protocol: seven read-only tools (summary, coverage, findings, one finding explained, stops, sites, inventory). It reads the record and nothing else, and does not run an assessment. Text the record quotes from the examined system is marked as data in the session's instructions and on every result.
