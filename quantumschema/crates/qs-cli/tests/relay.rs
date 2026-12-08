@@ -800,9 +800,19 @@ fn the_event_key_is_followed_to_the_postgres_queries_and_a_log_line() {
     let traced = record
         .sites
         .iter()
-        .filter(|s| s.subject.as_deref() == Some("Event.pubkey"))
+        .filter(|s| {
+            s.subject.as_deref() == Some("Event.pubkey") && s.action != qs_model::Action::Index
+        })
         .count();
-    assert_eq!(traced, 10);
+    // Ten in the PostgreSQL code and the log line; eight in the SQLite
+    // code and the bulk loader, where values are passed in params! lists.
+    assert_eq!(traced, 18);
+    let written = site_at(&record, "src/repo/sqlite.rs", 142);
+    assert!(written
+        .basis
+        .as_deref()
+        .unwrap()
+        .contains("It is parameter 5 of the query at src/repo/sqlite.rs:141, which writes it to column author of table event"));
 }
 
 #[test]

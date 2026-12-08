@@ -860,9 +860,9 @@ mod fields {
             .iter()
             .filter(|s| matches!(s.action, Action::Transport | Action::Log))
             .collect();
-        // Four fields, five uses of them, the protocol table's list,
+        // Four fields, six uses of them, the protocol table's list,
         // three uses of a tag's value, and the names document.
-        assert_eq!(fields.len(), 14);
+        assert_eq!(fields.len(), 15);
         for site in fields {
             let limited = record.constraints.iter().any(|c| c.site == site.id);
             let found = record.findings.iter().any(|f| f.site == site.id);
@@ -1039,6 +1039,36 @@ mod column_links {
         let site = at(&record, "PLANT:pg-index").unwrap();
         let basis = site.basis.as_deref().unwrap();
         assert!(basis.starts_with("Column pub_key of table event: taken to hold a public key by its name. Also traced:"), "{basis}");
+    }
+
+    #[test]
+    fn a_value_in_a_params_list_is_followed_to_its_column() {
+        let record = record();
+        let line = line_of("src/store_sqlite.rs", "PLANT:params-list");
+        let bound = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/store_sqlite.rs" && s.location.line_start == line)
+            .expect("a site at the params! list");
+        assert_eq!(bound.encoding, Encoding::Raw);
+        assert!(bound
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains("which writes it to column author of table seen"));
+        // SQLite has no limit on an index entry: a site and no finding.
+        let index = line_of("src/store_sqlite.rs", "PLANT:sqlite-index-traced");
+        let column = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "src/store_sqlite.rs" && s.location.line_start == index)
+            .expect("a site at the index");
+        assert_eq!(
+            (column.object, column.action),
+            (Object::PublicKey, Action::Index)
+        );
+        assert!(!record.constraints.iter().any(|c| c.site == column.id));
+        assert!(!record.findings.iter().any(|f| f.site == column.id));
     }
 
     #[test]
