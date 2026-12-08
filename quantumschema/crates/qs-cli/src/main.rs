@@ -14,6 +14,20 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Examine a system and write record.json.
+    Assess {
+        /// Root of the system to examine. It is read, never built or run.
+        path: PathBuf,
+        /// Target algorithm, for example ML-DSA-44.
+        #[arg(long)]
+        target: String,
+        /// Further targets to compute sizes for, comma-separated.
+        #[arg(long, value_delimiter = ',')]
+        also: Vec<String>,
+        /// Where to write the output. Must be outside the system.
+        #[arg(long, default_value = "quantumschema-out")]
+        out: PathBuf,
+    },
     /// Validate the record in an output directory.
     Check {
         /// Directory that holds record.json.
@@ -23,6 +37,42 @@ enum Command {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
+        Command::Assess {
+            path,
+            target,
+            also,
+            out,
+        } => {
+            let result = qs_cli::resolve_target(&target, &also)
+                .and_then(|target| qs_cli::assess(&path, target))
+                .and_then(|record| {
+                    let problems = qs_model::validate(&record);
+                    if problems.is_empty() {
+                        Ok(record)
+                    } else {
+                        Err(format!(
+                            "the engine produced an invalid record: {problems:?}"
+                        ))
+                    }
+                })
+                .and_then(|record| qs_cli::write_record(&record, &path, &out).map(|()| record));
+            match result {
+                Ok(record) => {
+                    let t = record.ledger.totals;
+                    println!(
+                        "{} at {}: {} files in scope = {} read in full + {} in part + {} searched + {} skipped + {} not examined",
+                        record.system.name, record.system.revision, t.in_scope, t.read_full,
+                        t.read_part, t.searched, t.skipped, t.not_examined
+                    );
+                    println!("wrote {}", out.join(qs_cli::RECORD_FILE).display());
+                    ExitCode::SUCCESS
+                }
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    ExitCode::from(2)
+                }
+            }
+        }
         Command::Check { dir } => match qs_cli::check_dir(&dir) {
             Ok(problems) if problems.is_empty() => {
                 println!("valid");
