@@ -603,7 +603,11 @@ mod findings {
         // stays provisional until a person reads the line.
         assert_eq!(f.status, Status::Provisional);
         assert_eq!(
-            (f.sizes[0].before, f.sizes[0].after, f.sizes[0].margin),
+            (
+                f.sizes[0].before.unwrap(),
+                f.sizes[0].after,
+                f.sizes[0].margin
+            ),
             (128, 4840, -4712)
         );
         assert!(f.arithmetic.contains("Margin 128 - 4,840 = -4,712."));
@@ -619,7 +623,11 @@ mod findings {
         assert_eq!(found.len(), 1);
         let f = found[0];
         assert_eq!(
-            (f.sizes[0].before, f.sizes[0].after, f.sizes[0].margin),
+            (
+                f.sizes[0].before.unwrap(),
+                f.sizes[0].after,
+                f.sizes[0].margin
+            ),
             (80, 2640, 64)
         );
         assert_eq!(f.sizes[0].violated, Some(false));
@@ -1178,7 +1186,7 @@ mod tag_values {
                 .find(|f| f.site == site.id)
                 .expect("a finding");
             (
-                finding.sizes[0].before,
+                finding.sizes[0].before.unwrap(),
                 finding.sizes[0].after,
                 finding.sizes[0].margin,
             )
@@ -1341,7 +1349,7 @@ mod documents {
         // 524,288 / (2,624 + 7) = 199.
         assert_eq!(
             (
-                finding.sizes[0].before,
+                finding.sizes[0].before.unwrap(),
                 finding.sizes[0].after,
                 finding.sizes[0].margin
             ),
@@ -1463,7 +1471,7 @@ mod limit_links {
             .unwrap();
         assert_eq!(
             (
-                code.sizes[0].before,
+                code.sizes[0].before.unwrap(),
                 code.sizes[0].after,
                 code.sizes[0].margin
             ),

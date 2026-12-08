@@ -41,6 +41,11 @@ enum Mode {
     MySqlKey,
     /// The object follows a prefix of this many characters in a URL.
     Url(u64),
+    /// The object is one part of a value whose whole length is checked,
+    /// with this many characters of separators. The other parts are not
+    /// counted, and the size today is not given: which algorithm signs
+    /// such a value is chosen when the system runs.
+    Part(u64),
 }
 
 fn object_word(object: Object) -> &'static str {
@@ -76,6 +81,15 @@ fn mode_of(site: &Site, constraint: &Constraint) -> Mode {
         _ if site.action == Action::Embed => {
             Mode::Url(site.multiplicity.overhead_per_entry.unwrap_or(0))
         }
+        _ if site.action == Action::Validate
+            && site.object != Object::Container
+            && site.multiplicity.collection.is_none() =>
+        {
+            match site.multiplicity.overhead_per_entry {
+                Some(separators) => Mode::Part(separators),
+                None => Mode::Direct,
+            }
+        }
         _ => Mode::Direct,
     }
 }
@@ -84,7 +98,7 @@ fn apply(mode: Mode, data: u64) -> u64 {
     match mode {
         Mode::Direct | Mode::MySqlKey => data,
         Mode::PostgresEntry(extra) => postgres_btree_entry(extra + data),
-        Mode::Url(prefix) => prefix + data,
+        Mode::Url(prefix) | Mode::Part(prefix) => prefix + data,
     }
 }
 
@@ -144,7 +158,10 @@ fn object_finding(
         (Encoding::Unknown, None) => None,
         (known, _) => Some((known, false)),
     };
+    let part = matches!(mode_of(site, constraint), Mode::Part(_));
+    let reference = if part { None } else { reference };
     let before_bytes = match (own_row, reference) {
+        _ if part => Some((0, false)),
         (Some(row), _) => Some((row.bytes, false)),
         (None, Some(r)) => Some((r.bytes, true)),
         (None, None) => None,
@@ -184,8 +201,9 @@ fn object_finding(
     }
 
     if let Some(basis) = &site.basis {
-        // A site tied to a use was reached by tracing; its basis says how.
-        if site.use_id.is_some() {
+        // A site tied to a use was reached by tracing, and so was a part
+        // of a checked value; its basis says how.
+        if site.use_id.is_some() || part {
             assumptions.push(format!("How the site was found. {basis}"));
         } else {
             assumptions.push(format!("Found by name and not traced. {basis}"));
@@ -237,10 +255,23 @@ fn object_finding(
         Mode::Url(_) => assumptions.push(
             "Only the path and query as written are counted; scheme, host and other values filled at run time are not".to_string(),
         ),
+        Mode::Part(_) => {
+            assumptions.push(format!(
+                "Only the {} and the separators are counted. The margin is the room left for the other parts of the value; whether they fit in it is not computed",
+                object_word(site.object)
+            ));
+            assumptions.push(format!(
+                "The size today is not given: the algorithm that makes the {} is chosen when the system runs, and this is not read from the code",
+                object_word(site.object)
+            ));
+        }
         Mode::Direct => {}
     }
 
-    let before = apply(mode, encoded_size(before_bytes, encoding)?.value);
+    let before = match mode {
+        Mode::Part(_) => None,
+        _ => Some(apply(mode, encoded_size(before_bytes, encoding)?.value)),
+    };
     let mut sizes = Vec::new();
     let mut arithmetic = match mode {
         Mode::Direct => String::new(),
@@ -254,6 +285,10 @@ fn object_finding(
         ),
         Mode::MySqlKey => "Index key = length of the data. ".to_string(),
         Mode::Url(prefix) => format!("Path and query before the value: {prefix} characters. "),
+        Mode::Part(separators) => format!(
+            "The {} is one part of the value; the separators between the parts take {separators} characters. ",
+            object_word(site.object)
+        ),
     };
     let mut unverified_targets = Vec::new();
     for (index, target) in targets.iter().enumerate() {
@@ -269,7 +304,7 @@ fn object_finding(
         sizes.push(SizeRow {
             target: target.name.clone(),
             constraint: constraint.id.clone(),
-            before: before as i64,
+            before: before.map(|b| b as i64),
             after: after as i64,
             unit: constraint.unit,
             margin: result.margin,
@@ -302,17 +337,23 @@ fn object_finding(
                     grouped((data.value + extra) as i64),
                     postgres_btree_entry_text(data.value + extra)
                 ),
-                Mode::Url(prefix) => format!(
+                Mode::Url(prefix) | Mode::Part(prefix) => format!(
                     ": {prefix} + {} = {}",
                     grouped(data.value as i64),
                     grouped(after as i64)
                 ),
             };
+            let today = match before {
+                Some(before) => format!(
+                    " Today: {} {}.",
+                    grouped(before as i64),
+                    unit_word(constraint.unit)
+                ),
+                None => " Today: not known.".to_string(),
+            };
             arithmetic.push_str(&format!(
-                "{encoded}{step}. {} Today: {} {}.",
+                "{encoded}{step}. {}{today}",
                 comparison_text(constraint.operator, constraint.value, after),
-                grouped(before as i64),
-                unit_word(constraint.unit)
             ));
         } else {
             arithmetic.push_str(&format!(
@@ -348,6 +389,10 @@ fn object_finding(
             "The {} is placed in a URL; servers, proxies and clients limit URL length.",
             object_word(site.object)
         ),
+        Mode::Part(_) => format!(
+            "The {} is one part of a value whose whole length is limited ({where_}); a larger one leaves less room for the rest, or does not fit.",
+            object_word(site.object)
+        ),
     };
 
     Some(Finding {
@@ -355,7 +400,7 @@ fn object_finding(
         use_id: site.use_id.clone(),
         site: site.id.clone(),
         constraints: vec![constraint.id.clone()],
-        impact_class: if matches!(mode, Mode::Url(_)) {
+        impact_class: if matches!(mode, Mode::Url(_) | Mode::Part(_)) {
             "I4"
         } else {
             "I1"

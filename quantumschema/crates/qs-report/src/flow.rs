@@ -2,7 +2,7 @@
 
 use crate::{cell, evidence_text, header_line, some_ids, table, word, yes_no, Decisions};
 use qs_calc::{grouped, operator_word, unit_word};
-use qs_model::{Record, Site};
+use qs_model::{Record, Site, Stop};
 
 const HEADERS: &[&str] = &[
     "Site",
@@ -136,22 +136,7 @@ pub fn flow_map(record: &Record, decisions: &Decisions) -> String {
     }
 
     out.push_str("\n## Stops\n\n");
-    let rows: Vec<Vec<String>> = record
-        .stops
-        .iter()
-        .map(|s| {
-            vec![
-                s.id.clone(),
-                s.use_id.clone().unwrap_or_else(|| "-".to_string()),
-                s.location
-                    .as_ref()
-                    .map_or("-".to_string(), |l| format!("`{}`", l.display())),
-                word(&s.reason),
-                cell(&s.note),
-            ]
-        })
-        .collect();
-    out.push_str(&table(&["ID", "Use", "Location", "Reason", "Note"], &rows));
+    out.push_str(&stops_section(record));
 
     out.push_str("\n## Leads not tied to a cryptographic object\n\n");
     let rows: Vec<Vec<String>> = record
@@ -199,5 +184,83 @@ pub fn flow_map(record: &Record, decisions: &Decisions) -> String {
         "\nSign-off (assessor): {}\n",
         decisions.signoff.stage_3.line()
     ));
+    out
+}
+
+/// A stop's reason and the file it is in.
+type StopKey = (String, Option<String>);
+
+/// As many stops of one reason in one file as this are shown as one row.
+const STOPS_SHOWN_TOGETHER: usize = 4;
+
+/// The stops, with those that stand alone first. Many stops of one
+/// reason in one file are one row: on a schema of thirty migrations the
+/// indexed columns passed over would otherwise bury every other stop.
+/// None is dropped: the row gives every id, and the record has each one's
+/// own text.
+fn stops_section(record: &Record) -> String {
+    let key = |s: &Stop| (word(&s.reason), s.location.as_ref().map(|l| l.file.clone()));
+    let mut groups: Vec<(StopKey, Vec<&Stop>)> = Vec::new();
+    for stop in &record.stops {
+        let k = key(stop);
+        match groups.iter_mut().find(|(other, _)| *other == k) {
+            Some((_, members)) => members.push(stop),
+            None => groups.push((k, vec![stop])),
+        }
+    }
+    let together = |members: &Vec<&Stop>| {
+        members.len() >= STOPS_SHOWN_TOGETHER && members[0].location.is_some()
+    };
+    let row = |s: &Stop| {
+        vec![
+            s.id.clone(),
+            s.use_id.clone().unwrap_or_else(|| "-".to_string()),
+            s.location
+                .as_ref()
+                .map_or("-".to_string(), |l| format!("`{}`", l.display())),
+            word(&s.reason),
+            cell(&s.note),
+        ]
+    };
+    let mut rows: Vec<Vec<String>> = groups
+        .iter()
+        .filter(|(_, members)| !together(members))
+        .flat_map(|(_, members)| members.iter().map(|s| row(s)))
+        .collect();
+    let mut collapsed = 0;
+    for ((reason, file), members) in groups.iter().filter(|(_, m)| together(m)) {
+        collapsed += members.len();
+        let ids: Vec<&str> = members.iter().map(|s| s.id.as_str()).collect();
+        let uses: Vec<String> = {
+            let mut uses: Vec<String> = members.iter().filter_map(|s| s.use_id.clone()).collect();
+            uses.dedup();
+            uses
+        };
+        rows.push(vec![
+            ids.join(", "),
+            if uses.is_empty() {
+                "-".to_string()
+            } else {
+                uses.join(", ")
+            },
+            format!("`{}`", file.as_deref().unwrap_or("-")),
+            reason.clone(),
+            cell(&format!(
+                "{} stops for this reason in this file, each with its own text in the record. The first: {}",
+                members.len(),
+                members[0].note
+            )),
+        ]);
+    }
+    let mut out = String::new();
+    if collapsed > 0 {
+        out.push_str(&format!(
+            "{} stops in all. {} of them are shown together, one row for each file with {} or more stops for one reason; they come after the others. Every stop is in the record with its own text.\n\n",
+            record.stops.len(),
+            collapsed,
+            STOPS_SHOWN_TOGETHER
+        ));
+    }
+    out.push_str(&table(&["ID", "Use", "Location", "Reason", "Note"], &rows));
     out
 }

@@ -257,6 +257,18 @@ pub fn plants(parse: Option<&KnownType>) -> Vec<Plant> {
         Expect::Finding,
     ));
 
+    // A signed token under a length limit: nothing at the check says a
+    // signature is inside; the protocol table's row for the form does.
+    out.push(Plant::new(
+        "token-length-limit",
+        "A token whose length is checked against a limit and which is then split on '.' as a JWS in compact form",
+        "token_limit.rs",
+        "pub const MAX_PLANTED_TOKEN_LEN: usize = 8192;\n\npub fn planted_jwt(token: &str) -> bool {\n    if token.len() > MAX_PLANTED_TOKEN_LEN {\n        return false;\n    }\n    token.split('.').count() == 3\n}\n"
+            .to_string(),
+        "token.len() > MAX_PLANTED_TOKEN_LEN",
+        Expect::Finding,
+    ));
+
     out.push(Plant::new(
         "limit-constant",
         "A size limit as a named constant",
@@ -363,7 +375,7 @@ mod tests {
     #[test]
     fn every_plant_has_one_planted_line_and_a_unique_name_and_file() {
         let all = plants(Some(row()));
-        assert_eq!(all.len(), 25);
+        assert_eq!(all.len(), 26);
         for (index, plant) in all.iter().enumerate() {
             let hits = plant
                 .content
@@ -382,7 +394,7 @@ mod tests {
     #[test]
     fn without_a_library_row_the_cases_that_need_a_parse_are_left_out() {
         let all = plants(None);
-        assert_eq!(all.len(), 16);
+        assert_eq!(all.len(), 17);
         assert!(all.iter().all(|p| !p.name.starts_with("parse-")
             && !p.name.starts_with("field-")
             && !p.name.starts_with("list-")

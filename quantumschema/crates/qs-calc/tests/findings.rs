@@ -139,7 +139,7 @@ fn rows(finding: &qs_model::Finding) -> Vec<(i64, i64, i64, Option<bool>)> {
     finding
         .sizes
         .iter()
-        .map(|r| (r.before, r.after, r.margin, r.violated))
+        .map(|r| (r.before.unwrap(), r.after, r.margin, r.violated))
         .collect()
 }
 
@@ -540,7 +540,15 @@ fn a4_a_list_tied_to_its_limit_is_a_capacity_finding() {
     let rows: Vec<(&str, i64, i64, i64, Option<bool>)> = finding
         .sizes
         .iter()
-        .map(|r| (r.target.as_str(), r.before, r.after, r.margin, r.violated))
+        .map(|r| {
+            (
+                r.target.as_str(),
+                r.before.unwrap(),
+                r.after,
+                r.margin,
+                r.violated,
+            )
+        })
         .collect();
     assert_eq!(rows[0], ("ML-DSA-44", 73, 2_633, 96, None));
     assert_eq!(rows.len(), 3);
@@ -739,7 +747,10 @@ fn a_tied_list_is_counted_from_the_protocols_definition_where_the_system_has_no_
         .expect("a finding for the list");
     // The same figures as with the system's own parse sites.
     let first = &finding.sizes[0];
-    assert_eq!((first.before, first.after, first.margin), (73, 2_633, 96));
+    assert_eq!(
+        (first.before.unwrap(), first.after, first.margin),
+        (73, 2_633, 96)
+    );
     assert!(finding.assumptions.iter().any(|a| a
         == "The size today (32 bytes, x-only key) is what the protocol defines, read in NIP-01, line 20. No library parse in the system shows what size it accepts"));
     assert_eq!(finding.status, Status::Conditional);
@@ -747,4 +758,119 @@ fn a_tied_list_is_counted_from_the_protocols_definition_where_the_system_has_no_
         .stops
         .iter()
         .any(|s| s.note.contains("the size of an entry today is not known")));
+}
+
+/// A signature that is one part of a value whose whole length is checked:
+/// a signed token of three parts under a limit of 8,192 characters.
+mod part_of_a_limited_value {
+    use super::*;
+
+    fn token(limit: u64) -> (Vec<Site>, Vec<Constraint>) {
+        let mut part = site(
+            "S-1",
+            Object::Signature,
+            Action::Validate,
+            Encoding::Base64Url,
+        );
+        part.use_id = None;
+        part.basis = Some("A length check and a split on '.' in one function".into());
+        part.multiplicity.overhead_per_entry = Some(2);
+        part.enclosing = Some("a token under token_len_limit".into());
+        let mut bound = stated(
+            "C-1",
+            "S-1",
+            limit,
+            ConstraintSource::Code,
+            "src/config.rs",
+            7,
+        );
+        bound.unit = Unit::Characters;
+        (vec![part], vec![bound])
+    }
+
+    #[test]
+    fn the_signature_and_the_separators_are_counted_and_today_is_not_known() {
+        let (sites, constraints) = token(8_192);
+        let outcome = build_findings(&sites, &constraints, &target());
+        let f = &outcome.findings[0];
+        let rows: Vec<_> = f
+            .sizes
+            .iter()
+            .map(|r| (r.target.as_str(), r.before, r.after, r.margin, r.violated))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("ML-DSA-44", None, 3_229, 4_963, Some(false)),
+                ("ML-DSA-65", None, 4_414, 3_778, Some(false)),
+                ("ML-DSA-87", None, 6_172, 2_020, Some(false)),
+            ]
+        );
+        assert_eq!(f.status, Status::Conditional);
+        assert_eq!(f.impact_class, "I4");
+        assert!(
+            f.arithmetic.contains(
+                "ML-DSA-44 signature 2,420 bytes in base64url without padding = 3,227 characters: 2 + 3,227 = 3,229."
+            ),
+            "{}",
+            f.arithmetic
+        );
+        assert!(
+            f.arithmetic.contains("Today: not known."),
+            "{}",
+            f.arithmetic
+        );
+        assert!(f
+            .assumptions
+            .iter()
+            .any(|a| a.contains("room left for the other parts")));
+        assert!(f
+            .assumptions
+            .iter()
+            .any(|a| a.contains("chosen when the system runs")));
+        // The value is checked in one place and its limit defined in another.
+        assert_eq!(f.lines_to_read.len(), 2);
+    }
+
+    #[test]
+    fn a_limit_the_signature_alone_exceeds_is_violated() {
+        let (sites, constraints) = token(4_096);
+        let outcome = build_findings(&sites, &constraints, &target());
+        let violated: Vec<_> = outcome.findings[0]
+            .sizes
+            .iter()
+            .map(|r| (r.margin, r.violated))
+            .collect();
+        assert_eq!(
+            violated,
+            [(867, Some(false)), (-318, Some(true)), (-2_076, Some(true))]
+        );
+    }
+
+    /// A size parsed elsewhere in the system is not lent to the token.
+    #[test]
+    fn a_signature_parsed_elsewhere_does_not_give_the_size_today() {
+        let (mut sites, mut constraints) = token(8_192);
+        let (other_sites, other_constraints) = parses();
+        // The relay's two parse sites, renumbered after the token's.
+        for mut s in other_sites {
+            let renamed = format!("S-{}", sites.len() + 1);
+            for c in other_constraints.iter().filter(|c| c.site == s.id) {
+                let mut c = c.clone();
+                c.id = format!("C-{}", constraints.len() + 1);
+                c.site = renamed.clone();
+                constraints.push(c);
+            }
+            s.id = renamed;
+            sites.push(s);
+        }
+        // Without the rule, the parsed signature would be the reference.
+        assert!(qs_calc::references(&sites, &constraints)
+            .iter()
+            .any(|r| r.object == Object::Signature));
+        let outcome = build_findings(&sites, &constraints, &target());
+        let f = outcome.findings.iter().find(|f| f.site == "S-1").unwrap();
+        assert!(f.sizes.iter().all(|r| r.before.is_none()));
+        assert!(!f.assumptions.iter().any(|a| a.contains("taken to be")));
+    }
 }

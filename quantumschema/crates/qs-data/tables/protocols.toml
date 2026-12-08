@@ -9,7 +9,7 @@
 # verified = true means the row was read in the source named, by the
 # assistant that wrote the engine. No second person has checked it.
 
-version = "draft-4-2026-12-08"
+version = "draft-5-2026-12-08"
 
 [[protocol]]
 id = "nostr/event"
@@ -102,3 +102,23 @@ around = "{\"names\":{}}"
 longer = "A real name is longer than one character, and the optional relays object repeats every key with a list of URLs"
 verified = true
 source = "NIP-05, nostr-protocol/nips at commit 7b2b4633a305db26e8356bb5454a6c190ad6083e, 05.md line 11 (the URL), line 13 (names maps names to hex public keys) and lines 30 to 36 (example) (sha256 of the file 6eee88e6848aafc825995d8a85ab648c0195eb267af8e6c8540e4e8b2d10f450)"
+
+# A value that carries a signature as one of several parts joined by a
+# separator. Nothing in the code that checks such a value's length says
+# that a signature is inside it; the format does.
+[[token]]
+id = "jose/jws-compact"
+name = "JSON Web Signature in compact form"
+separator = "."
+parts = 3
+# Which part is the object, counted from 0, and how it is encoded.
+object_part = 2
+object = "signature"
+encoding = "base64url"
+# A value split on "." is taken to be one only if a name near it says so:
+# the value's own name, the function's, or a type parsed in the function.
+# A host name is also split on dots and also has a length limit.
+named_by = ["jwt", "jws", "token"]
+longer = "The header and the payload are not counted: what is left under the limit after the signature and the two separators is the room they have"
+verified = true
+source = "RFC 7515, rfc-editor.org rfc7515.txt (sha256 ecbf84674118e62526511c1237e1deaa86aada86d25b247623a2a7e04ae62e40): section 2, lines 286 to 291 (base64url: the URL-safe alphabet with all trailing '=' omitted) and section 7.1, lines 1036 to 1043 (header, payload and signature, each base64url, joined by '.')"

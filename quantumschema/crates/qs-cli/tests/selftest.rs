@@ -22,9 +22,9 @@ fn found(test: &qs_cli::SelfTest, name: &str) -> bool {
 }
 
 #[test]
-fn all_twenty_five_cases_are_planted_in_a_system_that_uses_a_known_library() {
+fn all_twenty_six_cases_are_planted_in_a_system_that_uses_a_known_library() {
     let test = run();
-    assert_eq!(test.results.len(), 25);
+    assert_eq!(test.results.len(), 26);
     assert!(test.not_planted.is_empty());
 }
 
@@ -93,7 +93,7 @@ fn a_planted_protocol_list_is_found_and_tied_to_its_limit_in_three_forms() {
 fn the_miss_rate_counts_the_misses_and_is_self_graded() {
     let test = run();
     let rate = test.miss_rate();
-    assert_eq!(rate.planted, 25);
+    assert_eq!(rate.planted, 26);
     assert_eq!(rate.missed as usize, test.missed().len());
     assert_eq!(rate.missed, 2);
     assert!(rate.self_graded);
@@ -139,7 +139,7 @@ fn the_result_goes_into_the_coverage_statement_and_the_record_stays_valid() {
     let tool = &record.coverage.tools[0];
     assert_eq!(tool.miss_rate, Some(test.miss_rate()));
     let last = tool.blind_spots.last().unwrap();
-    assert!(last.starts_with("Missed in the self-test on this system (2 of 25 planted cases):"));
+    assert!(last.starts_with("Missed in the self-test on this system (2 of 26 planted cases):"));
     assert!(last.contains("in a column named author"));
     assert_eq!(qs_model::validate(&record), Vec::<String>::new());
     // Nothing planted reaches the record of the system itself.
@@ -182,4 +182,10 @@ fn protocol_cases_are_found_in_a_system_with_no_known_library() {
     ] {
         assert!(found(&test, name), "{name}");
     }
+}
+
+#[test]
+fn a_planted_token_under_a_length_limit_is_found() {
+    let test = run();
+    assert!(found(&test, "token-length-limit"));
 }

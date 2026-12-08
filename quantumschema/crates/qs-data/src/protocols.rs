@@ -140,6 +140,44 @@ impl Document {
     }
 }
 
+/// A value made of parts joined by a separator, one of which is a
+/// cryptographic object.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenForm {
+    pub id: String,
+    pub name: String,
+    pub separator: String,
+    pub parts: usize,
+    /// The part that is the object, counted from 0.
+    pub object_part: usize,
+    pub object: Object,
+    pub encoding: Encoding,
+    /// Words one of which must appear in a name near the value before a
+    /// value split on the separator is taken to be this form.
+    pub named_by: Vec<String>,
+    #[serde(default)]
+    pub longer: Option<String>,
+    pub verified: bool,
+    pub source: String,
+}
+
+impl TokenForm {
+    /// Characters the form adds between its parts.
+    pub fn separators(&self) -> u64 {
+        (self.parts.saturating_sub(1) * self.separator.chars().count()) as u64
+    }
+
+    /// The word of `named_by` found in `name`, if any.
+    pub fn named_in(&self, name: &str) -> Option<&str> {
+        let words = crate::words(name);
+        self.named_by
+            .iter()
+            .find(|wanted| words.iter().any(|w| w == *wanted))
+            .map(String::as_str)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProtocolTable {
@@ -148,6 +186,8 @@ pub struct ProtocolTable {
     pub protocols: Vec<Protocol>,
     #[serde(rename = "document", default)]
     pub documents: Vec<Document>,
+    #[serde(rename = "token", default)]
+    pub tokens: Vec<TokenForm>,
 }
 
 impl ProtocolTable {
@@ -296,5 +336,31 @@ mod tests {
                 assert!(table.protocols.iter().any(|p| &p.id == named), "{named}");
             }
         }
+    }
+
+    #[test]
+    fn the_compact_jws_row() {
+        let table = protocols();
+        let jws = table
+            .tokens
+            .iter()
+            .find(|t| t.id == "jose/jws-compact")
+            .unwrap();
+        assert_eq!(
+            (jws.separator.as_str(), jws.parts, jws.object_part),
+            (".", 3, 2)
+        );
+        assert_eq!(
+            (jws.object, jws.encoding),
+            (Object::Signature, Encoding::Base64Url)
+        );
+        assert_eq!(jws.separators(), 2);
+        assert!(jws.verified && jws.source.contains("RFC 7515"));
+        // A name says so, in any of the usual spellings; a host does not.
+        assert_eq!(jws.named_in("validate_jwt"), Some("jwt"));
+        assert_eq!(jws.named_in("JwtHeader"), Some("jwt"));
+        assert_eq!(jws.named_in("accessToken"), Some("token"));
+        assert_eq!(jws.named_in("hostname"), None);
+        assert_eq!(jws.named_in("tokenizer"), None);
     }
 }

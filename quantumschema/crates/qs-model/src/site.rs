@@ -44,6 +44,10 @@ pub enum Encoding {
     Raw,
     Hex,
     Base64,
+    /// Base64 with the URL-safe alphabet and no padding, as JOSE uses it
+    /// (RFC 7515, section 2). Written `base64url`.
+    #[serde(rename = "base64url")]
+    Base64Url,
     Base32,
     Bech32,
     Pem,

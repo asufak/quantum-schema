@@ -31,7 +31,10 @@ pub enum RemediatingParty {
 pub struct SizeRow {
     pub target: String,
     pub constraint: String,
-    pub before: i64,
+    /// Size today. `None`, written `null`, when it is not known: the
+    /// algorithm in use is chosen at run time, or nothing in the system
+    /// shows what it accepts. Not known is not zero.
+    pub before: Option<i64>,
     pub after: i64,
     pub unit: Unit,
     /// Limit minus new size; negative when violated. For capacity

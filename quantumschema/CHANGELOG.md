@@ -30,7 +30,17 @@
 - On the pilot system acceptance tests **A7 and A9 are now findings**: an a tag's value in the index on `tag.value` is 2,640 bytes at its shortest with ML-DSA-44, 64 under the limit, and over it with ML-DSA-65; 398 names fit under the NIP-05 cap. The SQLite code is followed too. 79 sites, 24 findings (4 provisional, 17 conditional, 3 contradictory), 13 stops.
 - The code does not look at which tag it is storing and the engine does not evaluate conditions around a use: sites made from a tag's value say that whether that kind of value reaches the line was not checked.
 - Not done, each recorded as an issue: results of functions, a second comparison step, types of locals (#58, and `event.delegated_by` in #24); an index entry of several columns (#71); a document's limit defined outside the function that fetches it (#73).
-- **Self-test: 25 cases planted, 2 missed** (0.1: 12 planted, 5 missed). Read this with care: most cases now found were fixed because the self-test showed them, so the figure says the engine handles those forms, not that it misses two forms in twenty-five in general. It is still self-graded. Cases written by someone else would be a fairer measure (#41).
+- **Second system.** The engine was run on rauthy, an OpenID Connect provider it was not built against. The account, with what it still does not do there, is in `docs/pilot-2-rauthy.md`. First run: one finding, a false lead. What follows in this list up to the self-test came from that run.
+- **A length limit on a signed token is tied to the signature inside it.** A function that compares a value's length with a limit and splits the same value on `.` handles a JWS in compact form, if a name there says so (protocol table, read in RFC 7515). The finding counts the signature in base64url and the two separators; what is left is the room for header and claims. Always conditional. New encoding `base64url`. The size today in a size row can be `null`, not known: a record written by this version may not read in a tool that expects a number there.
+- **Cargo workspaces.** Member manifests are found from the workspace's patterns and read; inherited dependencies are resolved. All members are taken to be built, and the coverage note says so.
+- The system is named after its root package, or by `--name`; it was named after its directory.
+- A limit whose name states a unit (`upload_limit_mb`) is counted in bytes, and the finding says which reading was taken.
+- Where the system has no library parse for a protocol's keys, the size today comes from the protocol table and the finding says so.
+- `CREATE TABLE … AS SELECT` is no longer reported as a definition that could not be read.
+- Thirteen package rows added. The coverage statement now says the package table is a closed list: a cryptographic package outside it is not seen and leaves no trace.
+- In the flow map, four or more stops for one reason in one file are one row that gives every id. The record still holds each stop.
+- Not done: a column named for a key that holds something else (#94); packages reached only through other packages stay "built: unknown"; no hand-made ground truth exists for the second system, so no share of impacts found can be given for it.
+- **Self-test: 26 cases planted, 2 missed** (0.1: 12 planted, 5 missed). Read this with care: most cases now found were fixed because the self-test showed them, so the figure says the engine handles those forms, not that it misses two forms in twenty-six in general. On the second system, before any fix, 6 of 16 were missed. It is still self-graded. Cases written by someone else would be a fairer measure (#41).
 
 ## 0.1.0 (2026-12-08)
 

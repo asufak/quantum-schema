@@ -61,6 +61,8 @@ cargo build --release
 
 Fill in `decisions.toml`, then run `render` to write the documents again. `render` refuses decisions made about another revision, or about a use, finding or assumption the record does not have.
 
+The system is named after the package in its root `Cargo.toml`; `--name <name>` sets it, and is needed for a workspace whose root has no package. In a workspace the members' manifests are read and all members are taken to be built.
+
 `check` exits 0 if the record is well-formed and adds up, 1 if not, 2 if it cannot be read. `selftest` prints which planted cases were found; `assess` runs it too unless `--no-selftest` is given.
 
 ## Use from an assistant

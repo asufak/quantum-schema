@@ -248,7 +248,7 @@ pub fn capacity_finding(
         sizes.push(SizeRow {
             target: name.to_string(),
             constraint: constraint.id.clone(),
-            before: (cost.object_today + cost.overhead) as i64,
+            before: Some((cost.object_today + cost.overhead) as i64),
             after: (*object + cost.overhead) as i64,
             unit: crate::unit_of(site.encoding),
             margin: fits as i64,

@@ -57,15 +57,21 @@ fn findings_table(record: &Record, decisions: &Decisions) -> String {
         // For a list under a limit the row gives the cost of one entry
         // and, in place of a margin, how many entries fit.
         let capacity = site.is_some_and(|s| s.multiplicity.collection.is_some());
+        let unknown = || "not known".to_string();
         for row in &f.sizes {
             let (before, after, margin) = if capacity {
                 (
-                    format!("{} per entry", grouped(row.before)),
+                    row.before
+                        .map_or(unknown(), |b| format!("{} per entry", grouped(b))),
                     format!("{} per entry", grouped(row.after)),
                     format!("{} fit", grouped(row.margin)),
                 )
             } else {
-                (grouped(row.before), grouped(row.after), signed(row.margin))
+                (
+                    row.before.map_or(unknown(), grouped),
+                    grouped(row.after),
+                    signed(row.margin),
+                )
             };
             rows.push(fixed(
                 row.target.clone(),
