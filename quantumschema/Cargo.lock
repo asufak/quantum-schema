@@ -225,6 +225,7 @@ version = "0.0.1"
 dependencies = [
  "clap",
  "qs-data",
+ "qs-inventory",
  "qs-ledger",
  "qs-model",
  "serde_json",

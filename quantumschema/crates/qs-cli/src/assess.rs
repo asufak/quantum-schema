@@ -1,6 +1,6 @@
 //! `quantumschema assess`: examine a system and write its record.
 
-use crate::RECORD_FILE;
+use crate::{inventory_dependencies, RECORD_FILE};
 use qs_data::{classical_sizes, default_limits, pq_sizes};
 use qs_ledger::{git_revision, sha256_hex, LedgerBuilder};
 use qs_model::{
@@ -36,8 +36,9 @@ pub const ASSET_SOURCES: &[&str] = &[
 
 /// Examines the system at `root` and returns its record.
 pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
-    let builder =
+    let mut builder =
         LedgerBuilder::scan(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
+    let inventory = inventory_dependencies(&mut builder);
 
     let ledger = builder.finish();
     let system = describe_system(root, &ledger);
@@ -53,10 +54,17 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
 
     let asset_sources = ASSET_SOURCES
         .iter()
-        .map(|source| AssetSource {
-            source: source.to_string(),
-            state: SourceState::NotExamined,
-            note: "Not examined by this version of the engine".to_string(),
+        .map(|source| match (&inventory.note, *source) {
+            (Some(note), "Dependencies") => AssetSource {
+                source: source.to_string(),
+                state: SourceState::Examined,
+                note: note.clone(),
+            },
+            _ => AssetSource {
+                source: source.to_string(),
+                state: SourceState::NotExamined,
+                note: "Not examined by this version of the engine".to_string(),
+            },
         })
         .collect();
 
@@ -80,13 +88,13 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
         target,
         static_only: true,
         ledger,
-        uses: Vec::new(),
+        uses: inventory.uses,
         sites: Vec::new(),
         constraints: Vec::new(),
         findings: Vec::new(),
         leads: Vec::new(),
         incidental: Vec::new(),
-        stops: Vec::new(),
+        stops: inventory.stops,
         impact_classes,
         coverage: Coverage {
             asset_sources,
@@ -96,13 +104,15 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
                 name: TOOL_NAME.to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
                 blind_spots: vec![
-                    "Builds the file ledger only; reads no file for cryptography".to_string(),
+                    "Reads the manifest and lock file at the root only; other manifests, and dependencies of other languages, are not read".to_string(),
+                    "What a package does comes from a built-in table; the package's own source is not read".to_string(),
+                    "Source code is not examined".to_string(),
                 ],
                 miss_rate: None,
             }],
             completeness: Completeness {
                 estimate: "Not estimated".to_string(),
-                basis: "This version lists and hashes files and examines none".to_string(),
+                basis: "This version inventories dependencies and examines nothing else".to_string(),
             },
         },
     })

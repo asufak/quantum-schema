@@ -9,3 +9,6 @@ pub use target::*;
 
 mod assess;
 pub use assess::*;
+
+mod inventory;
+pub use inventory::*;
