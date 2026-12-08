@@ -157,6 +157,32 @@ const STOP_REASONS: &[&str] = &[
     "not_attempted",
 ];
 
+const OBJECTS: &[&str] = &[
+    "public_key",
+    "private_key",
+    "signature",
+    "ciphertext",
+    "key_share",
+    "shared_secret",
+    "certificate",
+    "container",
+];
+
+const ACTIONS: &[&str] = &[
+    "create",
+    "parse",
+    "validate",
+    "transport",
+    "store",
+    "index",
+    "retrieve",
+    "verify",
+    "log",
+    "queue",
+    "cache",
+    "embed",
+];
+
 /// All tools, in the order `tools/list` gives them.
 pub(crate) fn all() -> Vec<Tool> {
     vec![Tool {
@@ -210,6 +236,21 @@ pub(crate) fn all() -> Vec<Tool> {
             },
             required: &[],
             run: list_stops,
+        },
+        
+Tool {
+            name: "list_sites",
+            description: "The places where a key, signature or other cryptographic object is created, parsed, stored, indexed, sent or logged, or where a limit on one is set. Each has its object, action, encoding, location and the basis on which it was found: by a library call, by tracing a value, by the protocol table, or by a name alone. Filter by file, object or action.",
+            properties: || {
+                json!({
+                    "file": { "type": "string", "description": "Only sites in this file. The path as the record gives it." },
+                    "object": { "type": "string", "enum": OBJECTS, "description": "Only sites for this kind of object." },
+                    "action": { "type": "string", "enum": ACTIONS, "description": "Only sites where this is done to the object." },
+                    "limit": LIMIT.clone(),
+                })
+            },
+            required: &[],
+            run: list_sites,
         },
         
 // More tools go above this line.
@@ -390,4 +431,40 @@ fn list_stops(record: &Record, arguments: &Map<String, Value>) -> Outcome {
     let mut result = cut("stops", entries, limit);
     result["by_reason"] = json!(by_reason);
     Ok(result)
+}
+
+fn list_sites(record: &Record, arguments: &Map<String, Value>) -> Outcome {
+    let file = text(arguments, "file")?;
+    let object = word(arguments, "object", OBJECTS)?;
+    let action = word(arguments, "action", ACTIONS)?;
+    let limit = limit(arguments)?;
+    let entries = record
+        .sites
+        .iter()
+        .filter(|site| file.is_none_or(|f| site.location.file == f))
+        .filter(|site| object.is_none_or(|o| written(&site.object) == o))
+        .filter(|site| action.is_none_or(|a| written(&site.action) == a))
+        .map(|site| {
+            let findings: Vec<&str> = record
+                .findings
+                .iter()
+                .filter(|f| f.site == site.id)
+                .map(|f| f.id.as_str())
+                .collect();
+            json!({
+                "id": site.id,
+                "object": site.object,
+                "action": site.action,
+                "encoding": site.encoding,
+                "subject": site.subject,
+                "location": site.location.display(),
+                "enclosing": site.enclosing,
+                "basis": site.basis,
+                "use": site.use_id,
+                "constraints": record.constraints.iter().filter(|c| c.site == site.id).count(),
+                "findings": findings,
+            })
+        })
+        .collect();
+    Ok(cut("sites", entries, limit))
 }

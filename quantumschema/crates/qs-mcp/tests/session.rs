@@ -341,3 +341,117 @@ fn stops_are_listed_with_their_reasons() {
     let refused = call(&server, "list_stops", json!({"reason": "lazy"})).unwrap_err();
     assert!(refused.contains("must be one of"), "{refused}");
 }
+
+#[test]
+fn sites_are_listed_with_their_basis_and_findings() {
+    let server = server();
+    let record = server.record();
+    let sites = call(&server, "list_sites", json!({})).unwrap();
+    assert_eq!(ids(&sites, "sites"), ["S-1", "S-2", "S-3"]);
+    assert_eq!(sites["sites"][2]["findings"], json!(["F-3"]));
+    assert_eq!(sites["sites"][2]["constraints"], 1);
+    for (shown, site) in sites["sites"].as_array().unwrap().iter().zip(&record.sites) {
+        assert_eq!(shown["object"], serde_json::to_value(site.object).unwrap());
+        assert_eq!(shown["location"], site.location.display());
+    }
+    let by = |arguments: Value| ids(&call(&server, "list_sites", arguments).unwrap(), "sites");
+    assert_eq!(
+        by(json!({"file": "src/repo/postgres_migration.rs"})),
+        ["S-3"]
+    );
+    let index = serde_json::to_value(record.sites[2].action).unwrap();
+    assert_eq!(by(json!({"action": index})), ["S-3"]);
+    assert!(by(json!({"object": "certificate"})).is_empty());
+    let refused = call(&server, "list_sites", json!({"object": "password"})).unwrap_err();
+    assert!(refused.contains("must be one of"), "{refused}");
+}
+
+/// The words a filter accepts are the words the model writes. If the
+/// model gains a value, this fails until the tool's list has it.
+#[test]
+fn the_filter_words_are_the_models_words() {
+    use qs_model::{Action, Object, Status, StopReason};
+    let server = server();
+    let tools = listed(&server);
+    let words = |tool: &str, argument: &str| -> Vec<Value> {
+        let tool = tools.iter().find(|t| t["name"] == tool).unwrap();
+        tool["inputSchema"]["properties"][argument]["enum"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let model = |values: Vec<Value>| values;
+    assert_eq!(
+        words("list_findings", "status"),
+        model(
+            [
+                Status::Provisional,
+                Status::Conditional,
+                Status::Unresolved,
+                Status::Contradictory,
+                Status::NoImpactFoundProvisional
+            ]
+            .iter()
+            .map(|v| serde_json::to_value(v).unwrap())
+            .collect()
+        )
+    );
+    assert_eq!(
+        words("list_stops", "reason"),
+        model(
+            [
+                StopReason::Boundary,
+                StopReason::ExternalParty,
+                StopReason::OpaqueComponent,
+                StopReason::RunTimeChoice,
+                StopReason::UnsupportedForm,
+                StopReason::GenericContainer,
+                StopReason::EffortLimit,
+                StopReason::NotAttempted
+            ]
+            .iter()
+            .map(|v| serde_json::to_value(v).unwrap())
+            .collect()
+        )
+    );
+    assert_eq!(
+        words("list_sites", "object"),
+        model(
+            [
+                Object::PublicKey,
+                Object::PrivateKey,
+                Object::Signature,
+                Object::Ciphertext,
+                Object::KeyShare,
+                Object::SharedSecret,
+                Object::Certificate,
+                Object::Container
+            ]
+            .iter()
+            .map(|v| serde_json::to_value(v).unwrap())
+            .collect()
+        )
+    );
+    assert_eq!(
+        words("list_sites", "action"),
+        model(
+            [
+                Action::Create,
+                Action::Parse,
+                Action::Validate,
+                Action::Transport,
+                Action::Store,
+                Action::Index,
+                Action::Retrieve,
+                Action::Verify,
+                Action::Log,
+                Action::Queue,
+                Action::Cache,
+                Action::Embed
+            ]
+            .iter()
+            .map(|v| serde_json::to_value(v).unwrap())
+            .collect()
+        )
+    );
+}
