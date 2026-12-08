@@ -312,6 +312,28 @@ mod configuration {
     }
 
     #[test]
+    fn a_limit_named_in_megabytes_is_counted_in_bytes_and_says_how() {
+        let record = record();
+        let line = line_above("config.toml", "PLANT:config-megabytes");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "config.toml" && s.location.line_start == line)
+            .expect("a site in config.toml");
+        let c = record
+            .constraints
+            .iter()
+            .find(|c| c.site == site.id)
+            .unwrap();
+        assert_eq!((c.value, c.unit), (2_000_000, qs_model::Unit::Bytes));
+        let basis = site.basis.as_deref().unwrap();
+        assert!(
+            basis.ends_with("Its name gives the unit as megabytes: 2 is counted as 2000000 bytes, the smaller of two readings; by the other it is 2097152 bytes"),
+            "{basis}"
+        );
+    }
+
+    #[test]
     fn settings_that_are_not_size_limits_are_left_alone() {
         let record = record();
         let line = line_above("config.toml", "NEAR:config-not-a-size");
