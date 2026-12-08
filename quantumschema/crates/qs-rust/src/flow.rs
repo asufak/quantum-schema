@@ -14,7 +14,7 @@
 //! the function, whatever the scope. A list and its entries are not told
 //! apart. What is not understood is left out, never guessed.
 
-use crate::refs::macro_arguments;
+use crate::refs::{macro_arguments, macro_blocks};
 use crate::structs::innermost;
 use crate::ParsedFile;
 use quote::ToTokens;
@@ -814,6 +814,12 @@ impl<'ast> Visit<'ast> for FlowCollector {
             for argument in &arguments {
                 self.visit_expr(argument);
             }
+        } else {
+            // A body that is not a list of expressions: `tokio::select!`
+            // and the like. The blocks inside it are read as code.
+            for block in macro_blocks(mac) {
+                self.visit_block(&block);
+            }
         }
     }
 }
@@ -1174,5 +1180,20 @@ fn handle(m: String, settings: &Settings) {
             (&Origin::Param(0), &Origin::Param(2), ">")
         );
         assert!(f.length_checks[0].within.is_empty());
+    }
+
+    #[test]
+    fn code_inside_a_macro_that_is_not_a_list_of_expressions_is_read() {
+        let source = "async fn serve(settings: &Settings, mut stream: Stream) {\n    loop {\n        tokio::select! {\n            _ = shutdown.recv() => { break; },\n            next = stream.next() => {\n                let msg = match next {\n                    Some(Ok(Message::Text(m))) => {\n                        convert_to_msg(&m, settings.limits.max_event_bytes)\n                    },\n                    _ => continue,\n                };\n            },\n        }\n    }\n}\n";
+        let f = &ParsedFile::parse(source).unwrap().functions()[0];
+        assert_eq!(f.calls.len(), 1);
+        assert_eq!(
+            (f.calls[0].callee.as_str(), f.calls[0].line),
+            ("convert_to_msg", 8)
+        );
+        assert_eq!(
+            f.calls[0].arguments[1],
+            Some(Origin::Named("max_event_bytes".to_string()))
+        );
     }
 }
