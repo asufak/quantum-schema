@@ -119,7 +119,7 @@ fn what_a_package_provides_is_a_cryptographic_asset_with_where_it_was_read() {
     record.uses.push(other);
 
     let bom = cyclonedx(&record);
-    let assets = of_type(&bom, "cryptographic-asset");
+    let assets = algorithms(&bom);
     assert_eq!(assets.len(), 1);
     let asset = assets[0];
     let first = &record.uses[0];
@@ -178,7 +178,7 @@ fn the_primitive_is_named_only_where_the_role_names_one() {
     for (role, expected) in cases {
         record.uses[0].role = role;
         let bom = cyclonedx(&record);
-        let asset = of_type(&bom, "cryptographic-asset")[0];
+        let asset = algorithms(&bom)[0];
         assert_eq!(
             asset["cryptoProperties"]["algorithmProperties"]["primitive"],
             expected
@@ -195,12 +195,12 @@ fn capable_or_observed_is_given_only_where_the_record_says() {
     let mut record = record();
     record.uses[0].evidence.capable_or_observed = Some(qs_model::CapableOrObserved::Capable);
     let bom = cyclonedx(&record);
-    let asset = of_type(&bom, "cryptographic-asset")[0];
+    let asset = algorithms(&bom)[0];
     assert_eq!(value_of(asset, "capable-or-observed"), ["capable"]);
 
     record.uses[0].evidence.capable_or_observed = None;
     let bom = cyclonedx(&record);
-    let asset = of_type(&bom, "cryptographic-asset")[0];
+    let asset = algorithms(&bom)[0];
     assert!(value_of(asset, "capable-or-observed").is_empty());
     // No property anywhere has an empty value.
     for component in bom["components"].as_array().unwrap() {
@@ -208,4 +208,91 @@ fn capable_or_observed_is_given_only_where_the_record_says() {
             assert!(!p["value"].as_str().unwrap().is_empty(), "{p}");
         }
     }
+}
+
+fn algorithms(bom: &Value) -> Vec<&Value> {
+    of_type(bom, "cryptographic-asset")
+        .into_iter()
+        .filter(|c| c["bom-ref"].as_str().unwrap().starts_with("algorithm:"))
+        .collect()
+}
+
+fn materials(bom: &Value) -> Vec<&Value> {
+    of_type(bom, "cryptographic-asset")
+        .into_iter()
+        .filter(|c| c["bom-ref"].as_str().unwrap().starts_with("material:"))
+        .collect()
+}
+
+#[test]
+fn keys_and_signatures_are_assets_with_every_site_as_an_occurrence() {
+    use qs_model::Object;
+    let mut record = record();
+    for site in &mut record.sites {
+        site.object = Object::PublicKey;
+        site.subject = None;
+    }
+    record.sites[0].subject = Some("Event.pubkey".to_string());
+    record.sites[1].object = Object::Signature;
+    let bom = cyclonedx(&record);
+    let found = materials(&bom);
+    let names: Vec<&str> = found.iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        ["public key", "public key Event.pubkey", "signature"]
+    );
+    let key = found[1];
+    assert_eq!(key["bom-ref"], "material:public_key:Event.pubkey");
+    assert_eq!(
+        key["cryptoProperties"]["assetType"],
+        "related-crypto-material"
+    );
+    assert_eq!(
+        key["cryptoProperties"]["relatedCryptoMaterialProperties"]["type"],
+        "public-key"
+    );
+    let site = &record.sites[0];
+    let occurrence = &key["evidence"]["occurrences"][0];
+    assert_eq!(occurrence["location"], site.location.file.as_str());
+    assert_eq!(occurrence["line"], site.location.line_start);
+    assert!(occurrence["additionalContext"]
+        .as_str()
+        .unwrap()
+        .starts_with("S-1: "));
+    // No size is given: what a key measures is in the record's findings.
+    assert!(key["cryptoProperties"]["relatedCryptoMaterialProperties"]
+        .get("size")
+        .is_none());
+    assert_eq!(
+        found[2]["cryptoProperties"]["relatedCryptoMaterialProperties"]["type"],
+        "signature"
+    );
+}
+
+#[test]
+fn a_container_is_not_material_and_a_certificate_is_its_own_kind() {
+    use qs_model::Object;
+    let mut record = record();
+    for site in &mut record.sites {
+        site.object = Object::Container;
+        site.subject = None;
+    }
+    assert!(materials(&cyclonedx(&record)).is_empty());
+    record.sites[0].object = Object::Certificate;
+    let bom = cyclonedx(&record);
+    let found = materials(&bom);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0]["cryptoProperties"],
+        json!({"assetType": "certificate"})
+    );
+    // The counts say what stayed in the record.
+    assert_eq!(
+        value_of(&bom["metadata"], "sites"),
+        [record.sites.len().to_string().as_str()]
+    );
+    assert_eq!(
+        value_of(&bom["metadata"], "findings"),
+        [record.findings.len().to_string().as_str()]
+    );
 }

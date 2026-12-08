@@ -11,7 +11,7 @@
 //!   of the packages that bring one in, without versions; they are given
 //!   as a property, not as edges that would look exact.
 
-use qs_model::{Built, Record, Role, Use};
+use qs_model::{Built, Object, Record, Role, Site, Use};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -176,10 +176,91 @@ fn provides(record: &Record) -> Vec<Value> {
         .collect()
 }
 
+/// The format's word for a kind of object. `None` for a container: a
+/// message or record that may carry keys is not itself cryptographic
+/// material, and is left to the record.
+fn material(object: Object) -> Option<(&'static str, &'static str)> {
+    Some(match object {
+        Object::PublicKey => ("related-crypto-material", "public-key"),
+        Object::PrivateKey => ("related-crypto-material", "private-key"),
+        Object::Signature => ("related-crypto-material", "signature"),
+        Object::Ciphertext => ("related-crypto-material", "ciphertext"),
+        Object::SharedSecret => ("related-crypto-material", "shared-secret"),
+        // The format has no word for a key share.
+        Object::KeyShare => ("related-crypto-material", "other"),
+        Object::Certificate => ("certificate", ""),
+        Object::Container => return None,
+    })
+}
+
+/// Keys, signatures and the like, one asset per kind of object and per
+/// field or column that holds it, with every place the record has a
+/// site for it. A site says where the object is parsed, stored, indexed
+/// or sent; the limits and findings stay in the record.
+fn materials(record: &Record) -> Vec<Value> {
+    let mut groups: BTreeMap<(String, String), Vec<&Site>> = BTreeMap::new();
+    for site in &record.sites {
+        if material(site.object).is_some() {
+            let subject = site.subject.clone().unwrap_or_default();
+            groups
+                .entry((word(&site.object), subject))
+                .or_default()
+                .push(site);
+        }
+    }
+    groups
+        .into_iter()
+        .filter_map(|((object, subject), sites)| {
+            let (asset_type, kind) = material(sites[0].object)?;
+            let named = !subject.is_empty();
+            let occurrences: Vec<Value> = sites
+                .iter()
+                .map(|site| {
+                    json!({
+                        "location": site.location.file,
+                        "line": site.location.line_start,
+                        "additionalContext": format!(
+                            "{}: {}, {}",
+                            site.id,
+                            word(&site.action),
+                            word(&site.encoding)
+                        ),
+                    })
+                })
+                .collect();
+            let mut properties = vec![property("object", object.as_str())];
+            if named {
+                properties.push(property("subject", subject.as_str()));
+            }
+            let mut crypto = json!({ "assetType": asset_type });
+            if asset_type == "related-crypto-material" {
+                crypto["relatedCryptoMaterialProperties"] = json!({ "type": kind });
+            }
+            Some(json!({
+                "type": "cryptographic-asset",
+                "bom-ref": if named {
+                    format!("material:{object}:{subject}")
+                } else {
+                    format!("material:{object}")
+                },
+                "name": if named {
+                    format!("{} {subject}", object.replace('_', " "))
+                } else {
+                    object.replace('_', " ")
+                },
+                "cryptoProperties": crypto,
+                "evidence": { "occurrences": occurrences },
+                "properties": properties,
+            }))
+        })
+        .collect()
+}
+
 /// The record's inventory as a CycloneDX document.
 pub fn cyclonedx(record: &Record) -> Value {
     let mut components = libraries(record);
     components.extend(algorithms(record));
+    components.extend(materials(record));
     json!({
         "bomFormat": "CycloneDX",
         "specVersion": CYCLONEDX_VERSION,
@@ -204,6 +285,10 @@ pub fn cyclonedx(record: &Record) -> Value {
                 property("static-only", record.static_only.to_string()),
                 property("completeness", record.coverage.completeness.estimate.as_str()),
                 property("completeness-basis", record.coverage.completeness.basis.as_str()),
+                // What the document leaves in the record.
+                property("sites", record.sites.len().to_string()),
+                property("findings", record.findings.len().to_string()),
+                property("stops", record.stops.len().to_string()),
             ],
         },
         "components": components,
