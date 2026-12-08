@@ -151,3 +151,45 @@ mod flow_map {
         );
     }
 }
+
+mod priorities {
+    use super::*;
+    use qs_report::priorities;
+
+    #[test]
+    fn with_nothing_decided_every_use_is_listed_as_undecided() {
+        let record = example();
+        let text = priorities(&record, &blank());
+        assert!(text.contains(&format!(
+            "{} of {} uses have no class or no disposition",
+            record.uses.len(),
+            record.uses.len()
+        )));
+        assert!(text.contains("Sign-off stage 4 (system owner): not yet signed"));
+    }
+
+    #[test]
+    fn decisions_are_shown_and_gaps_in_them_named() {
+        let text = priorities(&example(), &filled());
+        assert!(
+            text.contains("| high | Events are stored indefinitely | high |"),
+            "{text}"
+        );
+        assert!(text.contains("| await | ML-DSA-44 (candidate) |"));
+        assert!(text.contains("watcher **not decided**"));
+        assert!(text.contains("- U-1: await needs watcher, review date, approval"));
+    }
+
+    #[test]
+    fn each_use_has_one_row_in_each_register() {
+        let record = example();
+        let text = priorities(&record, &filled());
+        for u in &record.uses {
+            let rows = text
+                .lines()
+                .filter(|l| l.starts_with(&format!("| {} |", u.id)))
+                .count();
+            assert_eq!(rows, 2, "{}", u.id);
+        }
+    }
+}

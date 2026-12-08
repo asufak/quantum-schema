@@ -27,3 +27,6 @@ pub use inventory::*;
 
 mod flow;
 pub use flow::*;
+
+mod priority;
+pub use priority::*;
