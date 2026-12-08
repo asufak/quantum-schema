@@ -236,6 +236,7 @@ dependencies = [
  "qs-data",
  "qs-inventory",
  "qs-ledger",
+ "qs-mcp",
  "qs-model",
  "qs-report",
  "qs-rust",
