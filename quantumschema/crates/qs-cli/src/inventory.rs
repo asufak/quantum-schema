@@ -164,6 +164,58 @@ pub fn inventory_dependencies(builder: &mut LedgerBuilder) -> Inventory {
         }
     };
 
+    // A workspace: what is built is decided in the members' manifests.
+    let mut member_count = 0;
+    let manifest = match manifest.workspace.clone() {
+        None => manifest,
+        Some(workspace) => {
+            let suffix = format!("/{MANIFEST_FILE}");
+            let mut members = Vec::new();
+            let mut pattern_unknown = false;
+            for path in builder.paths() {
+                let Some(dir) = path.strip_suffix(&suffix) else {
+                    continue;
+                };
+                match workspace.has_member(dir) {
+                    Some(true) => {}
+                    Some(false) => continue,
+                    None => {
+                        pattern_unknown = true;
+                        continue;
+                    }
+                }
+                match read_text(builder, &path).map(|text| parse_manifest(&text)) {
+                    Some(Ok(member)) => {
+                        builder.mark(&path, Examined::ReadFull, None);
+                        members.push((path, member));
+                    }
+                    Some(Err(error)) => stop(
+                        &mut inventory,
+                        StopReason::UnsupportedForm,
+                        format!("{path}: {error}; its dependencies were not read"),
+                    ),
+                    None => stop(
+                        &mut inventory,
+                        StopReason::UnsupportedForm,
+                        format!("{path} could not be read as text; its dependencies were not read"),
+                    ),
+                }
+            }
+            if pattern_unknown {
+                stop(
+                    &mut inventory,
+                    StopReason::UnsupportedForm,
+                    format!(
+                        "The workspace in {MANIFEST_FILE} names its members with a pattern this version does not read ({}); the members' manifests were not read, and whether packages are built is unknown",
+                        workspace.members.join(", ")
+                    ),
+                );
+            }
+            member_count = members.len();
+            manifest.with_members(members)
+        }
+    };
+
     let direct_labels: Vec<String> = lock
         .roots()
         .iter()
@@ -208,7 +260,12 @@ pub fn inventory_dependencies(builder: &mut LedgerBuilder) -> Inventory {
         });
     }
     inventory.note = Some(format!(
-        "{MANIFEST_FILE} and {LOCK_FILE} read in full: {} packages locked, {} perform cryptography according to table {} (unverified); built status uses table {} (unverified)",
+        "{MANIFEST_FILE} and {LOCK_FILE} read in full{}: {} packages locked, {} perform cryptography according to table {} (unverified); built status uses table {} (unverified)",
+        match member_count {
+            0 => String::new(),
+            1 => ", with the manifest of 1 workspace member".to_string(),
+            n => format!(", with the manifests of {n} workspace members; all members are taken to be built"),
+        },
         lock.packages.len(),
         inventory.uses.len(),
         crypto_packages().version,
