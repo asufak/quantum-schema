@@ -181,7 +181,12 @@ fn object_finding(
     }
 
     if let Some(basis) = &site.basis {
-        assumptions.push(format!("Found by name and not traced. {basis}"));
+        // A site tied to a use was reached by tracing; its basis says how.
+        if site.use_id.is_some() {
+            assumptions.push(format!("How the site was found. {basis}"));
+        } else {
+            assumptions.push(format!("Found by name and not traced. {basis}"));
+        }
     }
     if let (true, Some(r)) = (borrowed_encoding || borrowed_size, reference) {
         let mut what = Vec::new();
