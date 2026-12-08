@@ -269,3 +269,54 @@ fn a_filter_that_cannot_be_applied_is_refused_not_dropped() {
     assert!(refused(json!({"limit": "ten"})).contains("from 1 to 200"));
     assert!(refused(json!({"severity": "high"})).contains("has no argument severity"));
 }
+
+#[test]
+fn a_finding_is_explained_with_all_it_rests_on() {
+    let server = server();
+    let record = server.record();
+    let explained = call(&server, "explain_finding", json!({"id": "F-3"})).unwrap();
+    let finding = record.findings.iter().find(|f| f.id == "F-3").unwrap();
+    // The finding itself is the record's, unchanged.
+    assert_eq!(explained["finding"], serde_json::to_value(finding).unwrap());
+    assert!(explained["finding"]["arithmetic"]
+        .as_str()
+        .unwrap()
+        .contains("2,640"));
+    assert_eq!(
+        explained["finding"]["assumptions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    assert!(explained["status_meaning"]
+        .as_str()
+        .unwrap()
+        .starts_with("Conditional:"));
+    assert_eq!(explained["site"]["id"], "S-3");
+    assert_eq!(explained["constraints"][0]["id"], "C-4");
+    assert_eq!(explained["constraints"][0]["value"], 2704);
+    assert_eq!(explained["impact_class"]["class"], "I1");
+    assert_eq!(explained["stops_in_the_same_file"], json!([]));
+
+    // F-2 lists both sides of its contradiction; F-1 has a stop in its file.
+    let two = call(&server, "explain_finding", json!({"id": "F-2"})).unwrap();
+    assert_eq!(two["constraints"].as_array().unwrap().len(), 2);
+    assert!(two["status_meaning"]
+        .as_str()
+        .unwrap()
+        .contains("Both sides"));
+    let one = call(&server, "explain_finding", json!({"id": "F-1"})).unwrap();
+    assert_eq!(one["stops_in_the_same_file"][0]["id"], "T-1");
+}
+
+#[test]
+fn a_finding_that_is_not_there() {
+    let server = server();
+    let missing = call(&server, "explain_finding", json!({"id": "F-99"})).unwrap_err();
+    assert!(missing.contains("no finding F-99"), "{missing}");
+    let unnamed = call(&server, "explain_finding", json!({})).unwrap_err();
+    assert!(unnamed.contains("needs the argument id"), "{unnamed}");
+    let wrong = call(&server, "explain_finding", json!({"id": 3})).unwrap_err();
+    assert!(wrong.contains("must be text"), "{wrong}");
+}

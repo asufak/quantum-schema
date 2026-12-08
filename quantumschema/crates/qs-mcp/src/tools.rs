@@ -176,7 +176,18 @@ pub(crate) fn all() -> Vec<Tool> {
             required: &[],
             run: list_findings,
         },
-    // More tools go above this line.
+    Tool {
+            name: "explain_finding",
+            description: "Everything the record holds about one finding, so that it can be explained and checked: the sizes before and after for each target, the arithmetic written out, the status and what that status means, each assumption, the lines a person must read, the site and how it was found, each constraint with where its value comes from, and the stops recorded in the same file. Take the id from list_findings.",
+            properties: || {
+                json!({
+                    "id": { "type": "string", "description": "The finding's id, for example F-3." },
+                })
+            },
+            required: &["id"],
+            run: explain_finding,
+        },
+        // More tools go above this line.
     ]
 }
 
@@ -262,4 +273,64 @@ fn list_findings(record: &Record, arguments: &Map<String, Value>) -> Outcome {
         })
         .collect();
     Ok(cut("findings", entries, limit))
+}
+
+/// What a status says about a finding, in the method's terms (PQ-Trace
+/// 4.2). Given with each explanation so that a status is not read as a
+/// grade of severity, which it is not.
+fn status_meaning(status: qs_model::Status) -> &'static str {
+    use qs_model::Status::*;
+    match status {
+        Provisional => "Provisional: everything it rests on was read in the system at a stated line. It awaits a reader: it becomes established only when a person other than the engine has read the lines listed and agrees.",
+        Conditional => "Conditional: it rests on at least one thing that was not read in the system, such as a default taken from a table or a value found by its name. Each is listed under assumptions; the finding holds only if they do.",
+        Unresolved => "Unresolved: something it needs is missing. The finding says what.",
+        Contradictory => "Contradictory: the things it rests on disagree. Both sides are listed; which one holds was not decided.",
+        NoImpactFoundProvisional => "No impact found (provisional): the engine found nothing the new sizes break here. This is not a statement about security, and it awaits a reader.",
+    }
+}
+
+fn explain_finding(record: &Record, arguments: &Map<String, Value>) -> Outcome {
+    let id = text(arguments, "id")?.unwrap_or_default();
+    let Some(finding) = record.findings.iter().find(|f| f.id == id) else {
+        return Err(format!(
+            "no finding {id} in this record; it holds {} finding(s), listed by list_findings",
+            record.findings.len()
+        ));
+    };
+    let site = record.sites.iter().find(|s| s.id == finding.site);
+    let found_use = finding
+        .use_id
+        .as_ref()
+        .and_then(|id| record.uses.iter().find(|u| &u.id == id));
+    let constraints: Vec<_> = finding
+        .constraints
+        .iter()
+        .filter_map(|id| record.constraints.iter().find(|c| &c.id == id))
+        .collect();
+    let class = record
+        .impact_classes
+        .iter()
+        .find(|c| c.class == finding.impact_class);
+    // Stops in the file of the site: what was not followed there bears
+    // on how far the finding can be relied on.
+    let stops: Vec<_> = record
+        .stops
+        .iter()
+        .filter(|stop| {
+            site.is_some_and(|s| {
+                stop.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == s.location.file)
+            })
+        })
+        .collect();
+    Ok(json!({
+        "finding": finding,
+        "status_meaning": status_meaning(finding.status),
+        "site": site,
+        "use": found_use,
+        "constraints": constraints,
+        "impact_class": class,
+        "stops_in_the_same_file": stops,
+    }))
 }
