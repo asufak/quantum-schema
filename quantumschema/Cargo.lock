@@ -220,6 +220,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "qs-calc"
+version = "0.0.1"
+dependencies = [
+ "qs-data",
+ "qs-model",
+]
+
+[[package]]
 name = "qs-cli"
 version = "0.0.1"
 dependencies = [
