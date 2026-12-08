@@ -122,6 +122,7 @@ pub fn assess(root: &Path, target: Target) -> Result<Record, String> {
                 default_limits: default_limits().version.clone(),
                 known_types: known_types().version.clone(),
                 protocols: Some(qs_data::protocols().version.clone()),
+                library_limits: Some(qs_data::library_limits().version.clone()),
             },
         },
         system,

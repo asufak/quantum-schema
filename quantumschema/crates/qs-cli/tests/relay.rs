@@ -715,4 +715,8 @@ fn the_record_names_the_version_of_the_protocol_table() {
         record.tool.data_tables.protocols.as_deref(),
         Some(qs_data::protocols().version.as_str())
     );
+    assert_eq!(
+        record.tool.data_tables.library_limits.as_deref(),
+        Some(qs_data::library_limits().version.as_str())
+    );
 }

@@ -24,6 +24,8 @@ pub struct DataTables {
     /// Absent in records written before the protocol table existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocols: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_limits: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
