@@ -59,47 +59,43 @@ fn dep_ref(text: &str) -> DepRef {
     }
 }
 
+/// An entry while its lines are still being read.
+#[derive(Default)]
+struct Pending {
+    name: Option<String>,
+    version: Option<String>,
+    source: Option<String>,
+    dependencies: Vec<DepRef>,
+    line_start: u32,
+}
+
+impl Pending {
+    fn finish(self, line_end: u32) -> Result<LockPackage, String> {
+        let line_start = self.line_start;
+        let name = self
+            .name
+            .ok_or_else(|| format!("Cargo.lock line {line_start}: package with no name"))?;
+        let version = self
+            .version
+            .ok_or_else(|| format!("Cargo.lock line {line_start}: {name} has no version"))?;
+        Ok(LockPackage {
+            name,
+            version,
+            source: self.source,
+            dependencies: self.dependencies,
+            line_start,
+            line_end,
+        })
+    }
+}
+
 pub fn parse_lock(text: &str) -> Result<LockFile, String> {
     let mut format = None;
     let mut packages: Vec<LockPackage> = Vec::new();
-    // (name, version, source, deps, first line)
-    let mut current: Option<(
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Vec<DepRef>,
-        u32,
-    )> = None;
+    let mut current: Option<Pending> = None;
     let mut in_dependencies = false;
     let mut in_other_table = false;
     let mut last_content_line = 0u32;
-
-    let mut finish = |entry: Option<(
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Vec<DepRef>,
-        u32,
-    )>,
-                      end: u32,
-                      packages: &mut Vec<LockPackage>|
-     -> Result<(), String> {
-        if let Some((name, version, source, dependencies, line_start)) = entry {
-            let name =
-                name.ok_or_else(|| format!("Cargo.lock line {line_start}: package with no name"))?;
-            let version = version
-                .ok_or_else(|| format!("Cargo.lock line {line_start}: {name} has no version"))?;
-            packages.push(LockPackage {
-                name,
-                version,
-                source,
-                dependencies,
-                line_start,
-                line_end: end,
-            });
-        }
-        Ok(())
-    };
 
     for (index, raw) in text.lines().enumerate() {
         let number = index as u32 + 1;
@@ -111,21 +107,28 @@ pub fn parse_lock(text: &str) -> Result<LockFile, String> {
             if line == "]" {
                 in_dependencies = false;
             } else if let Some(entry) = current.as_mut() {
-                entry.3.push(dep_ref(&quoted(line, number)?));
+                entry.dependencies.push(dep_ref(&quoted(line, number)?));
             }
             last_content_line = number;
             continue;
         }
         if line == "[[package]]" {
-            finish(current.take(), last_content_line, &mut packages)?;
-            current = Some((None, None, None, Vec::new(), number));
+            if let Some(entry) = current.take() {
+                packages.push(entry.finish(last_content_line)?);
+            }
+            current = Some(Pending {
+                line_start: number,
+                ..Pending::default()
+            });
             in_other_table = false;
             last_content_line = number;
             continue;
         }
         if line.starts_with('[') {
             // [metadata] and [[patch.unused]] hold nothing the inventory uses.
-            finish(current.take(), last_content_line, &mut packages)?;
+            if let Some(entry) = current.take() {
+                packages.push(entry.finish(last_content_line)?);
+            }
             in_other_table = true;
             continue;
         }
@@ -144,9 +147,9 @@ pub fn parse_lock(text: &str) -> Result<LockFile, String> {
             }
             Some(entry) => {
                 match key {
-                    "name" => entry.0 = Some(quoted(value, number)?),
-                    "version" => entry.1 = Some(quoted(value, number)?),
-                    "source" => entry.2 = Some(quoted(value, number)?),
+                    "name" => entry.name = Some(quoted(value, number)?),
+                    "version" => entry.version = Some(quoted(value, number)?),
+                    "source" => entry.source = Some(quoted(value, number)?),
                     "dependencies" if value == "[" => in_dependencies = true,
                     "dependencies" => {
                         let inner = value
@@ -156,7 +159,7 @@ pub fn parse_lock(text: &str) -> Result<LockFile, String> {
                                 format!("Cargo.lock line {number}: bad dependency list")
                             })?;
                         for item in inner.split(',').map(str::trim).filter(|i| !i.is_empty()) {
-                            entry.3.push(dep_ref(&quoted(item, number)?));
+                            entry.dependencies.push(dep_ref(&quoted(item, number)?));
                         }
                     }
                     "checksum" | "replace" => {}
@@ -171,7 +174,9 @@ pub fn parse_lock(text: &str) -> Result<LockFile, String> {
     if in_dependencies {
         return Err("Cargo.lock ends inside a dependency list".to_string());
     }
-    finish(current.take(), last_content_line, &mut packages)?;
+    if let Some(entry) = current.take() {
+        packages.push(entry.finish(last_content_line)?);
+    }
     Ok(LockFile { format, packages })
 }
 
