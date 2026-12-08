@@ -10,3 +10,6 @@ pub use token::*;
 
 mod sql;
 pub use sql::{read_tables, Column, Key, KeyKind, Table};
+
+mod index;
+pub use index::*;
