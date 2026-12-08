@@ -1,0 +1,16 @@
+# Sample configuration for the made-up relay.
+
+[limits]
+# Limit the maximum size of an EVENT message. Defaults to 128 KB.
+#max_event_bytes = 131072
+# PLANT:config-limit is the line above.
+
+# Only in configuration, with no counterpart in code:
+max_upload_bytes = 4096
+# PLANT:config-only is the line above.
+
+messages_per_sec = 5
+# NEAR:config-not-a-size is the line above.
+
+[network]
+port = 8080

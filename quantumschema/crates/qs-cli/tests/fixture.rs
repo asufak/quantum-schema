@@ -1,0 +1,517 @@
+//! Every detector against the made-up system in `tests/fixtures/limits`:
+//! each planted case must be found and no near-miss reported.
+
+use qs_cli::{assess, resolve_target};
+use qs_model::{validate, Record};
+use std::fs;
+use std::path::PathBuf;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/limits")
+}
+
+fn record() -> Record {
+    let record = assess(&root(), resolve_target("ML-DSA-44", &[]).unwrap()).unwrap();
+    assert_eq!(validate(&record), Vec::<String>::new());
+    record
+}
+
+/// The line carrying a marker such as `PLANT:sig-parse`, counted from 1.
+fn line_of(file: &str, marker: &str) -> u32 {
+    let text = fs::read_to_string(root().join(file)).unwrap();
+    let hits: Vec<usize> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            l.split_whitespace()
+                .any(|w| w.trim_end_matches("-->") == marker)
+        })
+        .map(|(i, _)| i + 1)
+        .collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "marker {marker} must appear exactly once in {file}"
+    );
+    hits[0] as u32
+}
+
+/// The line just above the comment that carries a marker. Used where the
+/// marked line cannot hold a comment of its own.
+fn line_above(file: &str, marker: &str) -> u32 {
+    line_of(file, marker) - 1
+}
+
+/// The constraints on the site at a marked line.
+fn constraints_at<'a>(
+    record: &'a Record,
+    file: &str,
+    marker: &str,
+) -> Vec<&'a qs_model::Constraint> {
+    let line = line_of(file, marker);
+    let sites: Vec<&str> = record
+        .sites
+        .iter()
+        .filter(|s| {
+            s.location.file == file && s.location.line_start <= line && line <= s.location.line_end
+        })
+        .map(|s| s.id.as_str())
+        .collect();
+    assert!(!sites.is_empty(), "no site at {file}:{line} ({marker})");
+    record
+        .constraints
+        .iter()
+        .filter(|c| sites.contains(&c.site.as_str()))
+        .collect()
+}
+
+fn no_site_at(record: &Record, file: &str, marker: &str) {
+    let line = line_of(file, marker);
+    assert!(
+        !record
+            .sites
+            .iter()
+            .any(|s| s.location.file == file && s.location.line_start == line),
+        "{marker}: a near-miss at {file}:{line} was reported as a site"
+    );
+}
+
+mod fixed_size_parses {
+    use super::*;
+    use qs_model::{ConstraintKind, ConstraintSource, Object, Operator, Unit};
+
+    const FILE: &str = "src/verify.rs";
+
+    #[test]
+    fn the_signature_parse_is_a_site_with_a_fixed_size() {
+        let record = record();
+        let found = constraints_at(&record, FILE, "PLANT:sig-parse");
+        assert_eq!(found.len(), 1);
+        let c = found[0];
+        assert_eq!(
+            (c.operator, c.value, c.unit),
+            (Operator::Exactly, 128, Unit::Characters)
+        );
+        assert_eq!(c.kind, ConstraintKind::Fixed);
+        assert_eq!(c.source, ConstraintSource::KnownTypesTable);
+        assert_eq!(
+            c.table_row.as_deref(),
+            Some("secp256k1/schnorr::Signature/from_str")
+        );
+        assert_eq!(c.table_row_verified, Some(false));
+    }
+
+    #[test]
+    fn the_key_parse_is_tied_to_the_use_of_the_library() {
+        let record = record();
+        assert_eq!(
+            constraints_at(&record, FILE, "PLANT:key-parse")[0].value,
+            64
+        );
+        let line = line_of(FILE, "PLANT:key-parse");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.line_start == line)
+            .unwrap();
+        assert_eq!(site.object, Object::PublicKey);
+        let use_id = site.use_id.as_deref().expect("tied to a use");
+        let owner = record.uses.iter().find(|u| u.id == use_id).unwrap();
+        assert_eq!(owner.package.name, "secp256k1");
+    }
+
+    #[test]
+    fn unwrap_directly_on_a_parse_is_incidental_and_still_a_site() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:sig-unwrap");
+        assert_eq!(constraints_at(&record, FILE, "PLANT:sig-unwrap").len(), 1);
+        let hits: Vec<_> = record
+            .incidental
+            .iter()
+            .filter(|x| x.location.line_start == line)
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].description.starts_with("unwrap() directly on"));
+        assert_eq!(
+            record.coverage.incidental_count,
+            record.incidental.len() as u64
+        );
+    }
+
+    #[test]
+    fn an_unwrap_further_along_is_not_incidental() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:sig-parse-handled");
+        assert_eq!(
+            constraints_at(&record, FILE, "PLANT:sig-parse-handled").len(),
+            1
+        );
+        assert!(!record
+            .incidental
+            .iter()
+            .any(|x| x.location.line_start == line));
+    }
+
+    #[test]
+    fn other_from_str_calls_are_not_sites() {
+        let record = record();
+        no_site_at(&record, FILE, "NEAR:other-from-str");
+        no_site_at(&record, FILE, "NEAR:local-type");
+    }
+}
+
+mod length_leads {
+    use super::*;
+
+    const FILE: &str = "src/verify.rs";
+
+    #[test]
+    fn a_check_against_a_classical_size_is_a_lead_and_not_a_site() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:len-64");
+        let leads: Vec<_> = record
+            .leads
+            .iter()
+            .filter(|l| l.location.line_start == line)
+            .collect();
+        assert_eq!(leads.len(), 1);
+        assert_eq!(leads[0].value, 64);
+        assert!(leads[0].note.contains("hex of 32 bytes"));
+        assert!(leads[0].note.contains("raw 64 bytes"));
+        assert!(leads[0].note.contains("Not tied to a key or signature"));
+        no_site_at(&record, FILE, "PLANT:len-64");
+    }
+
+    #[test]
+    fn other_numbers_and_comparisons_without_a_number_are_not_leads() {
+        let record = record();
+        for marker in ["NEAR:len-3", "NEAR:len-no-number"] {
+            let line = line_of(FILE, marker);
+            assert!(
+                !record.leads.iter().any(|l| l.location.line_start == line),
+                "{marker}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lead_never_becomes_a_finding_on_its_own() {
+        assert!(record().findings.is_empty());
+    }
+}
+
+mod size_limits {
+    use super::*;
+    use qs_model::{ConstraintSource, Object, Operator, Unit};
+
+    const FILE: &str = "src/config.rs";
+
+    #[test]
+    fn a_default_written_as_a_shift_is_evaluated() {
+        let record = record();
+        let found = constraints_at(&record, FILE, "PLANT:code-limit");
+        let code: Vec<_> = found
+            .iter()
+            .filter(|c| c.source == ConstraintSource::Code)
+            .collect();
+        assert_eq!(code.len(), 1);
+        assert_eq!(
+            (code[0].operator, code[0].value, code[0].unit),
+            (Operator::AtMost, 262_144, Unit::Bytes)
+        );
+        assert!(code[0].location.is_some());
+    }
+
+    #[test]
+    fn a_limit_is_a_container_tied_to_no_use_and_says_why() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:code-limit");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == FILE && s.location.line_start == line)
+            .unwrap();
+        assert_eq!(site.object, Object::Container);
+        assert_eq!(site.use_id, None);
+        assert!(site.basis.as_deref().unwrap().contains("max_event_bytes"));
+    }
+
+    #[test]
+    fn a_constant_inside_a_function_is_found() {
+        let record = record();
+        assert_eq!(
+            constraints_at(&record, FILE, "PLANT:const-limit")[0].value,
+            1_048_576
+        );
+    }
+
+    #[test]
+    fn numbers_that_are_not_size_limits_are_left_alone() {
+        let record = record();
+        for marker in [
+            "NEAR:not-a-size",
+            "NEAR:no-bound-word",
+            "NEAR:zero-means-unlimited",
+            "NEAR:const-not-a-limit",
+        ] {
+            no_site_at(&record, FILE, marker);
+        }
+    }
+}
+
+mod configuration {
+    use super::*;
+    use qs_model::ConstraintSource;
+
+    #[test]
+    fn a_commented_default_joins_the_site_the_code_gave_the_setting() {
+        let record = record();
+        let on_code_site = constraints_at(&record, "src/config.rs", "PLANT:code-limit");
+        let values: Vec<(u64, ConstraintSource)> =
+            on_code_site.iter().map(|c| (c.value, c.source)).collect();
+        assert_eq!(
+            values,
+            [
+                (262_144, ConstraintSource::Code),
+                (131_072, ConstraintSource::Documentation)
+            ]
+        );
+        let documented = on_code_site[1].location.as_ref().unwrap();
+        assert_eq!(documented.file, "config.toml");
+        assert_eq!(
+            documented.line_start,
+            line_above("config.toml", "PLANT:config-limit")
+        );
+    }
+
+    #[test]
+    fn a_setting_with_no_counterpart_in_code_gets_its_own_site() {
+        let record = record();
+        let line = line_above("config.toml", "PLANT:config-only");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == "config.toml" && s.location.line_start == line)
+            .expect("a site in config.toml");
+        let c = record
+            .constraints
+            .iter()
+            .find(|c| c.site == site.id)
+            .unwrap();
+        assert_eq!((c.value, c.source), (4096, ConstraintSource::Config));
+    }
+
+    #[test]
+    fn settings_that_are_not_size_limits_are_left_alone() {
+        let record = record();
+        let line = line_above("config.toml", "NEAR:config-not-a-size");
+        assert!(!record.constraints.iter().any(|c| {
+            c.location
+                .as_ref()
+                .is_some_and(|l| l.file == "config.toml" && l.line_start == line)
+        }));
+    }
+
+    #[test]
+    fn the_build_manifest_is_not_read_as_configuration() {
+        assert!(!qs_cli::is_configuration("Cargo.toml"));
+        assert!(!qs_cli::is_configuration("sub/rustfmt.toml"));
+        assert!(qs_cli::is_configuration("config.toml"));
+        assert!(qs_cli::is_configuration("deploy/.env"));
+    }
+}
+
+mod sql {
+    use super::*;
+    use qs_model::{Action, ConstraintSource, Encoding, Object, StopReason, Unit};
+
+    const PG: &str = "src/store_postgres.rs";
+    const LITE: &str = "src/store_sqlite.rs";
+    const FILE: &str = "migrations/postgres/001_delegation.sql";
+
+    fn site_at<'a>(record: &'a Record, file: &str, marker: &str) -> &'a qs_model::Site {
+        let line = line_of(file, marker);
+        record
+            .sites
+            .iter()
+            .find(|s| {
+                s.location.file == file
+                    && s.location.line_start <= line
+                    && line <= s.location.line_end
+            })
+            .unwrap_or_else(|| panic!("no site at {file}:{line} ({marker})"))
+    }
+
+    #[test]
+    fn a_text_primary_key_on_postgresql_meets_the_index_entry_limit() {
+        let record = record();
+        let site = site_at(&record, PG, "PLANT:pg-primary-key");
+        assert_eq!(
+            (site.object, site.action),
+            (Object::PublicKey, Action::Index)
+        );
+        assert_eq!(
+            site.enclosing.as_deref(),
+            Some("primary key of table account")
+        );
+        assert_eq!(site.encoding, Encoding::Unknown);
+        assert_eq!(site.use_id, None);
+        assert!(site.basis.as_deref().unwrap().contains("by its name"));
+        // From the column to the constraint that makes it a key.
+        assert_eq!(site.location.line_end - site.location.line_start, 2);
+        let found = constraints_at(&record, PG, "PLANT:pg-primary-key");
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].value, found[0].unit), (2704, Unit::Bytes));
+        assert_eq!(found[0].source, ConstraintSource::DefaultLimitsTable);
+        assert_eq!(
+            found[0].table_row.as_deref(),
+            Some("postgresql/btree_index_entry")
+        );
+        assert_eq!(found[0].table_row_verified, Some(false));
+    }
+
+    #[test]
+    fn an_index_on_a_binary_key_column_is_raw() {
+        let record = record();
+        let site = site_at(&record, PG, "PLANT:pg-index");
+        assert_eq!(site.encoding, Encoding::Raw);
+        assert_eq!(constraints_at(&record, PG, "PLANT:pg-index").len(), 1);
+    }
+
+    #[test]
+    fn a_hash_index_is_a_site_without_the_btree_limit() {
+        let record = record();
+        assert_eq!(
+            site_at(&record, PG, "PLANT:pg-hash-index").object,
+            Object::Signature
+        );
+        assert!(constraints_at(&record, PG, "PLANT:pg-hash-index").is_empty());
+    }
+
+    #[test]
+    fn sqlite_keys_are_sites_with_no_index_limit() {
+        let record = record();
+        for marker in ["PLANT:sqlite-primary-key", "PLANT:sqlite-index"] {
+            site_at(&record, LITE, marker);
+            assert!(constraints_at(&record, LITE, marker).is_empty(), "{marker}");
+        }
+    }
+
+    #[test]
+    fn a_declared_length_in_a_sql_file_is_a_constraint() {
+        let record = record();
+        let key: Vec<_> = constraints_at(&record, FILE, "PLANT:sql-file-length")
+            .into_iter()
+            .filter(|c| c.source == ConstraintSource::Schema)
+            .collect();
+        assert_eq!((key[0].value, key[0].unit), (64, Unit::Characters));
+        let sig = constraints_at(&record, FILE, "PLANT:sql-file-sig-length");
+        assert_eq!(sig[0].value, 128);
+        no_site_at(&record, FILE, "NEAR:sql-file-length-not-a-key");
+    }
+
+    #[test]
+    fn a_unique_index_in_a_sql_file_gets_the_limit() {
+        let record = record();
+        let site = site_at(&record, FILE, "PLANT:sql-file-unique");
+        assert!(site
+            .enclosing
+            .as_deref()
+            .unwrap()
+            .starts_with("unique index delegation_key_idx"));
+        assert_eq!(
+            constraints_at(&record, FILE, "PLANT:sql-file-unique")[0].value,
+            2704
+        );
+    }
+
+    #[test]
+    fn columns_not_named_for_a_key_and_plain_queries_are_left_alone() {
+        let record = record();
+        no_site_at(&record, PG, "NEAR:pg-index-not-a-key");
+        no_site_at(&record, PG, "NEAR:query-not-a-definition");
+    }
+
+    #[test]
+    fn a_definition_that_cannot_be_read_is_a_stop() {
+        let record = record();
+        let line = line_of(LITE, "PLANT:sql-unread");
+        let stop = record
+            .stops
+            .iter()
+            .find(|s| {
+                s.location
+                    .as_ref()
+                    .is_some_and(|l| l.file == LITE && l.line_start == line)
+            })
+            .expect("a stop at the unreadable definition");
+        assert_eq!(stop.reason, StopReason::UnsupportedForm);
+    }
+}
+
+mod test_code {
+    use super::*;
+
+    const FILE: &str = "src/config.rs";
+
+    #[test]
+    fn values_and_parses_in_test_code_are_not_the_systems() {
+        let record = record();
+        no_site_at(&record, FILE, "NEAR:test-value");
+        no_site_at(&record, FILE, "NEAR:test-parse");
+        // The real default keeps exactly its two bounds.
+        assert_eq!(constraints_at(&record, FILE, "PLANT:code-limit").len(), 2);
+    }
+
+    #[test]
+    fn whole_directories_of_tests_are_recognised() {
+        assert!(qs_cli::is_test_path("tests/conn.rs"));
+        assert!(qs_cli::is_test_path("crates/a/tests/it.rs"));
+        assert!(!qs_cli::is_test_path("src/attestation.rs"));
+    }
+}
+
+mod urls {
+    use super::*;
+    use qs_model::{Action, Object};
+
+    const FILE: &str = "src/pages.rs";
+
+    #[test]
+    fn a_key_in_a_query_string_is_a_site_inside_a_long_literal() {
+        let record = record();
+        let line = line_of(FILE, "PLANT:url-key");
+        let site = record
+            .sites
+            .iter()
+            .find(|s| s.location.file == FILE && s.location.line_start == line)
+            .expect("a site on the line of the link, not on the line the literal starts");
+        assert_eq!(
+            (site.object, site.action),
+            (Object::PublicKey, Action::Embed)
+        );
+        assert_eq!(
+            site.enclosing.as_deref(),
+            Some("URL query string: /account?pubkey={}")
+        );
+    }
+
+    #[test]
+    fn it_carries_the_strictest_and_the_most_permissive_common_limit() {
+        let record = record();
+        let found = constraints_at(&record, FILE, "PLANT:url-key");
+        let rows: Vec<(&str, u64)> = found
+            .iter()
+            .map(|c| (c.table_row.as_deref().unwrap(), c.value))
+            .collect();
+        assert_eq!(rows, [("http/url-low", 2000), ("http/url-high", 8000)]);
+        assert!(found.iter().all(|c| c.table_row_verified == Some(false)));
+    }
+
+    #[test]
+    fn other_parameters_and_text_that_is_not_a_url_are_left_alone() {
+        let record = record();
+        no_site_at(&record, FILE, "NEAR:url-not-a-key");
+        no_site_at(&record, FILE, "NEAR:not-a-url");
+    }
+}

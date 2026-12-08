@@ -4,7 +4,10 @@
 use qs_data::{crypto_packages, feature_gates};
 use qs_inventory::{crypto_dependencies, parse_lock, parse_manifest, Manifest};
 use qs_ledger::{locate, LedgerBuilder};
-use qs_model::{Evidence, Examined, Negotiated, Package, Side, Stop, StopReason, Use};
+use qs_model::{
+    Constraint, Evidence, Examined, Incidental, Lead, Location, Negotiated, Package, Side, Site,
+    Stop, StopReason, Use,
+};
 
 pub const LOCK_FILE: &str = "Cargo.lock";
 pub const MANIFEST_FILE: &str = "Cargo.toml";
@@ -14,11 +17,54 @@ pub const MANIFEST_FILE: &str = "Cargo.toml";
 pub struct Inventory {
     pub uses: Vec<Use>,
     pub stops: Vec<Stop>,
+    pub sites: Vec<Site>,
+    pub constraints: Vec<Constraint>,
+    pub leads: Vec<Lead>,
+    pub incidental: Vec<Incidental>,
     /// For the coverage statement; `None` if nothing could be read.
     pub note: Option<String>,
     /// Source name of each crate the system depends on directly, with the
     /// index in `uses` of the version it resolves to.
     pub direct: Vec<(String, usize)>,
+}
+
+impl Inventory {
+    /// Adds a site, giving it the next id, and returns that id.
+    pub fn add_site(&mut self, mut site: Site) -> String {
+        site.id = format!("S-{}", self.sites.len() + 1);
+        self.sites.push(site);
+        self.sites[self.sites.len() - 1].id.clone()
+    }
+
+    /// Adds a constraint, giving it the next id.
+    pub fn add_constraint(&mut self, mut constraint: Constraint) {
+        constraint.id = format!("C-{}", self.constraints.len() + 1);
+        self.constraints.push(constraint);
+    }
+
+    pub fn add_lead(&mut self, mut lead: Lead) {
+        lead.id = format!("L-{}", self.leads.len() + 1);
+        self.leads.push(lead);
+    }
+
+    pub fn add_incidental(&mut self, location: Location, description: String) {
+        self.incidental.push(Incidental {
+            id: format!("X-{}", self.incidental.len() + 1),
+            location,
+            description,
+            evidence: Evidence::located(),
+        });
+    }
+
+    pub fn add_stop(&mut self, reason: StopReason, location: Option<Location>, note: String) {
+        self.stops.push(Stop {
+            id: format!("T-{}", self.stops.len() + 1),
+            use_id: None,
+            location,
+            reason,
+            note,
+        });
+    }
 }
 
 fn stop(inventory: &mut Inventory, reason: StopReason, note: String) {
