@@ -9,3 +9,6 @@ pub use size::*;
 
 mod margin;
 pub use margin::*;
+
+mod entry;
+pub use entry::*;
