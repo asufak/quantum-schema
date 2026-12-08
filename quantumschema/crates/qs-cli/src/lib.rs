@@ -4,6 +4,9 @@
 mod check;
 pub use check::*;
 
+mod plants;
+pub use plants::*;
+
 mod render;
 pub use render::*;
 
