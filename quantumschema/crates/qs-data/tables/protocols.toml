@@ -9,7 +9,7 @@
 # verified = true means the row was read in the source named, by the
 # assistant that wrote the engine. No second person has checked it.
 
-version = "draft-3-2026-12-08"
+version = "draft-4-2026-12-08"
 
 [[protocol]]
 id = "nostr/event"
@@ -18,6 +18,23 @@ name = "Nostr event"
 recognised_by_fields = ["id", "pubkey", "created_at", "kind", "tags", "content", "sig"]
 verified = true
 source = "NIP-01, nostr-protocol/nips at commit 7b2b4633a305db26e8356bb5454a6c190ad6083e, 01.md lines 16 to 29 (sha256 of the file 3d1b0129c7b4798d7165033204fb9437a309b99cfa04bb57958a48386b7cbe7e)"
+
+# What the protocol itself says a key and a signature are. Used for the
+# size today only where the system has no library parse that shows it:
+# what the system's own code accepts comes first.
+[[protocol.today]]
+object = "public_key"
+bytes = 32
+algorithm = "secp256k1 x-only public key (BIP-340), as NIP-01 defines the pubkey field"
+verified = true
+source = "NIP-01, same commit and file as the protocol row: line 13 (Schnorr signatures for the curve secp256k1) and line 20 (32-bytes lowercase hex-encoded public key)"
+
+[[protocol.today]]
+object = "signature"
+bytes = 64
+algorithm = "BIP-340 Schnorr signature over secp256k1, as NIP-01 defines the sig field"
+verified = true
+source = "NIP-01, same commit and file as the protocol row: line 13 and line 28 (64-bytes lowercase hex of the signature)"
 
 [[protocol.entry]]
 id = "nostr/event/tag-p"
@@ -71,6 +88,8 @@ source = "NIP-01, same commit, 01.md lines 80 to 82 (the two forms of the a tag)
 [[document]]
 id = "nostr/nip05/names"
 name = "NIP-05 names document"
+# The keys are those of this protocol; its sizes today apply.
+protocol = "nostr/event"
 recognised_by_text = "/.well-known/nostr.json"
 what = "name"
 object = "public_key"

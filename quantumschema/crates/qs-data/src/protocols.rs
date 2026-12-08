@@ -64,11 +64,27 @@ impl ProtocolValue {
     }
 }
 
+/// The size of an object as a protocol defines it, for a system whose
+/// own code does not show it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectToday {
+    pub object: Object,
+    /// Size in bytes, before any text encoding.
+    pub bytes: u64,
+    pub algorithm: String,
+    pub verified: bool,
+    pub source: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Protocol {
     pub id: String,
     pub name: String,
+    /// What the protocol says each kind of object is today.
+    #[serde(rename = "today", default)]
+    pub today: Vec<ObjectToday>,
     /// A struct that has all of these fields is taken to be the message.
     pub recognised_by_fields: Vec<String>,
     pub verified: bool,
@@ -95,6 +111,10 @@ impl Protocol {
 pub struct Document {
     pub id: String,
     pub name: String,
+    /// The protocol whose keys the document holds, if it is one of the
+    /// table's: its sizes today apply to the document's entries.
+    #[serde(default)]
+    pub protocol: Option<String>,
     /// Text that appears in a string literal where the system handles the
     /// document: the path of its URL.
     pub recognised_by_text: String,
@@ -128,6 +148,23 @@ pub struct ProtocolTable {
     pub protocols: Vec<Protocol>,
     #[serde(rename = "document", default)]
     pub documents: Vec<Document>,
+}
+
+impl ProtocolTable {
+    /// The protocol a row belongs to: the one that holds an entry or a
+    /// value with this id, or that a document with this id names.
+    pub fn protocol_of(&self, row: &str) -> Option<&Protocol> {
+        let named = self
+            .documents
+            .iter()
+            .find(|d| d.id == row)
+            .and_then(|d| d.protocol.as_deref());
+        self.protocols.iter().find(|p| {
+            Some(p.id.as_str()) == named
+                || p.entries.iter().any(|e| e.id == row)
+                || p.values.iter().any(|v| v.id == row)
+        })
+    }
 }
 
 pub fn protocols() -> &'static ProtocolTable {
@@ -226,5 +263,38 @@ mod tests {
         assert_eq!(document.overhead(), 7);
         assert_eq!(document.around.chars().count(), 12);
         assert!(document.verified && document.source.contains("05.md"));
+    }
+
+    #[test]
+    fn a_protocol_says_what_its_keys_and_signatures_are_today() {
+        let table = protocols();
+        let nostr = table.protocol_of("nostr/event/tag-p").unwrap();
+        assert_eq!(nostr.id, "nostr/event");
+        let sizes: Vec<(Object, u64)> = nostr.today.iter().map(|t| (t.object, t.bytes)).collect();
+        assert_eq!(sizes, [(Object::PublicKey, 32), (Object::Signature, 64)]);
+        assert!(nostr
+            .today
+            .iter()
+            .all(|t| t.verified && t.source.contains("NIP-01")));
+        // A value's row and the document that names the protocol lead to it too.
+        assert_eq!(
+            table.protocol_of("nostr/event/tag-a/value").unwrap().id,
+            "nostr/event"
+        );
+        assert_eq!(
+            table.protocol_of("nostr/nip05/names").unwrap().id,
+            "nostr/event"
+        );
+        assert!(table.protocol_of("no/such/row").is_none());
+    }
+
+    #[test]
+    fn a_document_names_only_a_protocol_the_table_has() {
+        let table = protocols();
+        for document in &table.documents {
+            if let Some(named) = &document.protocol {
+                assert!(table.protocols.iter().any(|p| &p.id == named), "{named}");
+            }
+        }
     }
 }
