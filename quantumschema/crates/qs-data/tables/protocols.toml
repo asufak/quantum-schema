@@ -9,7 +9,7 @@
 # verified = true means the row was read in the source named, by the
 # assistant that wrote the engine. No second person has checked it.
 
-version = "draft-2-2026-12-08"
+version = "draft-3-2026-12-08"
 
 [[protocol]]
 id = "nostr/event"
@@ -64,3 +64,22 @@ after = ":"
 longer = "An addressable event has a five-digit kind (30000 to 39999) and its d tag value after the last colon: \"30023:<key>:<d>\" is at least four characters longer"
 verified = true
 source = "NIP-01, same commit, 01.md lines 80 to 82 (the two forms of the a tag) and lines 97 and 99 (which kinds are replaceable and addressable)"
+
+# A document the system fetches or serves, recognised by text that appears
+# in the code: here, the path of the URL it is fetched from. The code may
+# parse it without naming a type, so no struct shows what it holds.
+[[document]]
+id = "nostr/nip05/names"
+name = "NIP-05 names document"
+recognised_by_text = "/.well-known/nostr.json"
+what = "name"
+object = "public_key"
+encoding = "hex"
+# The shortest entry: a one-character name, its key, and the comma.
+before = "\"a\":\""
+after = "\","
+# The document with no entries. Not taken off the limit: it is 12 bytes.
+around = "{\"names\":{}}"
+longer = "A real name is longer than one character, and the optional relays object repeats every key with a list of URLs"
+verified = true
+source = "NIP-05, nostr-protocol/nips at commit 7b2b4633a305db26e8356bb5454a6c190ad6083e, 05.md line 11 (the URL), line 13 (names maps names to hex public keys) and lines 30 to 36 (example) (sha256 of the file 6eee88e6848aafc825995d8a85ab648c0195eb267af8e6c8540e4e8b2d10f450)"
