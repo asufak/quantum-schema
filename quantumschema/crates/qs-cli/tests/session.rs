@@ -400,7 +400,7 @@ mod inventory {
         let stop = record
             .stops
             .iter()
-            .find(|s| answer["stop"] == s.id.as_str())
+            .find(|s| answer["stops"][0] == s.id.as_str())
             .unwrap();
         assert_eq!(
             (stop.reason, stop.origin),
@@ -777,6 +777,50 @@ mod facts {
             refusal.contains("reason must be one of: boundary"),
             "{refusal}"
         );
+    }
+}
+
+mod several_packages {
+    use super::*;
+
+    #[test]
+    fn packages_that_share_a_reason_are_classified_together_or_not_at_all() {
+        let scratch = system("several");
+        let mut session = open(&scratch);
+        // One of the two is not locked: neither is recorded.
+        let refusal = refused(
+            &mut session,
+            "classify_package",
+            json!({"names": ["left-pad", "right-pad"], "cryptography": "no", "reason": "String padding only, by their names"}),
+        );
+        assert!(
+            refusal.contains("right-pad is not in the lock file"),
+            "{refusal}"
+        );
+        assert_eq!(
+            call(&mut session, "list_packages", json!({}))["owed"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        let answer = call(
+            &mut session,
+            "classify_package",
+            json!({"names": ["left-pad", "sigmaker"], "cryptography": "not_determined", "reason": "Neither was looked at in this session"}),
+        );
+        assert_eq!(answer["recorded"], json!(["left-pad", "sigmaker"]));
+        assert_eq!(answer["stops"].as_array().unwrap().len(), 2);
+        assert!(call(&mut session, "list_packages", json!({}))["owed"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        let refusal = refused(
+            &mut session,
+            "classify_package",
+            json!({"cryptography": "no", "reason": "No package is named here"}),
+        );
+        assert!(refusal.contains("needs name, or names"), "{refusal}");
     }
 }
 

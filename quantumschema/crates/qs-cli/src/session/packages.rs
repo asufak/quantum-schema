@@ -247,60 +247,89 @@ fn list_packages(session: &mut Session, arguments: &Map<String, Value>) -> Answe
     }))
 }
 
+/// The packages a classification names: one, or several that share
+/// the answer and the reason.
+fn named(arguments: &Map<String, Value>) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    if let Some(name) = args::text(arguments, "name")? {
+        names.push(name.to_string());
+    }
+    match arguments.get("names") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(given)) => {
+            for name in given {
+                match name.as_str() {
+                    Some(name) => names.push(name.to_string()),
+                    None => return Err(format!("names must be a list of text; got {name}")),
+                }
+            }
+        }
+        Some(other) => return Err(format!("names must be a list of text; got {other}")),
+    }
+    names.dedup();
+    if names.is_empty() {
+        return Err("classify_package needs name, or names for several packages that share the answer and the reason".to_string());
+    }
+    Ok(names)
+}
+
 fn classify_package(session: &mut Session, arguments: &Map<String, Value>) -> Answer {
-    let name = args::text(arguments, "name")?
-        .unwrap_or_default()
-        .to_string();
+    let names = named(arguments)?;
     let performs = match one_of(arguments, "cryptography", PERFORMS)?.unwrap_or_default() {
         "yes" => Performs::Yes,
         "no" => Performs::No,
         _ => Performs::NotDetermined,
     };
     let reason = sentence(arguments, "reason")?.to_string();
-    session.locked_version(&name, None).or_else(|refusal| {
-        // Several versions: the classification is of the package by name.
-        if refusal.contains("several versions") {
-            Ok(String::new())
-        } else {
-            Err(refusal)
+    // All are checked before any is recorded: a refusal changes nothing.
+    for name in &names {
+        session.locked_version(name, None).or_else(|refusal| {
+            // Several versions: the classification is of the package by name.
+            if refusal.contains("several versions") {
+                Ok(String::new())
+            } else {
+                Err(refusal)
+            }
+        })?;
+        if crypto_packages().get(name).is_some() {
+            return Err(format!(
+                "{name} has a row in the package table and needs no classification; its uses are in inventory"
+            ));
         }
-    })?;
-    if crypto_packages().get(&name).is_some() {
-        return Err(format!(
-            "{name} has a row in the package table and needs no classification; its uses are in inventory"
-        ));
+        if let Some(earlier) = session.classified.get(name) {
+            return Err(format!(
+                "{name} was already classified ({}); a classification is not withdrawn in a session. If it does perform cryptography, declare_use records that",
+                earlier.reason
+            ));
+        }
     }
-    if let Some(earlier) = session.classified.get(&name) {
-        return Err(format!(
-            "{name} was already classified ({}); a classification is not withdrawn in a session. If it does perform cryptography, declare_use records that",
-            earlier.reason
-        ));
+    let mut stops = Vec::new();
+    for name in &names {
+        if performs == Performs::NotDetermined {
+            stops.push(session.add_stop(
+                qs_model::StopReason::NotAttempted,
+                None,
+                None,
+                format!(
+                    "Package {name}: whether it performs cryptography was not determined. {reason}"
+                ),
+            ));
+        }
+        session.classified.insert(
+            name.clone(),
+            Classified {
+                cryptography: performs,
+                reason: reason.clone(),
+            },
+        );
     }
-    let mut stop = None;
-    if performs == Performs::NotDetermined {
-        stop = Some(session.add_stop(
-            qs_model::StopReason::NotAttempted,
-            None,
-            None,
-            format!(
-                "Package {name}: whether it performs cryptography was not determined. {reason}"
-            ),
-        ));
-    }
-    session.classified.insert(
-        name.clone(),
-        Classified {
-            cryptography: performs,
-            reason,
-        },
-    );
     Ok(json!({
-        "recorded": name,
-        "stop": stop,
+        "recorded": names,
+        "stops": stops,
         "next": match performs {
-            Performs::Yes => "Declare a use for it with declare_use: the inventory step owes one.",
+            Performs::Yes => "Declare a use for each with declare_use: the inventory step owes one.",
             Performs::No => "Recorded with your reason, and counted in the coverage statement as set aside on that reason alone.",
-            Performs::NotDetermined => "Recorded as a stop: the record says this package was not looked into.",
+            Performs::NotDetermined => "Recorded as a stop: the record says this was not looked into.",
         },
     }))
 }
@@ -383,15 +412,16 @@ pub(super) fn tools() -> Vec<SessionTool> {
         },
         SessionTool {
             name: "classify_package",
-            description: "Step 1, inventory. Says whether a package the table does not know performs cryptography: yes, no, or not_determined, with the reason. Look at how the system uses it before answering (search_text for its name). `yes` owes a use (declare_use). `no` is recorded with your reason and counted as set aside on that reason alone. `not_determined` becomes a stop. A classification is not withdrawn.",
+            description: "Step 1, inventory. Says whether a package the table does not know performs cryptography: yes, no, or not_determined, with the reason. Look at how the system uses it before answering (search_text for its name). `yes` owes a use (declare_use). `no` is recorded with your reason and counted as set aside on that reason alone. `not_determined` becomes a stop. Several packages that share the answer and the reason can be given at once in `names`; do that only where one reason truly covers them all. A classification is not withdrawn.",
             properties: || {
                 json!({
                     "name": { "type": "string", "description": "The package, as the lock file names it." },
+                    "names": { "type": "array", "items": { "type": "string" }, "description": "Several packages, in place of `name`." },
                     "cryptography": { "type": "string", "enum": PERFORMS },
                     "reason": { "type": "string", "description": "Why, in a sentence a reviewer can check." },
                 })
             },
-            required: &["name", "cryptography", "reason"],
+            required: &["cryptography", "reason"],
             reads_only: false,
             kept: true,
             run: classify_package,
