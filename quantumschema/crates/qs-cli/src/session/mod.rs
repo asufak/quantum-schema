@@ -11,6 +11,7 @@
 
 mod args;
 mod citation;
+mod facts;
 mod packages;
 mod reading;
 
@@ -46,6 +47,11 @@ pub struct Session {
     direct: Vec<packages::Direct>,
     /// What the assistant said of packages the table does not know.
     classified: BTreeMap<String, packages::Classified>,
+    /// Stops recorded at a site, by the stop's id: the path from that
+    /// site was not followed.
+    stopped_at: BTreeMap<String, String>,
+    /// Sites at which the assistant found no limit, with what it searched.
+    no_limit: BTreeMap<String, String>,
 }
 
 impl Session {
@@ -59,6 +65,8 @@ impl Session {
             served: BTreeMap::new(),
             direct: Vec::new(),
             classified: BTreeMap::new(),
+            stopped_at: BTreeMap::new(),
+            no_limit: BTreeMap::new(),
         };
         session.direct = packages::direct_packages(&session);
         Ok(session)
@@ -69,6 +77,7 @@ impl Session {
         let mut tools = reading::tools();
         tools.extend(citation::tools());
         tools.extend(packages::tools());
+        tools.extend(facts::tools());
         tools
     }
 
@@ -111,6 +120,21 @@ impl Session {
     /// The record as it stands: the engine's findings and whatever has
     /// been stated so far, computed together.
     pub fn record(&self) -> Record {
-        conclude(&self.gathered, self.target.clone(), &self.added)
+        conclude(&self.gathered, self.target.clone(), &self.composed())
+    }
+
+    /// What the session adds to the engine's reading, as it goes into
+    /// the record.
+    fn composed(&self) -> Added {
+        let mut added = self.added.clone();
+        for site in &mut added.sites {
+            if let (Some(searched), Some(basis)) = (self.no_limit.get(&site.id), &mut site.basis) {
+                basis.push_str(&format!(
+                    ". The assistant found no limit here; it searched: {}",
+                    searched.trim_end_matches('.')
+                ));
+            }
+        }
+        added
     }
 }

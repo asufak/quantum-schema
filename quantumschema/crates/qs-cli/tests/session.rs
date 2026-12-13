@@ -432,3 +432,350 @@ mod inventory {
         );
     }
 }
+
+mod facts {
+    use super::*;
+    use qs_model::{Action, Encoding, Object, Origin, Status, StopReason};
+
+    fn line(file: &str, n: u32, quote: &str) -> Value {
+        json!({"file": file, "line_start": n, "quote": quote})
+    }
+
+    /// Reads both files, declares the use and states the signing call.
+    /// Returns the id of the source site.
+    pub fn source(session: &mut Session) -> String {
+        call(session, "read_file", json!({"file": "src/sign.rs"}));
+        call(session, "read_file", json!({"file": "src/send.rs"}));
+        call(
+            session,
+            "declare_use",
+            json!({
+                "package": "sigmaker", "algorithm": "Ed25519", "role": "signature",
+                "operation": "Signs the body of outgoing requests",
+                "cite": line("src/sign.rs", 1, "extern crate sigmaker as sm"),
+            }),
+        );
+        let answer = call(
+            session,
+            "add_site",
+            json!({
+                "object": "signature", "action": "create", "encoding": "raw", "use": "U-1",
+                "today": {"bytes": 64, "algorithm": "Ed25519"},
+                "cite": line("src/sign.rs", 4, "sm::sign_detached(key, body)"),
+                "shows": "The signature over the body is made by the library here.",
+            }),
+        );
+        answer["recorded"].as_str().unwrap().to_string()
+    }
+
+    /// States the header the signature is sent in. Returns the site's id.
+    pub fn header(session: &mut Session, from: &str) -> String {
+        let answer = call(
+            session,
+            "add_site",
+            json!({
+                "object": "signature", "action": "transport", "encoding": "hex", "from": from,
+                "route": [
+                    line("src/send.rs", 6, "let signature = sign(key, body);"),
+                    line("src/send.rs", 7, "hex::encode(signature)"),
+                ],
+                "cite": line("src/send.rs", 9, "header(\"x-signature\", text)"),
+                "shows": "The hex text of the signature is set as the x-signature header.",
+                "enclosing": "header x-signature",
+            }),
+        );
+        answer["recorded"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_signature_is_followed_to_a_header_and_measured_by_the_engine() {
+        let scratch = system("followed");
+        let mut session = open(&scratch);
+        let engine_alone = session.record();
+        let made = source(&mut session);
+        let sent = header(&mut session, &made);
+        let answer = call(
+            &mut session,
+            "add_limit",
+            json!({
+                "site": sent, "value": 4096, "operator": "at_most", "unit": "characters",
+                "written_in": "code", "why": "The header text is checked against MAX_HEADER before it is set.",
+                "cite": {"file": "src/send.rs", "line_start": 3, "line_end": 8, "quote": "assert!(text.len() <= MAX_HEADER);"},
+            }),
+        );
+        assert_eq!(answer["limit"], "atmost 4096 characters");
+        let record = session.record();
+        assert_eq!(qs_model::validate(&record), Vec::<String>::new());
+
+        let site = record.sites.iter().find(|s| s.id == sent).unwrap();
+        assert_eq!(
+            (
+                site.object,
+                site.action,
+                site.encoding,
+                site.evidence.origin
+            ),
+            (
+                Object::Signature,
+                Action::Transport,
+                Encoding::Hex,
+                Origin::Assistant
+            )
+        );
+        // The size of today travelled with the route, and so did the use.
+        assert_eq!(site.today.as_ref().unwrap().bytes, 64);
+        assert_eq!(site.use_id.as_deref(), Some("U-1"));
+        assert_eq!(site.route.as_ref().unwrap().lines.len(), 2);
+
+        // The engine's own pass found no such thing; the arithmetic is its own.
+        let finding = record.findings.iter().find(|f| f.site == sent).unwrap();
+        assert!(!engine_alone
+            .findings
+            .iter()
+            .any(|f| f.impact_class == finding.impact_class && f.sizes == finding.sizes));
+        let row = &finding.sizes[0];
+        // ML-DSA-44 signature: 2,420 bytes, 4,840 hex characters.
+        assert_eq!(
+            (row.before, row.after, row.margin, row.violated),
+            (Some(128), 4840, -744, Some(true))
+        );
+        // It rests on a size of today that was stated, so it is conditional.
+        assert_eq!(finding.status, Status::Conditional);
+        assert!(finding.assumptions[0]
+            .starts_with("How the site was found. Stated by an assistant: The hex text"));
+        assert!(finding.assumptions[0].contains("Followed from"));
+        // The route is among the lines a person must read.
+        let read: Vec<String> = finding.lines_to_read.iter().map(|l| l.display()).collect();
+        assert_eq!(
+            read,
+            [
+                "src/send.rs:9",
+                "src/send.rs:6",
+                "src/send.rs:7",
+                "src/send.rs:3-8"
+            ]
+        );
+    }
+
+    #[test]
+    fn another_partys_default_comes_from_the_table_and_never_from_the_assistant() {
+        let scratch = system("default");
+        let mut session = open(&scratch);
+        let made = source(&mut session);
+        let sent = header(&mut session, &made);
+        let refusal = refused(
+            &mut session,
+            "add_limit",
+            json!({"site": sent, "default_row": "http/header", "value": 16384, "why": "Proxies commonly limit a header line."}),
+        );
+        assert!(refusal.starts_with("give exactly one of"), "{refusal}");
+        let refusal = refused(
+            &mut session,
+            "add_limit",
+            json!({"site": sent, "default_row": "http/headers", "why": "Proxies commonly limit a header line."}),
+        );
+        assert!(
+            refusal.contains("no row http/headers") && refusal.contains("http/header,"),
+            "{refusal}"
+        );
+        call(
+            &mut session,
+            "add_limit",
+            json!({"site": sent, "default_row": "http/header", "why": "Proxies commonly limit a header line."}),
+        );
+        let record = session.record();
+        assert_eq!(qs_model::validate(&record), Vec::<String>::new());
+        let limit = record.constraints.iter().find(|c| c.site == sent).unwrap();
+        assert_eq!(
+            (limit.value, limit.table_row.as_deref()),
+            (8192, Some("http/header"))
+        );
+        assert_eq!(limit.evidence.origin, Origin::Assistant);
+        assert!(!limit.evidence.located);
+        let finding = record.findings.iter().find(|f| f.site == sent).unwrap();
+        assert_eq!(finding.sizes[0].margin, 8192 - 4840);
+        assert!(finding
+            .assumptions
+            .iter()
+            .any(|a| a.starts_with("The limit is not this system's")));
+    }
+
+    #[test]
+    fn where_no_limit_is_found_the_growth_is_reported() {
+        let scratch = system("growth");
+        let mut session = open(&scratch);
+        let made = source(&mut session);
+        let sent = header(&mut session, &made);
+        call(
+            &mut session,
+            "add_limit",
+            json!({"site": sent, "none_found": true, "why": "Searched src/ for len(), MAX and limit; none bears on the header."}),
+        );
+        let record = session.record();
+        let finding = record.findings.iter().find(|f| f.site == sent).unwrap();
+        assert_eq!(finding.impact_class, "I7");
+        assert!(
+            finding.arithmetic.starts_with(
+                "Today (Ed25519): 128 characters. ML-DSA-44: 4,840 characters, 37.8 times"
+            ),
+            "{}",
+            finding.arithmetic
+        );
+        assert!(finding.assumptions[0]
+            .contains("The assistant found no limit here; it searched: Searched src/"));
+        // A limit found later takes the statement's place.
+        call(
+            &mut session,
+            "add_limit",
+            json!({"site": sent, "default_row": "http/header", "why": "Proxies commonly limit a header line."}),
+        );
+        let refusal = refused(
+            &mut session,
+            "add_limit",
+            json!({"site": sent, "none_found": true, "why": "Nothing was found after all."}),
+        );
+        assert_eq!(refusal, format!("{sent} already has a limit"));
+        let record = session.record();
+        assert!(!record
+            .sites
+            .iter()
+            .find(|s| s.id == sent)
+            .unwrap()
+            .basis
+            .as_deref()
+            .unwrap()
+            .contains("found no limit"));
+    }
+
+    #[test]
+    fn a_site_must_say_where_its_object_comes_from() {
+        let scratch = system("unrooted");
+        let mut session = open(&scratch);
+        let made = source(&mut session);
+        let sent = json!({
+            "object": "signature", "action": "transport", "encoding": "hex",
+            "cite": line("src/send.rs", 9, "header(\"x-signature\", text)"),
+            "shows": "The hex text of the signature is set as a header.",
+        });
+        let refusal = refused(&mut session, "add_site", sent.clone());
+        assert!(
+            refusal.contains("must say where the object comes from"),
+            "{refusal}"
+        );
+        let mut unknown = sent.clone();
+        unknown["from"] = json!("S-99");
+        assert_eq!(
+            refused(&mut session, "add_site", unknown),
+            "from: no site S-99; list_sites gives the sites"
+        );
+        // A route line that was never shown, or does not say what is quoted.
+        let mut invented = sent.clone();
+        invented["from"] = json!(made);
+        invented["route"] = json!([line("src/send.rs", 6, "let signature = forge(key);")]);
+        let refusal = refused(&mut session, "add_site", invented);
+        assert!(
+            refusal.starts_with("route[0]: the quotation is not on src/send.rs lines 6 to 6"),
+            "{refusal}"
+        );
+        // A source without a use, and without a size of today.
+        let source = json!({
+            "object": "public_key", "action": "parse", "encoding": "hex",
+            "cite": line("src/sign.rs", 3, "key: &sm::Key"),
+            "shows": "The key is taken as the library's key type.",
+        });
+        assert!(refused(&mut session, "add_site", source.clone()).contains("must name its use"));
+        let mut with_use = source.clone();
+        with_use["use"] = json!("U-1");
+        assert!(refused(&mut session, "add_site", with_use.clone()).contains("give today"));
+        with_use["use"] = json!("U-7");
+        assert!(refused(&mut session, "add_site", with_use).contains("no use U-7"));
+        // Another kind of object than the site it comes from needs its own size.
+        let mut key = sent;
+        key["from"] = json!(made);
+        key["object"] = json!("public_key");
+        let refusal = refused(&mut session, "add_site", key);
+        assert!(
+            refusal.contains("is a signature and this site is a public_key"),
+            "{refusal}"
+        );
+        // Nothing of all that was recorded.
+        assert_eq!(
+            session
+                .record()
+                .sites
+                .iter()
+                .filter(|s| s.evidence.origin == Origin::Assistant)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_value_that_is_not_on_the_cited_lines_is_said_to_be_worked_out() {
+        let scratch = system("worked-out");
+        let mut session = open(&scratch);
+        let made = source(&mut session);
+        let sent = header(&mut session, &made);
+        call(
+            &mut session,
+            "add_limit",
+            json!({
+                "site": sent, "value": 4095, "operator": "at_most", "unit": "characters", "written_in": "code",
+                "why": "One less than MAX_HEADER, as the comparison is read.",
+                "cite": line("src/send.rs", 3, "MAX_HEADER: usize = 4096"),
+            }),
+        );
+        let record = session.record();
+        let limit = record.constraints.iter().find(|c| c.site == sent).unwrap();
+        assert!(limit.basis.as_deref().unwrap().ends_with("The value 4095 is not written on the cited lines; the assistant worked it out from them"));
+        // The engine's own sites keep their own limits.
+        if let Some(own) = record
+            .sites
+            .iter()
+            .find(|s| s.evidence.origin == Origin::Engine)
+        {
+            let refusal = refused(
+                &mut session,
+                "add_limit",
+                json!({"site": own.id, "none_found": true, "why": "Nothing bounds it that was found."}),
+            );
+            assert!(refusal.contains("was found by the engine"), "{refusal}");
+        }
+    }
+
+    #[test]
+    fn a_stop_at_a_site_says_the_path_was_not_followed() {
+        let scratch = system("stop");
+        let mut session = open(&scratch);
+        let made = source(&mut session);
+        let answer = call(
+            &mut session,
+            "add_stop",
+            json!({"reason": "external_party", "site": made, "note": "The request leaves for the receiver, whose limits are not in this system."}),
+        );
+        let record = session.record();
+        let stop = record
+            .stops
+            .iter()
+            .find(|s| answer["recorded"] == s.id.as_str())
+            .unwrap();
+        assert_eq!(
+            (stop.reason, stop.origin),
+            (StopReason::ExternalParty, Origin::Assistant)
+        );
+        assert_eq!(stop.location.as_ref().unwrap().display(), "src/sign.rs:4");
+        assert!(stop
+            .note
+            .starts_with(&format!("From {made}: The request leaves")));
+        assert_eq!(qs_model::validate(&record), Vec::<String>::new());
+        let refusal = refused(
+            &mut session,
+            "add_stop",
+            json!({"reason": "gave_up", "note": "It was too long to read."}),
+        );
+        assert!(
+            refusal.contains("reason must be one of: boundary"),
+            "{refusal}"
+        );
+    }
+}

@@ -229,7 +229,12 @@ fn object_finding(
     if let Some(basis) = &site.basis {
         // A site tied to a use was reached by tracing, and so was a part
         // of a checked value; its basis says how.
-        if site.use_id.is_some() || part || site.today.is_some() {
+        // So was a site an assistant stated: its basis is what it said.
+        if site.use_id.is_some()
+            || part
+            || site.today.is_some()
+            || site.evidence.origin == qs_model::Origin::Assistant
+        {
             assumptions.push(format!("How the site was found. {basis}"));
         } else {
             assumptions.push(format!("Found by name and not traced. {basis}"));
