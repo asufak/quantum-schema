@@ -996,3 +996,83 @@ fn the_lines_of_a_route_are_among_the_lines_to_read() {
     assert_eq!(out.findings[0].lines_to_read.len(), 3);
     assert_eq!(out.findings[0].lines_to_read[0], at);
 }
+
+mod stated_by_an_assistant {
+    use super::*;
+    use qs_model::{Evidence, Route};
+
+    fn stated(id: &str, action: Action, from: Option<&str>, around: Option<u64>) -> Site {
+        Site {
+            action,
+            encoding: Encoding::Raw,
+            object: Object::PublicKey,
+            basis: Some("Stated by an assistant: the key is copied into a buffer".into()),
+            today: Some(qs_model::Today {
+                bytes: 32,
+                algorithm: "Ed25519".into(),
+            }),
+            route: from.map(|from| Route {
+                from: from.into(),
+                lines: Vec::new(),
+            }),
+            evidence: Evidence::stated(),
+            ..followed(id, around)
+        }
+    }
+
+    #[test]
+    fn a_source_is_not_reported_as_growing() {
+        // The parse the object starts at has no limit of its own, and
+        // that is not a finding: the places it goes to are.
+        let source = stated("S-1", Action::Parse, None, None);
+        assert!(
+            build_findings(std::slice::from_ref(&source), &[], &target())
+                .findings
+                .is_empty()
+        );
+        let logged = stated("S-2", Action::Log, Some("S-1"), None);
+        let out = build_findings(&[source, logged], &[], &target());
+        assert_eq!(out.findings.len(), 1);
+        assert_eq!(
+            (
+                out.findings[0].site.as_str(),
+                out.findings[0].impact_class.as_str()
+            ),
+            ("S-2", "I7")
+        );
+    }
+
+    #[test]
+    fn an_object_embedded_in_a_buffer_is_not_called_a_url() {
+        let sites = vec![
+            stated("S-1", Action::Parse, None, None),
+            stated("S-2", Action::Embed, Some("S-1"), Some(2)),
+        ];
+        let mut limit = table("C-1", "S-2", "x", Operator::Exactly, 34, Unit::Bytes);
+        limit.source = ConstraintSource::Code;
+        limit.table_row = None;
+        limit.table_row_verified = None;
+        let out = build_findings(&sites, &[limit], &target());
+        assert_eq!(out.findings.len(), 1);
+        let finding = &out.findings[0];
+        // 2 bytes of prefix and a 1,312-byte key where exactly 34 fit.
+        assert_eq!(rows(finding)[0], (34, 1314, -1280, Some(true)));
+        assert!(
+            !finding.summary.as_deref().unwrap().contains("URL"),
+            "{:?}",
+            finding.summary
+        );
+        assert!(
+            !finding.arithmetic.contains("Path and query"),
+            "{}",
+            finding.arithmetic
+        );
+        assert!(
+            finding
+                .arithmetic
+                .starts_with("Text written around the public key: 2 characters."),
+            "{}",
+            finding.arithmetic
+        );
+    }
+}

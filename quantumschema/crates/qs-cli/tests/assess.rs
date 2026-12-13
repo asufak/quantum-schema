@@ -236,7 +236,11 @@ mod gathered_once_concluded_often {
                 bytes: 64,
                 algorithm: "Ed25519".into(),
             }),
-            route: None,
+            // Followed from a site the engine found.
+            route: Some(qs_model::Route {
+                from: plain.sites[0].id.clone(),
+                lines: Vec::new(),
+            }),
             evidence: Evidence::stated(),
         };
         let stop = Stop {

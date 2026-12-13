@@ -81,7 +81,9 @@ fn mode_of(site: &Site, constraint: &Constraint) -> Mode {
             Mode::PostgresEntry(site.multiplicity.overhead_per_entry.unwrap_or(0))
         }
         Some("mysql/innodb_index_key") => Mode::MySqlKey,
-        _ if site.action == Action::Embed => {
+        // The engine records an embedding only where it read a URL. An
+        // assistant may state one anywhere, and says what surrounds it.
+        _ if site.action == Action::Embed && site.evidence.origin == qs_model::Origin::Engine => {
             Mode::Url(site.multiplicity.overhead_per_entry.unwrap_or(0))
         }
         _ if site.today.is_some()
@@ -470,6 +472,11 @@ fn growth_finding(id: String, site: &Site, targets: &[&PqAlgorithm]) -> Option<F
     // The call that makes an object is where it starts, not a place it
     // goes to.
     if site.action == Action::Create {
+        return None;
+    }
+    // Nor is a source an assistant stated: it owes a place the object
+    // goes to, and the growth is reported there.
+    if site.evidence.origin == qs_model::Origin::Assistant && site.route.is_none() {
         return None;
     }
     let today = site.today.as_ref()?;
