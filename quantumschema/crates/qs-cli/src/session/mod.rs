@@ -11,6 +11,7 @@
 
 mod args;
 mod citation;
+mod packages;
 mod reading;
 
 use crate::{conclude, gather, Added, Gathered};
@@ -41,24 +42,33 @@ pub struct Session {
     added: Added,
     /// What was served of each file.
     served: BTreeMap<String, reading::Served>,
+    /// The packages the system depends on directly.
+    direct: Vec<packages::Direct>,
+    /// What the assistant said of packages the table does not know.
+    classified: BTreeMap<String, packages::Classified>,
 }
 
 impl Session {
     /// Reads the system at `root` with the engine's own pass and opens a
     /// session on it.
     pub fn open(root: &Path, target: Target, name: Option<&str>) -> Result<Session, String> {
-        Ok(Session {
+        let mut session = Session {
             gathered: gather(root, name)?,
             target,
             added: Added::default(),
             served: BTreeMap::new(),
-        })
+            direct: Vec::new(),
+            classified: BTreeMap::new(),
+        };
+        session.direct = packages::direct_packages(&session);
+        Ok(session)
     }
 
     /// The tools, in the order a client is shown them.
     pub fn tools() -> Vec<SessionTool> {
         let mut tools = reading::tools();
         tools.extend(citation::tools());
+        tools.extend(packages::tools());
         tools
     }
 
@@ -72,6 +82,30 @@ impl Session {
         };
         args::check_names(tool.name, &(tool.properties)(), tool.required, arguments)?;
         (tool.run)(self, arguments)
+    }
+
+    /// Records a stop stated in the session and returns its id. The
+    /// numbers follow the engine's own stops.
+    fn add_stop(
+        &mut self,
+        reason: qs_model::StopReason,
+        location: Option<qs_model::Location>,
+        use_id: Option<String>,
+        note: String,
+    ) -> String {
+        let id = format!(
+            "T-{}",
+            self.gathered.inventory.stops.len() + self.added.stops.len() + 1
+        );
+        self.added.stops.push(qs_model::Stop {
+            id: id.clone(),
+            use_id,
+            location,
+            reason,
+            note,
+            origin: qs_model::Origin::Assistant,
+        });
+        id
     }
 
     /// The record as it stands: the engine's findings and whatever has

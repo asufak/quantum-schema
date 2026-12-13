@@ -295,3 +295,140 @@ mod citations {
         assert!(refusal.contains("not a file of the examined system"));
     }
 }
+
+mod inventory {
+    use super::*;
+    use qs_model::{Origin, Role, StopReason};
+
+    #[test]
+    fn packages_the_table_does_not_know_are_put_to_the_assistant() {
+        let scratch = system("packages");
+        let mut session = open(&scratch);
+        // The engine alone sees no cryptography here: no row, no use.
+        assert!(session.record().uses.is_empty());
+        let listed = call(&mut session, "list_packages", json!({}));
+        assert_eq!(listed["direct_dependencies"], 2);
+        assert_eq!(listed["not_known_to_the_package_table"], 2);
+        assert_eq!(
+            listed["owed"],
+            json!([
+                "classify_package: left-pad 1.0.0 is a direct dependency the package table does not know",
+                "classify_package: sigmaker 3.1.0 is a direct dependency the package table does not know",
+            ])
+        );
+        call(
+            &mut session,
+            "classify_package",
+            json!({"name": "left-pad", "cryptography": "no", "reason": "Pads strings; called only in src/table.rs"}),
+        );
+        call(
+            &mut session,
+            "classify_package",
+            json!({"name": "sigmaker", "cryptography": "yes", "reason": "sign_detached returns a 64-byte signature"}),
+        );
+        let listed = call(&mut session, "list_packages", json!({"only_unknown": true}));
+        assert_eq!(
+            listed["owed"],
+            json!([
+                "declare_use: sigmaker was classified as performing cryptography and has no use"
+            ])
+        );
+        assert_eq!(listed["packages"][0]["classified"], "no");
+    }
+
+    #[test]
+    fn a_use_needs_a_locked_package_and_a_citation() {
+        let scratch = system("use");
+        let mut session = open(&scratch);
+        let declare = |cite: Value, package: &str| {
+            json!({
+                "package": package, "algorithm": "Ed25519", "role": "signature",
+                "operation": "Signs the body of outgoing requests", "side": "producer", "cite": cite,
+            })
+        };
+        let line =
+            json!({"file": "src/sign.rs", "line_start": 1, "quote": "extern crate sigmaker as sm"});
+        // Not read yet: the citation is refused, and nothing is recorded.
+        let refusal = refused(
+            &mut session,
+            "declare_use",
+            declare(line.clone(), "sigmaker"),
+        );
+        assert!(
+            refusal.contains("has not served src/sign.rs line 1"),
+            "{refusal}"
+        );
+        assert!(session.record().uses.is_empty());
+        call(&mut session, "read_file", json!({"file": "src/sign.rs"}));
+        let refusal = refused(
+            &mut session,
+            "declare_use",
+            declare(line.clone(), "sigmaker-pro"),
+        );
+        assert!(refusal.contains("not in the lock file"), "{refusal}");
+        let answer = call(&mut session, "declare_use", declare(line, "sigmaker"));
+        assert_eq!(answer["recorded"], "U-1");
+        let record = session.record();
+        assert_eq!(qs_model::validate(&record), Vec::<String>::new());
+        let stated = &record.uses[0];
+        assert_eq!(
+            (stated.role, stated.algorithm.as_str()),
+            (Role::Signature, "Ed25519")
+        );
+        assert_eq!(stated.package.version, "3.1.0");
+        assert_eq!(stated.evidence.origin, Origin::Assistant);
+        assert_eq!(stated.locations[0].display(), "src/sign.rs:1");
+        assert!(stated.locations[0].text_sha256.is_some());
+        // Declared without classifying first: the package owes nothing more.
+        let listed = call(&mut session, "list_packages", json!({}));
+        assert_eq!(listed["owed"].as_array().unwrap().len(), 1);
+        assert_eq!(listed["packages"][1]["uses"], json!(["U-1"]));
+    }
+
+    #[test]
+    fn not_determined_is_a_stop_and_a_classification_stands() {
+        let scratch = system("undetermined");
+        let mut session = open(&scratch);
+        let before = session.record().stops.len();
+        let answer = call(
+            &mut session,
+            "classify_package",
+            json!({"name": "sigmaker", "cryptography": "not_determined", "reason": "Its source is not in the system"}),
+        );
+        let record = session.record();
+        assert_eq!(record.stops.len(), before + 1);
+        let stop = record
+            .stops
+            .iter()
+            .find(|s| answer["stop"] == s.id.as_str())
+            .unwrap();
+        assert_eq!(
+            (stop.reason, stop.origin),
+            (StopReason::NotAttempted, Origin::Assistant)
+        );
+        assert!(stop
+            .note
+            .starts_with("Package sigmaker: whether it performs cryptography was not determined."));
+        let refusal = refused(
+            &mut session,
+            "classify_package",
+            json!({"name": "sigmaker", "cryptography": "no", "reason": "On second thoughts it is harmless"}),
+        );
+        assert!(refusal.contains("already classified"), "{refusal}");
+        let refusal = refused(
+            &mut session,
+            "classify_package",
+            json!({"name": "left-pad", "cryptography": "no", "reason": "no"}),
+        );
+        assert!(refusal.contains("at least 10 characters"), "{refusal}");
+        let refusal = refused(
+            &mut session,
+            "classify_package",
+            json!({"name": "left-pad", "cryptography": "maybe", "reason": "Pads strings on the left"}),
+        );
+        assert!(
+            refusal.contains("must be one of: yes, no, not_determined"),
+            "{refusal}"
+        );
+    }
+}
