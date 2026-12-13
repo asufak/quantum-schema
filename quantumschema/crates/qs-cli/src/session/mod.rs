@@ -1,0 +1,79 @@
+//! A session: an assessment carried out step by step by an assistant,
+//! with the engine checking and recording what it states.
+//!
+//! The protocol is `docs/assisted-assessment.md`. The engine's own pass
+//! runs first; the assistant then reads the system through the session
+//! and states facts, each with a citation the session checks. Sizes
+//! after the change, arithmetic and status stay with the engine.
+//!
+//! Every tool takes its arguments as a JSON object and answers with JSON
+//! or with a refusal in words. A refusal changes nothing.
+
+mod args;
+mod reading;
+
+use crate::{conclude, gather, Added, Gathered};
+use qs_model::{Record, Target};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// What a tool hands back, or why it refused.
+pub type Answer = Result<Value, String>;
+
+/// One tool of a session, as it is listed to a client.
+pub struct SessionTool {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// JSON Schema of the arguments' properties.
+    pub properties: fn() -> Value,
+    pub required: &'static [&'static str],
+    /// True when the tool only reads: it adds no fact to the record. A
+    /// tool that serves lines still counts them in the ledger.
+    pub reads_only: bool,
+    run: fn(&mut Session, &Map<String, Value>) -> Answer,
+}
+
+pub struct Session {
+    gathered: Gathered,
+    target: Target,
+    added: Added,
+    /// What was served of each file.
+    served: BTreeMap<String, reading::Served>,
+}
+
+impl Session {
+    /// Reads the system at `root` with the engine's own pass and opens a
+    /// session on it.
+    pub fn open(root: &Path, target: Target, name: Option<&str>) -> Result<Session, String> {
+        Ok(Session {
+            gathered: gather(root, name)?,
+            target,
+            added: Added::default(),
+            served: BTreeMap::new(),
+        })
+    }
+
+    /// The tools, in the order a client is shown them.
+    pub fn tools() -> Vec<SessionTool> {
+        reading::tools()
+    }
+
+    /// Runs a tool. An argument the tool does not know is refused, and so
+    /// is a missing one: a call that was half understood must not look
+    /// like an answer.
+    pub fn call(&mut self, name: &str, arguments: &Map<String, Value>) -> Answer {
+        let tools = Session::tools();
+        let Some(tool) = tools.iter().find(|tool| tool.name == name) else {
+            return Err(format!("no tool named {name}"));
+        };
+        args::check_names(tool.name, &(tool.properties)(), tool.required, arguments)?;
+        (tool.run)(self, arguments)
+    }
+
+    /// The record as it stands: the engine's findings and whatever has
+    /// been stated so far, computed together.
+    pub fn record(&self) -> Record {
+        conclude(&self.gathered, self.target.clone(), &self.added)
+    }
+}
