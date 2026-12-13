@@ -196,6 +196,23 @@ A source row names the package, the function or method, the object and, where th
 6. Struct fields; multiplicity.
 7. The older detectors moved onto the graph.
 
+### 5.7 A session with an assistant (decided 2026-12-08, built in sprint 12)
+
+Three first runs on unseen systems found 0 of 16, 1 of 17 and 0 of 29 impacts. Each time the cause was a library without a table row or a code form without a rule. The owner chose to let an AI assistant do the reading and keep the engine for what it does reliably. The protocol is `assisted-assessment.md`; this is how the engine implements it.
+
+| Part | Where | What it does |
+|---|---|---|
+| Gather and conclude | `qs-cli/src/assess.rs` | The engine's pass is kept as it was read. The record is made from it and from added facts, as often as needed |
+| Session | `qs-cli/src/session/` | Holds what was gathered, what the assistant stated, and which lines were served. Every tool takes JSON and answers with JSON or a refusal that changes nothing |
+| Reading | `session/reading.rs` | `list_files`, `read_file`, `search_text`. The ledger is marked from what was served |
+| Citation | `session/citation.rs` | File in the ledger, lines served, quotation on them, at most 40 lines; the hash is computed here |
+| Facts | `session/packages.rs`, `session/facts.rs` | Classifications, uses, sites with routes, limits, stops. Ids continue the engine's |
+| Steps | `session/steps.rs` | What each of the four steps owes; `finish` refuses while anything is owed |
+| Journal | `session/journal.rs` | Accepted calls in order; a session resumes by making them again |
+| Server | `qs-mcp` (`Workbench`), `session/served.rs` | The session's tools listed before the seven reading tools, which answer from the record as it stands |
+
+Rules kept from section 5.4: the engine never builds, runs or changes the examined system and fetches nothing; nothing is written inside it; no finding is established. Added: no post-quantum size and no sum is ever taken from the assistant.
+
 ## 6. Milestones and tasks
 
 Each milestone ends with: tests passing, a short note of what was built and what was not, and the owner's review before the next starts.
@@ -378,7 +395,9 @@ One-week sprints. Each ends with a demo on the relay, tests passing, and the own
 | **9** (done 2026-12-08) | It is measured | Grading rules (#99); answer sheets for a third system, the Svix server (#100), and for rauthy (#101), by readers that had not seen the engine; gradings (#102, #103); report (#104). Two defects fixed (#105, #106) | `measurement-sprint-9.md`: 0 of 16 found on the system never seen, 1 of 17 on rauthy. Causes recorded as #107 to #112. The second language is set aside until the owner decides between rebuilding the tracing from sources and sinks and narrowing the claim |
 | **10** (done 2026-12-08) | It follows what the system makes | Design (#115); sources table (#116) and source sites (#117); value-flow graph (#118); forward following (#119); header, query and log sinks, another party's default limit, growth with no limit (#120, #109, #111); known-type rows (#107); held-out sheet written first (#114) | Both sheets graded again (#121): 3 of 33 found, was 1; the two systems are no longer unseen |
 | **11** (2026-12-08) | The held-out grading | Run once on the fourth system at the owner's request | 0 of 29 found, 1 partly: `ground-truth/heartwood-grading.md`. The follower never started: no table row for the system's library, and a path form the engine does not expand |
-| **12+** | Decided by the owner | | A new held-out sheet before any change that is to be judged |
+| **12** (done 2026-12-13) | An assistant carries out the method, the engine checks | Owner's decision after the held-out grading. Protocol first (#137, `assisted-assessment.md`); origin of a fact and route of a site in the record (#138, #139); gather and conclude apart (#140); a session with reading through the engine (#141), the rule of citation (#142), the inventory step (#143), sites, limits and stops (#144), obligations and finish (#145), a journal (#146); `assist` and `call` (#147) | A run by hand on Heartwood: one finding where the engine alone had none (`worked-run-sprint-12.md`). Not a measurement |
+| **13** | The assisted assessment is measured | A fourth unseen system; its sheet written first; one run by an assistant that has not seen the sheet; grading (#156) | Found, partly found, missed and false alarms, beside the engine alone on the same system |
+| **14+** | Decided by the owner | | |
 
 Buffer: sprint 2 is the likeliest to spill into sprint 3. If it does, version 0.1 lands at the end of sprint 4 and the rest moves by a week.
 
