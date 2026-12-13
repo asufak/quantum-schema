@@ -78,7 +78,7 @@ The engine lists every package the system depends on directly, and for each whet
 | For each direct dependency the table does not know: whether it performs cryptography (yes, no, or not determined), with a reason | That the package is in the lock file | Every such package is classified |
 | For each package classified yes: a use, with the algorithm, the role, the operation, and a citation of a place the system names or calls it | The package and version are in the lock file; the citation | Every package classified yes has a use |
 
-"Not determined" becomes a stop. "No" is recorded with its reason and counted in the coverage statement, where a reviewer can see how many packages were dismissed and on what grounds.
+"Not determined" becomes a stop. Several packages that share the answer and the reason MAY be classified in one call; those left undetermined together share one stop. "No" is recorded with its reason and counted in the coverage statement, where a reviewer can see how many packages were dismissed and on what grounds.
 
 Packages brought in by other packages are not put to the assistant. The coverage statement says so.
 
@@ -175,8 +175,22 @@ Whether an assisted assessment finds more than the engine alone is not known. It
 
 ## 11. Not covered in this draft
 
-- **Side paths.** The method wants logging, replication, backup, caching, queuing and embedding each marked followed, not applicable or unknown for every use. This draft asks only that each source be followed somewhere.
-- **Stops the engine recorded.** The assistant can add sites beyond an engine stop, but cannot mark that stop as answered.
-- **Packages brought in by other packages**, and manifests of other languages.
-- **Withdrawing a fact.** A stated fact cannot be taken back within a session; a new session is the only way.
+- **Side paths** (#152). The method wants logging, replication, backup, caching, queuing and embedding each marked followed, not applicable or unknown for every use. This draft asks only that each source be followed somewhere.
+- **Stops the engine recorded** (#153). The assistant can add sites beyond an engine stop, but cannot mark that stop as answered.
+- **Packages brought in by other packages**, and manifests of other languages. Dependencies used only by tests are not told apart from the rest (#149).
+- **Withdrawing a fact** (#154). A stated fact cannot be taken back within a session; a new session is the only way.
 - **More than one assistant**, and a second assistant checking the first. Section 4.1 rule 1 would allow a check by "someone other than the originator"; whether another model counts is a question for the method, not for this protocol.
+
+## 12. Reference implementation
+
+`quantumschema assist <system> --target <algorithm> --out <directory>` serves a session over the Model Context Protocol; `quantumschema call … <tool> '<arguments>'` makes one call and exits. Both continue the journal found in the output directory.
+
+| Step | Tools |
+|---|---|
+| Any time | `assessment_status`, `list_files`, `read_file`, `search_text`, `check_citation`, and the seven tools that read the record as it stands |
+| 1 Inventory | `list_packages`, `classify_package`, `declare_use` |
+| 2 Sources, 3 Trace | `add_site`, `add_stop` |
+| 4 Limits | `add_limit` |
+| Finish | `finish` |
+
+A first run by hand is described in `worked-run-sprint-12.md`. It is not a measurement.
