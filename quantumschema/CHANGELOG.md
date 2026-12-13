@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **An assessment carried out by an assistant and checked by the engine.** `quantumschema assist <system> --target <algorithm> --out <directory>` serves a session over the Model Context Protocol. The engine's own pass runs first. The assistant then reads the system through the server and states uses, sites, routes, limits and stops; the engine checks each against the code, supplies every post-quantum size and does the arithmetic. Protocol: `docs/assisted-assessment.md`.
+- A stated fact must cite lines the server showed in the session and quote text that is on them, or it is refused. The engine hashes the lines itself.
+- Four steps (inventory, sources, trace, limits), each with obligations: every direct dependency the package table does not know is classified, every use has a site or a stop, every source is followed somewhere or stopped, every place reached has a limit or the statement that none was found. `finish` refuses while anything is owed.
+- The ledger says read in full, read in part with the lines, or searched, from what the server showed.
+- Accepted calls are kept in `journal.jsonl`. A session continues from it, and the same journal on the same revision gives the same record.
+- `quantumschema call` makes one call and exits, for an agent with a shell and no protocol client.
+- Record: `origin` on evidence and stops (the engine or an assistant), `sites[].route` (the site an object comes from and the lines between), `assisted`. All optional; earlier records read unchanged. A finding lists the lines of the route among the lines to read. Every document of an assisted record says so under its title.
+- Not measured. On a system already seen, driven by hand, the session produced one finding where the engine alone had none (`docs/worked-run-sprint-12.md`). Whether an assistant using it finds what a reader finds is to be measured on an unseen system (#156).
+- Not done: side paths (#152); marking an engine stop as answered (#153); withdrawing a fact (#154); telling test-only dependencies apart (#149).
 - **Tracing rebuilt from sources to sinks.** A table of library calls that make a key or a signature (`sources.toml`; first rows `ed25519-compact`, read at 2.6.0 and 2.6.1). A value-flow graph for every function. Each made or parsed object is followed forward through encoders, format macros, closures, buffers written through an argument, fields, and the system's own functions, to a header, a query parameter or a log line.
 - A header is measured against the common 8,192-byte default, and the finding says the limit is another party's. An object that reaches a place nothing bounds is a finding about growth (class I7).
 - Where the follower has no rule the value is a stop that names the call and gives the steps that led there.
