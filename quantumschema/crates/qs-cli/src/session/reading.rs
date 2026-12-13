@@ -102,6 +102,25 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Files served in full, files served in part, the lines served in
+    /// all, and files searched of which no line was shown.
+    pub(super) fn served_counts(&self) -> (u64, u64, u64, u64) {
+        let (mut full, mut part, mut lines, mut searched) = (0, 0, 0, 0);
+        for served in self.served.values() {
+            lines += served.lines.len() as u64;
+            if served.lines.is_empty() {
+                searched += u64::from(served.searched);
+            } else if served.lines.len() as u32 >= served.total {
+                full += 1;
+            } else {
+                part += 1;
+            }
+        }
+        (full, part, lines, searched)
+    }
+}
+
 fn shown(line: &str) -> String {
     if line.len() <= LONGEST_SHOWN {
         return line.to_string();

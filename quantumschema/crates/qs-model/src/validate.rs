@@ -184,6 +184,19 @@ fn check_origins(record: &Record, problems: &mut Vec<String>) {
     let hashed = |location: Option<&crate::Location>| {
         location.is_some_and(|l| l.text_sha256.as_deref().is_some_and(|h| !h.is_empty()))
     };
+    let stated = record.sites.iter().any(|s| s.evidence.origin == Assistant)
+        || record
+            .constraints
+            .iter()
+            .any(|c| c.evidence.origin == Assistant)
+        || record.uses.iter().any(|u| u.evidence.origin == Assistant)
+        || record.stops.iter().any(|s| s.origin == Assistant);
+    if stated && !record.assisted {
+        problems.push(
+            "the record holds facts stated by an assistant but does not say it is assisted"
+                .to_string(),
+        );
+    }
     for site in &record.sites {
         if site.evidence.origin != Assistant {
             continue;

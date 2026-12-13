@@ -151,6 +151,49 @@ impl Session {
         }
     }
 
+    /// For the coverage statement: how the packages the table does not
+    /// know were dealt with.
+    pub(super) fn packages_note(&self) -> Option<String> {
+        let unknown: Vec<&Direct> = self.direct.iter().filter(|p| !p.known).collect();
+        if unknown.is_empty() {
+            return None;
+        }
+        let said = |wanted: Performs| -> Vec<&str> {
+            unknown
+                .iter()
+                .filter(|p| {
+                    self.classified
+                        .get(&p.name)
+                        .is_some_and(|c| c.cryptography == wanted)
+                })
+                .map(|p| p.name.as_str())
+                .collect()
+        };
+        let with_use = unknown
+            .iter()
+            .filter(|p| !self.uses_of(&p.name).is_empty())
+            .count();
+        let set_aside: Vec<&str> = said(Performs::No)
+            .into_iter()
+            .filter(|name| self.uses_of(name).is_empty())
+            .collect();
+        let open = unknown
+            .iter()
+            .filter(|p| !self.classified.contains_key(&p.name) && self.uses_of(&p.name).is_empty())
+            .count();
+        Some(format!(
+            "{} direct dependencies have no row in the package table and were put to an assistant: a use was declared for {with_use}; {} were set aside as not performing cryptography on the assistant's reason alone{}; for {} it was not determined; {open} were not classified. Packages brought in by other packages were not put to it",
+            unknown.len(),
+            set_aside.len(),
+            if set_aside.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", set_aside.join(", "))
+            },
+            said(Performs::NotDetermined).len(),
+        ))
+    }
+
     /// What step 1 still owes.
     pub(super) fn inventory_owed(&self) -> Vec<String> {
         let mut owed = Vec::new();

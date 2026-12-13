@@ -236,6 +236,7 @@ pub fn conclude(gathered: &Gathered, target: Target, added: &Added) -> Record {
         system,
         target,
         static_only: true,
+        assisted: added.tool.is_some(),
         ledger,
         uses: inventory.uses,
         sites: inventory.sites,

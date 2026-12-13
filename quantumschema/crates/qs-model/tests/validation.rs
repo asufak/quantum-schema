@@ -147,6 +147,8 @@ fn a_site_stated_by_an_assistant_needs_hashed_lines_and_a_sentence() {
     let mut r = example();
     r.sites[0].evidence = qs_model::Evidence::stated();
     r.sites[0].basis = Some("The key is read from the request here".into());
+    fails_with(&r, "does not say it is assisted");
+    r.assisted = true;
     assert_eq!(validate(&r), Vec::<String>::new());
     r.sites[0].basis = None;
     fails_with(&r, "does not say what the cited lines show");
@@ -163,6 +165,7 @@ fn a_limit_stated_by_an_assistant_needs_hashed_lines() {
         .position(|c| !c.source.is_table() && c.location.is_some())
         .unwrap();
     r.constraints[i].evidence = qs_model::Evidence::stated();
+    r.assisted = true;
     assert_eq!(validate(&r), Vec::<String>::new());
     r.constraints[i].location.as_mut().unwrap().text_sha256 = None;
     fails_with(&r, "stated by an assistant but its lines carry no hash");

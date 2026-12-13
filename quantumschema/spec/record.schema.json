@@ -47,6 +47,7 @@
       }
     },
     "static_only": { "description": "True when no observed source was examined. Engine runs are always true.", "type": "boolean" },
+    "assisted": { "description": "True when an AI assistant stated some of the facts and the engine checked them only for the text they cite (docs/assisted-assessment.md). Absent means false. A record with any fact of origin `assistant` must be true.", "type": "boolean" },
 
     "ledger": {
       "description": "Every file inside the boundary. totals.in_scope must equal the sum of the other totals and the number of entries in files.",

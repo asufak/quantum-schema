@@ -779,3 +779,61 @@ mod facts {
         );
     }
 }
+
+mod coverage {
+    use super::*;
+
+    #[test]
+    fn the_coverage_statement_names_the_assistant_and_what_it_was_served() {
+        let scratch = system("coverage");
+        let mut session = open(&scratch);
+        session.set_client("example-client", "2.1");
+        let made = facts::source(&mut session);
+        facts::header(&mut session, &made);
+        call(
+            &mut session,
+            "classify_package",
+            json!({"name": "left-pad", "cryptography": "no", "reason": "Pads strings on the left; no keys"}),
+        );
+        let record = session.record();
+        assert!(record.assisted);
+        assert_eq!(qs_model::validate(&record), Vec::<String>::new());
+        let tool = &record.coverage.tools[1];
+        assert_eq!(
+            (tool.name.as_str(), tool.version.as_str()),
+            ("assistant (example-client)", "2.1")
+        );
+        assert_eq!(tool.miss_rate, None);
+        assert!(tool.blind_spots[0].starts_with(
+            "An AI assistant stated 3 facts (1 uses, 2 sites, 0 limits) and 0 stops."
+        ));
+        let note = |name: &str| {
+            record
+                .coverage
+                .asset_sources
+                .iter()
+                .find(|s| s.source == name)
+                .unwrap()
+                .note
+                .clone()
+        };
+        assert!(note("Source code").ends_with("Files of any kind served to an assistant through the engine: 2 in full, 0 in part, 15 lines in all; 0 more were searched and no line of them was served"), "{}", note("Source code"));
+        assert!(note("Dependencies").contains("2 direct dependencies have no row in the package table and were put to an assistant: a use was declared for 1; 1 were set aside as not performing cryptography on the assistant's reason alone (left-pad); for 0 it was not determined; 0 were not classified."), "{}", note("Dependencies"));
+    }
+
+    #[test]
+    fn a_session_in_which_nothing_was_stated_is_still_marked() {
+        let scratch = system("silent");
+        let session = open(&scratch);
+        let record = session.record();
+        // The assistant was there, and the record says what it did not do.
+        assert!(record.assisted);
+        assert_eq!(record.coverage.tools[1].name, "assistant (not named)");
+        let dependencies = &record.coverage.asset_sources[0];
+        assert!(
+            dependencies.note.contains("2 were not classified"),
+            "{}",
+            dependencies.note
+        );
+    }
+}

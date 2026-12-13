@@ -66,7 +66,7 @@ pub fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
 /// nothing was observed.
 pub fn header_line(record: &Record) -> String {
     format!(
-        "Revision `{}`{} · {} {} · {} {} · **from static sources only**",
+        "Revision `{}`{} · {} {} · {} {} · **from static sources only**{}",
         record.system.revision,
         record
             .system
@@ -76,7 +76,12 @@ pub fn header_line(record: &Record) -> String {
         record.method.name,
         record.method.version,
         record.tool.name,
-        record.tool.version
+        record.tool.version,
+        if record.assisted {
+            " · **assisted: some facts were stated by an AI assistant and checked by the engine only for the text they cite**"
+        } else {
+            ""
+        }
     )
 }
 

@@ -52,6 +52,9 @@ pub struct Session {
     stopped_at: BTreeMap<String, String>,
     /// Sites at which the assistant found no limit, with what it searched.
     no_limit: BTreeMap<String, String>,
+    /// The assistant's name and version, as its client gave them. A
+    /// label for people: nothing is decided by it.
+    client: Option<(String, String)>,
 }
 
 impl Session {
@@ -67,9 +70,15 @@ impl Session {
             classified: BTreeMap::new(),
             stopped_at: BTreeMap::new(),
             no_limit: BTreeMap::new(),
+            client: None,
         };
         session.direct = packages::direct_packages(&session);
         Ok(session)
+    }
+
+    /// Notes who the assistant says it is, for the coverage statement.
+    pub fn set_client(&mut self, name: &str, version: &str) {
+        self.client = Some((name.trim().to_string(), version.trim().to_string()));
     }
 
     /// The tools, in the order a client is shown them.
@@ -134,6 +143,46 @@ impl Session {
                     searched.trim_end_matches('.')
                 ));
             }
+        }
+        let (name, version) = match &self.client {
+            Some((name, version)) if !name.is_empty() => (
+                format!("assistant ({name})"),
+                if version.is_empty() {
+                    "not given".to_string()
+                } else {
+                    version.clone()
+                },
+            ),
+            _ => ("assistant (not named)".to_string(), "not given".to_string()),
+        };
+        let stated = added.uses.len() + added.sites.len() + added.constraints.len();
+        added.tool = Some(qs_model::ToolEntry {
+            name,
+            version,
+            blind_spots: vec![
+                format!(
+                    "An AI assistant stated {stated} facts ({} uses, {} sites, {} limits) and {} stops. The engine checked that the text each cites is on lines it had served; what those lines mean was checked by nobody",
+                    added.uses.len(),
+                    added.sites.len(),
+                    added.constraints.len(),
+                    added.stops.len()
+                ),
+                "A second run with an assistant may state different facts. The journal beside the record repeats this run, not another".to_string(),
+                "Lines were served to the assistant; that does not show they were understood".to_string(),
+                "Packages set aside as not performing cryptography were set aside on the assistant's reason alone".to_string(),
+                "The size of an object today is the assistant's statement wherever a site says so; the size after the change is always the engine's".to_string(),
+            ],
+            miss_rate: None,
+        });
+        let (full, part, lines, searched) = self.served_counts();
+        added.notes.push((
+            "Source code".to_string(),
+            format!(
+                "Files of any kind served to an assistant through the engine: {full} in full, {part} in part, {lines} lines in all; {searched} more were searched and no line of them was served"
+            ),
+        ));
+        if let Some(note) = self.packages_note() {
+            added.notes.push(("Dependencies".to_string(), note));
         }
         added
     }

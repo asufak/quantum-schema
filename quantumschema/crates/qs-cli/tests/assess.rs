@@ -276,6 +276,7 @@ mod gathered_once_concluded_often {
         // it, and none is recorded twice.
         assert!(record.stops.contains(&stop));
         assert_eq!(record.stops.len(), plain.stops.len() + 1);
+        assert!(record.assisted && !plain.assisted);
         assert_eq!(record.coverage.tools.len(), 2);
         assert_eq!(record.coverage.tools[1].name, "assistant");
         let documentation = record

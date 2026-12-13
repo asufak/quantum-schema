@@ -275,6 +275,7 @@ fn record_summary(record: &Record, _: &Map<String, Value>) -> Outcome {
         "method": record.method,
         "tool": record.tool,
         "static_only": record.static_only,
+        "assisted": record.assisted,
         "counts": {
             "uses": record.uses.len(),
             "sites": record.sites.len(),
