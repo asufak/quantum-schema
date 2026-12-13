@@ -198,3 +198,100 @@ fn an_argument_the_tool_does_not_know_is_refused() {
         "text must be at least two characters"
     );
 }
+
+mod citations {
+    use super::*;
+
+    fn cite(session: &mut Session, start: u32, end: u32, quote: &str) -> Result<Value, String> {
+        session.call(
+            "check_citation",
+            &object(json!({"file": "src/send.rs", "line_start": start, "line_end": end, "quote": quote})),
+        )
+    }
+
+    #[test]
+    fn lines_that_were_not_served_cannot_be_cited() {
+        let scratch = system("unserved");
+        let mut session = open(&scratch);
+        // The text is really there, and the assistant has not been shown it.
+        let refusal = cite(&mut session, 3, 3, "MAX_HEADER: usize = 4096").unwrap_err();
+        assert_eq!(
+            refusal,
+            "the citation: this session has not served src/send.rs line 3. Read the lines with read_file, then state the fact"
+        );
+        call(
+            &mut session,
+            "read_file",
+            json!({"file": "src/send.rs", "from_line": 3, "to_line": 3}),
+        );
+        let answer = cite(&mut session, 3, 3, "MAX_HEADER: usize = 4096").unwrap();
+        assert_eq!(answer["location"], "src/send.rs:3");
+        // The hash is the engine's, over exactly the cited line.
+        assert_eq!(
+            answer["text_sha256"],
+            qs_ledger::sha256_hex(b"pub const MAX_HEADER: usize = 4096;")
+        );
+        // A range that reaches past what was served names the lines.
+        let refusal = cite(&mut session, 3, 5, "MAX_HEADER").unwrap_err();
+        assert!(refusal.contains("line 4, 5"), "{refusal}");
+    }
+
+    #[test]
+    fn a_line_found_by_search_can_be_cited() {
+        let scratch = system("searched");
+        let mut session = open(&scratch);
+        call(&mut session, "search_text", json!({"text": "x-signature"}));
+        assert!(cite(&mut session, 9, 9, "header(\"x-signature\", text)").is_ok());
+    }
+
+    #[test]
+    fn the_quotation_must_be_on_the_cited_lines() {
+        let scratch = system("quote");
+        let mut session = open(&scratch);
+        call(&mut session, "read_file", json!({"file": "src/send.rs"}));
+        // On another line of the same file: refused, with what is there.
+        let refusal = cite(&mut session, 3, 3, "hex::encode(signature)").unwrap_err();
+        assert_eq!(
+            refusal,
+            "the citation: the quotation is not on src/send.rs lines 3 to 3. Those lines read: pub const MAX_HEADER: usize = 4096;"
+        );
+        // Invented text: refused.
+        assert!(cite(&mut session, 7, 7, "base64::encode(signature)").is_err());
+        // Differences of white space are not differences.
+        assert!(cite(
+            &mut session,
+            6,
+            7,
+            "let signature = sign(key, body);\n\t let text ="
+        )
+        .is_ok());
+        // Case is.
+        assert!(cite(&mut session, 3, 3, "max_header").is_err());
+    }
+
+    #[test]
+    fn a_citation_is_bounded_and_well_formed() {
+        let scratch = system("formed");
+        let mut session = open(&scratch);
+        call(&mut session, "read_file", json!({"file": "src/send.rs"}));
+        assert!(cite(&mut session, 4, 3, "pub")
+            .unwrap_err()
+            .contains("is before"));
+        assert!(cite(&mut session, 9, 12, "header")
+            .unwrap_err()
+            .contains("has 10 lines"));
+        assert!(cite(&mut session, 1, 41, "use")
+            .unwrap_err()
+            .contains("at most 40"));
+        assert!(cite(&mut session, 3, 3, " = ")
+            .unwrap_err()
+            .contains("at least 3 characters"));
+        let refusal = session
+            .call(
+                "check_citation",
+                &object(json!({"file": "src/missing.rs", "line_start": 1, "quote": "abc"})),
+            )
+            .unwrap_err();
+        assert!(refusal.contains("not a file of the examined system"));
+    }
+}

@@ -10,6 +10,7 @@
 //! or with a refusal in words. A refusal changes nothing.
 
 mod args;
+mod citation;
 mod reading;
 
 use crate::{conclude, gather, Added, Gathered};
@@ -56,7 +57,9 @@ impl Session {
 
     /// The tools, in the order a client is shown them.
     pub fn tools() -> Vec<SessionTool> {
-        reading::tools()
+        let mut tools = reading::tools();
+        tools.extend(citation::tools());
+        tools
     }
 
     /// Runs a tool. An argument the tool does not know is refused, and so
