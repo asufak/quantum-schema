@@ -42,6 +42,7 @@ pub(crate) fn container_site(location: Location, name: &str, basis: String) -> S
         },
         enclosing: None,
         today: None,
+        route: None,
         evidence: Evidence::located(),
     }
 }

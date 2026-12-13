@@ -242,6 +242,7 @@ dependencies = [
  "qs-report",
  "qs-rust",
  "qs-schema",
+ "serde",
  "serde_json",
 ]
 

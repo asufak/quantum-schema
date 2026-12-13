@@ -53,6 +53,7 @@ pub fn detect_fixed_size_parses(sources: &Sources, inventory: &mut Inventory) ->
                 multiplicity: Multiplicity::single(),
                 enclosing: None,
                 today: None,
+                route: None,
                 evidence: Evidence::located(),
             });
             inventory.add_constraint(Constraint {

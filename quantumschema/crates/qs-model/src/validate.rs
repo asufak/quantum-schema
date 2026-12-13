@@ -14,6 +14,7 @@ pub fn validate(record: &Record) -> Vec<String> {
     check_header(record, &mut problems);
     check_ledger(record, &mut problems);
     check_references(record, &mut problems);
+    check_origins(record, &mut problems);
     check_statuses(record, &mut problems);
     check_impact_classes(record, &mut problems);
     problems
@@ -113,6 +114,17 @@ fn check_references(record: &Record, problems: &mut Vec<String>) {
             }
             _ => {}
         }
+        if let Some(route) = &site.route {
+            if !sites.contains(route.from.as_str()) {
+                problems.push(format!(
+                    "site {}: its route starts at {}, which is not a site",
+                    site.id, route.from
+                ));
+            }
+            if route.from == site.id {
+                problems.push(format!("site {}: its route starts at itself", site.id));
+            }
+        }
     }
     for constraint in &record.constraints {
         if !sites.contains(constraint.site.as_str()) {
@@ -159,6 +171,66 @@ fn check_references(record: &Record, problems: &mut Vec<String>) {
             if !uses.contains(use_id.as_str()) {
                 problems.push(format!("stop {}: unknown use {use_id}", stop.id));
             }
+        }
+    }
+}
+
+/// What a fact stated by an assistant must carry: the hash of the lines
+/// it cites, computed by the engine, and for a site the sentence saying
+/// what those lines show. Without them a reader has nothing to check
+/// the statement against.
+fn check_origins(record: &Record, problems: &mut Vec<String>) {
+    use crate::Origin::Assistant;
+    let hashed = |location: Option<&crate::Location>| {
+        location.is_some_and(|l| l.text_sha256.as_deref().is_some_and(|h| !h.is_empty()))
+    };
+    let stated = record.sites.iter().any(|s| s.evidence.origin == Assistant)
+        || record
+            .constraints
+            .iter()
+            .any(|c| c.evidence.origin == Assistant)
+        || record.uses.iter().any(|u| u.evidence.origin == Assistant)
+        || record.stops.iter().any(|s| s.origin == Assistant);
+    if stated && !record.assisted {
+        problems.push(
+            "the record holds facts stated by an assistant but does not say it is assisted"
+                .to_string(),
+        );
+    }
+    for site in &record.sites {
+        if site.evidence.origin != Assistant {
+            continue;
+        }
+        if !hashed(Some(&site.location)) {
+            problems.push(format!(
+                "site {}: stated by an assistant but its lines carry no hash",
+                site.id
+            ));
+        }
+        if site.basis.as_deref().unwrap_or("").trim().is_empty() {
+            problems.push(format!(
+                "site {}: stated by an assistant but does not say what the cited lines show",
+                site.id
+            ));
+        }
+    }
+    for constraint in &record.constraints {
+        if constraint.evidence.origin == Assistant
+            && !constraint.source.is_table()
+            && !hashed(constraint.location.as_ref())
+        {
+            problems.push(format!(
+                "constraint {}: stated by an assistant but its lines carry no hash",
+                constraint.id
+            ));
+        }
+    }
+    for found in &record.uses {
+        if found.evidence.origin == Assistant && !found.locations.iter().any(|l| hashed(Some(l))) {
+            problems.push(format!(
+                "use {}: stated by an assistant but cites no hashed lines",
+                found.id
+            ));
         }
     }
 }

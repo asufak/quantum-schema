@@ -99,6 +99,7 @@ pub fn detect_documents(sources: &Sources, inventory: &mut Inventory) -> Documen
                     },
                     enclosing: Some(document.name.clone()),
                     today: None,
+                    route: None,
                     evidence: Evidence::located(),
                 });
                 let Some(builder) = builder else { continue };

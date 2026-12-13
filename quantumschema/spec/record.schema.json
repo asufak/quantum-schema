@@ -47,6 +47,7 @@
       }
     },
     "static_only": { "description": "True when no observed source was examined. Engine runs are always true.", "type": "boolean" },
+    "assisted": { "description": "True when an AI assistant stated some of the facts and the engine checked them only for the text they cite (docs/assisted-assessment.md). Absent means false. A record with any fact of origin `assistant` must be true.", "type": "boolean" },
 
     "ledger": {
       "description": "Every file inside the boundary. totals.in_scope must equal the sum of the other totals and the number of entries in files.",
@@ -133,6 +134,14 @@
             "description": "The object's size today at this site, where the call that makes it was found and fixes it.",
             "type": "object", "additionalProperties": false, "required": ["bytes", "algorithm"],
             "properties": { "bytes": { "type": "integer", "minimum": 0 }, "algorithm": { "type": "string" } }
+          },
+          "route": {
+            "description": "How the object gets here, for a site reached by following it: the site it comes from, and the lines it passes through in order.",
+            "type": "object", "additionalProperties": false, "required": ["from", "lines"],
+            "properties": {
+              "from": { "type": "string", "pattern": "^S-[0-9]+$" },
+              "lines": { "type": "array", "items": { "$ref": "#/$defs/location" } }
+            }
           },
           "evidence": { "$ref": "#/$defs/evidence" }
         }
@@ -238,7 +247,8 @@
           "use": { "type": "string", "pattern": "^U-[0-9]+$" },
           "location": { "$ref": "#/$defs/location" },
           "reason": { "type": "string", "enum": ["boundary", "external_party", "opaque_component", "run_time_choice", "unsupported_form", "generic_container", "effort_limit", "not_attempted"] },
-          "note": { "type": "string" }
+          "note": { "type": "string" },
+          "origin": { "$ref": "#/$defs/origin" }
         }
       }
     },
@@ -331,8 +341,13 @@
         "text": { "type": "string", "enum": ["E1", "E2", "E3", "E0"] },
         "meaning": { "type": "string", "enum": ["E1", "E2", "E3", "E0"] },
         "located": { "type": "boolean" },
-        "capable_or_observed": { "type": "string", "enum": ["capable", "observed"] }
+        "capable_or_observed": { "type": "string", "enum": ["capable", "observed"] },
+        "origin": { "$ref": "#/$defs/origin" }
       }
+    },
+    "origin": {
+      "description": "Who put the fact in the record. `engine`: found by the engine's fixed rules. `assistant`: stated by an AI assistant, with a citation the engine checked for its text and nothing else (docs/assisted-assessment.md). Absent means the engine.",
+      "type": "string", "enum": ["engine", "assistant"]
     }
   }
 }

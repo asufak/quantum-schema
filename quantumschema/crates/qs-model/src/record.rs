@@ -73,6 +73,12 @@ pub struct Record {
     pub target: Target,
     /// True when no observed source was examined. Always true for the engine.
     pub static_only: bool,
+    /// True when an assistant stated some of the facts and the engine
+    /// checked them only for the text they cite
+    /// (`docs/assisted-assessment.md`). Such a record is not the output
+    /// of deterministic analysis and must say so wherever it is shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assisted: bool,
     pub ledger: Ledger,
     pub uses: Vec<Use>,
     pub sites: Vec<Site>,

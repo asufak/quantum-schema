@@ -192,3 +192,104 @@ fn a_system_inside_a_repository_is_pinned_to_the_commit_and_names_its_directory(
         "{text}"
     );
 }
+
+mod gathered_once_concluded_often {
+    use qs_cli::{assess, conclude, gather, resolve_target, Added};
+    use qs_model::{
+        validate, Action, Encoding, Evidence, Multiplicity, Object, Site, Stop, StopReason,
+        ToolEntry,
+    };
+    use std::path::PathBuf;
+
+    fn root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/limits")
+    }
+
+    #[test]
+    fn concluding_with_nothing_added_is_the_assessment() {
+        let target = resolve_target("ML-DSA-44", &[]).unwrap();
+        let gathered = gather(&root(), None).unwrap();
+        let once = conclude(&gathered, target.clone(), &Added::default());
+        // What was gathered is not used up: a second time gives the same.
+        assert_eq!(once, conclude(&gathered, target.clone(), &Added::default()));
+        assert_eq!(once, assess(&root(), target).unwrap());
+    }
+
+    #[test]
+    fn added_facts_are_computed_with_the_engines_own() {
+        let target = resolve_target("ML-DSA-44", &[]).unwrap();
+        let gathered = gather(&root(), None).unwrap();
+        let plain = conclude(&gathered, target.clone(), &Added::default());
+        let location = plain.sites[0].location.clone();
+        let site = Site {
+            id: format!("S-{}", gathered.inventory.sites.len() + 1),
+            use_id: None,
+            basis: Some("A signature is written to the log here".into()),
+            object: Object::Signature,
+            subject: None,
+            location: location.clone(),
+            action: Action::Log,
+            encoding: Encoding::Hex,
+            multiplicity: Multiplicity::single(),
+            enclosing: None,
+            today: Some(qs_model::Today {
+                bytes: 64,
+                algorithm: "Ed25519".into(),
+            }),
+            // Followed from a site the engine found.
+            route: Some(qs_model::Route {
+                from: plain.sites[0].id.clone(),
+                lines: Vec::new(),
+            }),
+            evidence: Evidence::stated(),
+        };
+        let stop = Stop {
+            id: format!("T-{}", gathered.inventory.stops.len() + 1),
+            use_id: None,
+            location: Some(location),
+            reason: StopReason::Boundary,
+            note: "Leaves for the log collector".into(),
+            origin: qs_model::Origin::Assistant,
+        };
+        let added = Added {
+            sites: vec![site.clone()],
+            stops: vec![stop.clone()],
+            tool: Some(ToolEntry {
+                name: "assistant".into(),
+                version: "1".into(),
+                blind_spots: vec!["States what lines mean".into()],
+                miss_rate: None,
+            }),
+            notes: vec![(
+                "Documentation and deployment guides".into(),
+                "One file served".into(),
+            )],
+            ..Added::default()
+        };
+        let record = conclude(&gathered, target, &added);
+        assert_eq!(validate(&record), Vec::<String>::new());
+        // The added site is measured like any other: growth, no limit.
+        let finding = record
+            .findings
+            .iter()
+            .find(|f| f.site == site.id)
+            .expect("a finding at the added site");
+        assert_eq!(finding.impact_class, "I7");
+        assert_eq!(record.findings.len(), plain.findings.len() + 1);
+        // The added stop keeps its number; the arithmetic's stops follow
+        // it, and none is recorded twice.
+        assert!(record.stops.contains(&stop));
+        assert_eq!(record.stops.len(), plain.stops.len() + 1);
+        assert!(record.assisted && !plain.assisted);
+        assert_eq!(record.coverage.tools.len(), 2);
+        assert_eq!(record.coverage.tools[1].name, "assistant");
+        let documentation = record
+            .coverage
+            .asset_sources
+            .iter()
+            .find(|s| s.source.starts_with("Documentation"))
+            .unwrap();
+        assert_eq!(documentation.state, qs_model::SourceState::PartlyExamined);
+        assert_eq!(documentation.note, "One file served");
+    }
+}

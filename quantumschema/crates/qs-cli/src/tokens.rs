@@ -171,6 +171,7 @@ pub fn detect_tokens(sources: &Sources, inventory: &mut Inventory) -> TokenSumma
                     },
                     enclosing: Some(format!("a {} under {limit_name}", form.name)),
                     today: None,
+                    route: None,
                     evidence: Evidence::located(),
                 });
                 for original in originals {

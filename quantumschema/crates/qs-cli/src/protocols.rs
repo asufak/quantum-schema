@@ -91,6 +91,7 @@ pub fn detect_protocol_sites(sources: &Sources, inventory: &mut Inventory) -> u6
                         },
                         enclosing: Some(enclosing),
                         today: None,
+                        route: None,
                         evidence: Evidence::located(),
                     });
                 }
@@ -225,6 +226,7 @@ pub fn detect_protocol_value_uses(sources: &Sources, inventory: &mut Inventory) 
                     },
                     enclosing: Some(what.to_string()),
                     today: None,
+                    route: None,
                     evidence: Evidence::located(),
                 });
                 if let Some((table, column, written)) = placed {

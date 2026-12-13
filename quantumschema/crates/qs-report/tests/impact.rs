@@ -40,7 +40,21 @@ fn the_first_lines_state_revision_method_and_static_only() {
     );
     let header = lines.nth(1).unwrap();
     assert!(header.contains(&record.system.revision) && header.contains("PQ-Trace 0.4"));
-    assert!(header.contains("**from static sources only**"));
+    assert!(header.ends_with("**from static sources only**"));
+}
+
+#[test]
+fn an_assisted_record_says_so_under_every_title() {
+    let mut record = example();
+    record.assisted = true;
+    let text = impact_report(&record, &decisions(""));
+    let header = text.lines().nth(2).unwrap();
+    assert!(
+        header.contains(
+            "**from static sources only** · **assisted: some facts were stated by an AI assistant"
+        ),
+        "{header}"
+    );
 }
 
 #[test]

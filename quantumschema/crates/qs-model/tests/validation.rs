@@ -141,3 +141,47 @@ fn wrong_schema_version_is_caught() {
     r.schema_version = "9.9".into();
     fails_with(&r, "schema_version");
 }
+
+#[test]
+fn a_site_stated_by_an_assistant_needs_hashed_lines_and_a_sentence() {
+    let mut r = example();
+    r.sites[0].evidence = qs_model::Evidence::stated();
+    r.sites[0].basis = Some("The key is read from the request here".into());
+    fails_with(&r, "does not say it is assisted");
+    r.assisted = true;
+    assert_eq!(validate(&r), Vec::<String>::new());
+    r.sites[0].basis = None;
+    fails_with(&r, "does not say what the cited lines show");
+    r.sites[0].location.text_sha256 = None;
+    fails_with(&r, "its lines carry no hash");
+}
+
+#[test]
+fn a_limit_stated_by_an_assistant_needs_hashed_lines() {
+    let mut r = example();
+    let i = r
+        .constraints
+        .iter()
+        .position(|c| !c.source.is_table() && c.location.is_some())
+        .unwrap();
+    r.constraints[i].evidence = qs_model::Evidence::stated();
+    r.assisted = true;
+    assert_eq!(validate(&r), Vec::<String>::new());
+    r.constraints[i].location.as_mut().unwrap().text_sha256 = None;
+    fails_with(&r, "stated by an assistant but its lines carry no hash");
+}
+
+#[test]
+fn a_route_must_start_at_another_site_of_the_record() {
+    let mut r = example();
+    let first = r.sites[0].id.clone();
+    r.sites[1].route = Some(qs_model::Route {
+        from: first,
+        lines: Vec::new(),
+    });
+    assert_eq!(validate(&r), Vec::<String>::new());
+    r.sites[1].route.as_mut().unwrap().from = "S-999".into();
+    fails_with(&r, "which is not a site");
+    r.sites[1].route.as_mut().unwrap().from = r.sites[1].id.clone();
+    fails_with(&r, "starts at itself");
+}

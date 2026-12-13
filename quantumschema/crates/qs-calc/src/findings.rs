@@ -81,7 +81,9 @@ fn mode_of(site: &Site, constraint: &Constraint) -> Mode {
             Mode::PostgresEntry(site.multiplicity.overhead_per_entry.unwrap_or(0))
         }
         Some("mysql/innodb_index_key") => Mode::MySqlKey,
-        _ if site.action == Action::Embed => {
+        // The engine records an embedding only where it read a URL. An
+        // assistant may state one anywhere, and says what surrounds it.
+        _ if site.action == Action::Embed && site.evidence.origin == qs_model::Origin::Engine => {
             Mode::Url(site.multiplicity.overhead_per_entry.unwrap_or(0))
         }
         _ if site.today.is_some()
@@ -141,6 +143,12 @@ fn unresolved(id: String, site: &Site, constraint: &Constraint, missing: String)
 
 fn lines_to_read(site: &Site, constraints: &[&Constraint]) -> Vec<Location> {
     let mut lines = vec![site.location.clone()];
+    // The way the object came: a reader checks the site by walking it.
+    for location in site.route.iter().flat_map(|route| &route.lines) {
+        if !lines.contains(location) {
+            lines.push(location.clone());
+        }
+    }
     for constraint in constraints {
         if let Some(location) = &constraint.location {
             if !lines.contains(location) {
@@ -223,7 +231,12 @@ fn object_finding(
     if let Some(basis) = &site.basis {
         // A site tied to a use was reached by tracing, and so was a part
         // of a checked value; its basis says how.
-        if site.use_id.is_some() || part || site.today.is_some() {
+        // So was a site an assistant stated: its basis is what it said.
+        if site.use_id.is_some()
+            || part
+            || site.today.is_some()
+            || site.evidence.origin == qs_model::Origin::Assistant
+        {
             assumptions.push(format!("How the site was found. {basis}"));
         } else {
             assumptions.push(format!("Found by name and not traced. {basis}"));
@@ -461,6 +474,11 @@ fn growth_finding(id: String, site: &Site, targets: &[&PqAlgorithm]) -> Option<F
     if site.action == Action::Create {
         return None;
     }
+    // Nor is a source an assistant stated: it owes a place the object
+    // goes to, and the growth is reported there.
+    if site.evidence.origin == qs_model::Origin::Assistant && site.route.is_none() {
+        return None;
+    }
     let today = site.today.as_ref()?;
     let extra = site.multiplicity.overhead_per_entry.unwrap_or(0);
     let before = encoded_size(today.bytes, site.encoding)?.value + extra;
@@ -521,7 +539,7 @@ fn growth_finding(id: String, site: &Site, targets: &[&PqAlgorithm]) -> Option<F
             parts.join("; ")
         ),
         status: Status::Conditional,
-        lines_to_read: vec![site.location.clone()],
+        lines_to_read: lines_to_read(site, &[]),
         assumptions,
         remediating_party: RemediatingParty::OwnSystem,
     })
