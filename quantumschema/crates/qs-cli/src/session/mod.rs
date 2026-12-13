@@ -12,6 +12,8 @@
 mod args;
 mod citation;
 mod facts;
+mod journal;
+pub use journal::JOURNAL_FILE;
 mod packages;
 mod reading;
 mod steps;
@@ -35,6 +37,9 @@ pub struct SessionTool {
     /// True when the tool only reads: it adds no fact to the record. A
     /// tool that serves lines still counts them in the ledger.
     pub reads_only: bool,
+    /// True when an accepted call changes what the record will hold,
+    /// facts or ledger, and so belongs in the journal.
+    pub kept: bool,
     run: fn(&mut Session, &Map<String, Value>) -> Answer,
 }
 
@@ -58,6 +63,8 @@ pub struct Session {
     client: Option<(String, String)>,
     /// Where `finish` writes the record and the documents, if anywhere.
     out: Option<PathBuf>,
+    /// Where accepted calls are kept, if they are.
+    journal: Option<PathBuf>,
 }
 
 impl Session {
@@ -75,6 +82,7 @@ impl Session {
             no_limit: BTreeMap::new(),
             client: None,
             out: None,
+            journal: None,
         };
         session.direct = packages::direct_packages(&session);
         Ok(session)
@@ -90,7 +98,13 @@ impl Session {
 
     /// Notes who the assistant says it is, for the coverage statement.
     pub fn set_client(&mut self, name: &str, version: &str) {
-        self.client = Some((name.trim().to_string(), version.trim().to_string()));
+        let client = Some((name.trim().to_string(), version.trim().to_string()));
+        if self.client != client {
+            self.client = client;
+            // A label only; a journal that cannot take it loses nothing
+            // the record's facts rest on.
+            let _ = self.keep_client(name.trim(), version.trim());
+        }
     }
 
     /// The tools, in the order a client is shown them.
@@ -112,7 +126,13 @@ impl Session {
             return Err(format!("no tool named {name}"));
         };
         args::check_names(tool.name, &(tool.properties)(), tool.required, arguments)?;
-        (tool.run)(self, arguments)
+        let answer = (tool.run)(self, arguments)?;
+        if tool.kept {
+            self.keep(name, arguments).map_err(|error| {
+                format!("the call was accepted in this session but could not be kept in the journal, so the run will not repeat: {error}")
+            })?;
+        }
+        Ok(answer)
     }
 
     /// Records a stop stated in the session and returns its id. The

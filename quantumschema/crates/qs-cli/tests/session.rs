@@ -1027,3 +1027,120 @@ mod steps {
         );
     }
 }
+
+mod journal {
+    use super::*;
+    use qs_cli::session::JOURNAL_FILE;
+
+    fn resume(scratch: &Scratch) -> Result<Session, String> {
+        let target = resolve_target("ML-DSA-44", &[]).unwrap();
+        Session::resume(
+            &scratch.0.join("system"),
+            target,
+            None,
+            &scratch.0.join("out"),
+        )
+    }
+
+    fn entries(scratch: &Scratch) -> Vec<Value> {
+        fs::read_to_string(scratch.0.join("out").join(JOURNAL_FILE))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_session_started_again_continues_and_gives_the_same_record() {
+        let scratch = system("resumed");
+        let mut first = resume(&scratch).unwrap();
+        first.set_client("example-client", "2.1");
+        let made = facts::source(&mut first);
+        let sent = facts::header(&mut first, &made);
+        // Refused calls and calls that only look are not kept.
+        refused(
+            &mut first,
+            "add_limit",
+            json!({"site": "S-99", "none_found": true, "why": "There is no such site."}),
+        );
+        call(&mut first, "assessment_status", json!({}));
+        call(&mut first, "list_files", json!({}));
+        let kept = entries(&scratch);
+        assert_eq!(kept[0]["journal"], 1);
+        assert_eq!(kept[0]["target"], "ML-DSA-44");
+        let tools: Vec<&str> = kept[2..]
+            .iter()
+            .map(|e| e["tool"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            tools,
+            [
+                "read_file",
+                "read_file",
+                "declare_use",
+                "add_site",
+                "add_site"
+            ]
+        );
+        assert_eq!(kept[1]["client"]["name"], "example-client");
+        let before = first.record();
+        drop(first);
+
+        let mut second = resume(&scratch).unwrap();
+        assert_eq!(second.record(), before);
+        // Replaying did not write the calls a second time.
+        assert_eq!(entries(&scratch).len(), kept.len());
+        // The lines served before can still be cited, and work goes on.
+        call(
+            &mut second,
+            "add_limit",
+            json!({"site": sent, "default_row": "http/header", "why": "Proxies commonly limit a header line."}),
+        );
+        assert_eq!(entries(&scratch).len(), kept.len() + 1);
+        assert_eq!(resume(&scratch).unwrap().record(), second.record());
+    }
+
+    #[test]
+    fn a_journal_of_another_revision_or_target_is_refused() {
+        let scratch = system("moved");
+        let mut session = resume(&scratch).unwrap();
+        facts::source(&mut session);
+        drop(session);
+        let other = resolve_target("ML-DSA-65", &[]).unwrap();
+        let refusal = Session::resume(
+            &scratch.0.join("system"),
+            other,
+            None,
+            &scratch.0.join("out"),
+        )
+        .err()
+        .unwrap();
+        assert!(
+            refusal.contains(
+                "was written for target \"ML-DSA-44\" and this session has \"ML-DSA-65\""
+            ),
+            "{refusal}"
+        );
+        // The system changes: the revision is no longer the journal's.
+        fs::write(scratch.0.join("system/src/extra.rs"), "pub fn extra() {}\n").unwrap();
+        let refusal = resume(&scratch).err().unwrap();
+        assert!(refusal.contains("was written for revision"), "{refusal}");
+    }
+
+    #[test]
+    fn a_journal_that_was_altered_does_not_repeat() {
+        let scratch = system("altered");
+        let mut session = resume(&scratch).unwrap();
+        facts::source(&mut session);
+        drop(session);
+        let path = scratch.0.join("out").join(JOURNAL_FILE);
+        let text = fs::read_to_string(&path).unwrap();
+        // The quotation of the signing call is changed to text that is
+        // not in the file: on replay the citation is refused.
+        let altered = text.replace("sm::sign_detached(key, body)", "sm::forge(key, body)");
+        assert_ne!(altered, text);
+        fs::write(&path, altered).unwrap();
+        let refusal = resume(&scratch).err().unwrap();
+        assert!(refusal.contains("entry 4 is no longer accepted, so the journal does not repeat: cite: the quotation is not on src/sign.rs lines 4 to 4"), "{refusal}");
+    }
+}

@@ -378,6 +378,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &[],
             reads_only: true,
+            kept: false,
             run: list_packages,
         },
         SessionTool {
@@ -392,6 +393,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &["name", "cryptography", "reason"],
             reads_only: false,
+            kept: true,
             run: classify_package,
         },
         SessionTool {
@@ -410,6 +412,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &["package", "algorithm", "role", "operation", "cite"],
             reads_only: false,
+            kept: true,
             run: declare_use,
         },
     ]

@@ -134,6 +134,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
         },
         required: &["file", "line_start", "quote"],
         reads_only: true,
+        kept: false,
         run: check_citation,
     }]
 }

@@ -253,6 +253,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             properties: || json!({}),
             required: &[],
             reads_only: true,
+            kept: false,
             run: assessment_status,
         },
         SessionTool {
@@ -261,6 +262,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             properties: || json!({}),
             required: &[],
             reads_only: false,
+            kept: false,
             run: finish,
         },
     ]

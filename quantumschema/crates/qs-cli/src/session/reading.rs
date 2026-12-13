@@ -286,6 +286,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &[],
             reads_only: true,
+            kept: false,
             run: list_files,
         },
         SessionTool {
@@ -300,6 +301,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &["file"],
             reads_only: true,
+            kept: true,
             run: read_file,
         },
         SessionTool {
@@ -315,6 +317,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &["text"],
             reads_only: true,
+            kept: true,
             run: search_text,
         },
     ]

@@ -556,6 +556,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &["object", "action", "encoding", "cite", "shows"],
             reads_only: false,
+            kept: true,
             run: add_site,
         },
         SessionTool {
@@ -576,6 +577,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &["site", "why"],
             reads_only: false,
+            kept: true,
             run: add_limit,
         },
         SessionTool {
@@ -592,6 +594,7 @@ pub(super) fn tools() -> Vec<SessionTool> {
             },
             required: &["reason", "note"],
             reads_only: false,
+            kept: true,
             run: add_stop,
         },
     ]
