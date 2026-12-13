@@ -810,7 +810,11 @@ mod several_packages {
             json!({"names": ["left-pad", "sigmaker"], "cryptography": "not_determined", "reason": "Neither was looked at in this session"}),
         );
         assert_eq!(answer["recorded"], json!(["left-pad", "sigmaker"]));
-        assert_eq!(answer["stops"].as_array().unwrap().len(), 2);
+        // One stop for the call, naming both.
+        assert_eq!(answer["stops"].as_array().unwrap().len(), 1);
+        assert!(session.record().stops.iter().any(|s| s.note.starts_with(
+            "Packages left-pad, sigmaker: whether it performs cryptography was not determined."
+        )));
         assert!(call(&mut session, "list_packages", json!({}))["owed"]
             .as_array()
             .unwrap()

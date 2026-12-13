@@ -303,18 +303,21 @@ fn classify_package(session: &mut Session, arguments: &Map<String, Value>) -> An
             ));
         }
     }
+    // One stop for the call: the packages share the reason.
     let mut stops = Vec::new();
+    if performs == Performs::NotDetermined {
+        let what = match names.as_slice() {
+            [one] => format!("Package {one}"),
+            many => format!("Packages {}", many.join(", ")),
+        };
+        stops.push(session.add_stop(
+            qs_model::StopReason::NotAttempted,
+            None,
+            None,
+            format!("{what}: whether it performs cryptography was not determined. {reason}"),
+        ));
+    }
     for name in &names {
-        if performs == Performs::NotDetermined {
-            stops.push(session.add_stop(
-                qs_model::StopReason::NotAttempted,
-                None,
-                None,
-                format!(
-                    "Package {name}: whether it performs cryptography was not determined. {reason}"
-                ),
-            ));
-        }
         session.classified.insert(
             name.clone(),
             Classified {
