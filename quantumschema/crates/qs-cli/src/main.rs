@@ -67,6 +67,51 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Start an assessment that an assistant carries out step by step,
+    /// and serve it over the Model Context Protocol on standard input
+    /// and output. The engine's own pass runs first; the assistant then
+    /// reads the system through this server and states facts, each
+    /// checked against the code. Accepted calls are kept in journal.jsonl
+    /// in the output directory; starting again there continues the work.
+    Assist {
+        /// Root of the system to examine. It is read, never built or run.
+        path: PathBuf,
+        /// Target algorithm, for example ML-DSA-44.
+        #[arg(long)]
+        target: String,
+        /// Further targets to compute sizes for, comma-separated.
+        #[arg(long, value_delimiter = ',')]
+        also: Vec<String>,
+        /// Where the journal, the record and the documents are written.
+        /// Must be outside the system.
+        #[arg(long, default_value = "quantumschema-out")]
+        out: PathBuf,
+        /// What to call the system in the record and the documents.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Make one call to an assessment and exit: for an agent that has a
+    /// shell and no Model Context Protocol client. The assessment is the
+    /// one whose journal is in the output directory, or a new one. Prints
+    /// the answer as JSON; a refusal goes to standard error with exit
+    /// code 1. `quantumschema call <path> --target T --out DIR tools`
+    /// lists the tools.
+    Call {
+        /// Root of the system to examine. It is read, never built or run.
+        path: PathBuf,
+        #[arg(long)]
+        target: String,
+        #[arg(long, value_delimiter = ',')]
+        also: Vec<String>,
+        #[arg(long, default_value = "quantumschema-out")]
+        out: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+        /// The tool to call, or `tools` to list them.
+        tool: String,
+        /// The tool's arguments as a JSON object. Default: none.
+        arguments: Option<String>,
+    },
     /// Serve the record in an output directory to an assistant, over the
     /// Model Context Protocol on standard input and output. Reads the
     /// record once when it starts; examines nothing and writes nothing.
@@ -160,6 +205,70 @@ fn main() -> ExitCode {
                 Err(message) => {
                     eprintln!("error: {message}");
                     ExitCode::from(2)
+                }
+            }
+        }
+        Command::Assist {
+            path,
+            target,
+            also,
+            out,
+            name,
+        } => {
+            let session = qs_cli::resolve_target(&target, &also)
+                .and_then(|target| qs_cli::Session::resume(&path, target, name.as_deref(), &out));
+            match session {
+                Ok(session) => {
+                    // Standard output carries the protocol and nothing else.
+                    let server = qs_mcp::Server::on(Box::new(session));
+                    match server.serve(std::io::stdin().lock(), std::io::stdout().lock()) {
+                        Ok(()) => ExitCode::SUCCESS,
+                        Err(e) => {
+                            eprintln!("error: {e}");
+                            ExitCode::from(2)
+                        }
+                    }
+                }
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Command::Call {
+            path,
+            target,
+            also,
+            out,
+            name,
+            tool,
+            arguments,
+        } => {
+            let session = qs_cli::resolve_target(&target, &also)
+                .and_then(|target| qs_cli::Session::resume(&path, target, name.as_deref(), &out));
+            let arguments = match arguments.as_deref().map(serde_json::from_str) {
+                None => Ok(serde_json::Map::new()),
+                Some(Ok(serde_json::Value::Object(arguments))) => Ok(arguments),
+                Some(Ok(other)) => Err(format!("the arguments must be a JSON object; got {other}")),
+                Some(Err(e)) => Err(format!("the arguments are not JSON: {e}")),
+            };
+            match (session, arguments) {
+                (Err(message), _) | (_, Err(message)) => {
+                    eprintln!("error: {message}");
+                    ExitCode::from(2)
+                }
+                (Ok(mut session), Ok(arguments)) => {
+                    session.set_client("command line", "");
+                    match qs_cli::call_once(session, &tool, &arguments) {
+                        Ok(answer) => {
+                            println!("{answer}");
+                            ExitCode::SUCCESS
+                        }
+                        Err(refusal) => {
+                            eprintln!("refused: {refusal}");
+                            ExitCode::from(1)
+                        }
+                    }
                 }
             }
         }

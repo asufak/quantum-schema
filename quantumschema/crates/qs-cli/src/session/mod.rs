@@ -16,6 +16,8 @@ mod journal;
 pub use journal::JOURNAL_FILE;
 mod packages;
 mod reading;
+mod served;
+pub use served::{call_once, SESSION_INSTRUCTIONS};
 mod steps;
 
 use crate::{conclude, gather, Added, Gathered};

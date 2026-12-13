@@ -71,4 +71,4 @@ mod export;
 pub use export::*;
 
 pub mod session;
-pub use session::{Session, SessionTool};
+pub use session::{call_once, Session, SessionTool};
