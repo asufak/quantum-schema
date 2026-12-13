@@ -14,12 +14,13 @@ mod citation;
 mod facts;
 mod packages;
 mod reading;
+mod steps;
 
 use crate::{conclude, gather, Added, Gathered};
 use qs_model::{Record, Target};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What a tool hands back, or why it refused.
 pub type Answer = Result<Value, String>;
@@ -55,6 +56,8 @@ pub struct Session {
     /// The assistant's name and version, as its client gave them. A
     /// label for people: nothing is decided by it.
     client: Option<(String, String)>,
+    /// Where `finish` writes the record and the documents, if anywhere.
+    out: Option<PathBuf>,
 }
 
 impl Session {
@@ -71,9 +74,18 @@ impl Session {
             stopped_at: BTreeMap::new(),
             no_limit: BTreeMap::new(),
             client: None,
+            out: None,
         };
         session.direct = packages::direct_packages(&session);
         Ok(session)
+    }
+
+    /// Sets where `finish` writes. The directory must be outside the
+    /// examined system: the engine writes nothing into what it examines.
+    pub fn write_to(&mut self, out: &Path) -> Result<(), String> {
+        crate::refuse_inside(&self.gathered.root, out)?;
+        self.out = Some(out.to_path_buf());
+        Ok(())
     }
 
     /// Notes who the assistant says it is, for the coverage statement.
@@ -83,7 +95,8 @@ impl Session {
 
     /// The tools, in the order a client is shown them.
     pub fn tools() -> Vec<SessionTool> {
-        let mut tools = reading::tools();
+        let mut tools = steps::tools();
+        tools.extend(reading::tools());
         tools.extend(citation::tools());
         tools.extend(packages::tools());
         tools.extend(facts::tools());

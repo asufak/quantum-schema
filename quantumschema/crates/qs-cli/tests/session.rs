@@ -837,3 +837,193 @@ mod coverage {
         );
     }
 }
+
+mod steps {
+    use super::*;
+
+    fn current(session: &mut Session) -> (Value, Vec<u64>) {
+        let status = call(session, "assessment_status", json!({}));
+        let owes = status["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["owes"].as_u64().unwrap())
+            .collect();
+        (status["current_step"].clone(), owes)
+    }
+
+    fn classify(session: &mut Session, name: &str, performs: &str) {
+        call(
+            session,
+            "classify_package",
+            json!({"name": name, "cryptography": performs, "reason": "As its use in src/ shows, read in this session"}),
+        );
+    }
+
+    #[test]
+    fn the_assessment_moves_step_by_step_and_finishes_only_when_nothing_is_owed() {
+        let scratch = system("whole");
+        let out = scratch.0.join("out");
+        let mut session = open(&scratch);
+        session.write_to(&out).unwrap();
+
+        // Step 1. The engine alone would have reported nothing here, and
+        // said nothing of the library it does not know.
+        assert_eq!(
+            current(&mut session),
+            (json!("inventory"), vec![2, 0, 0, 0])
+        );
+        let refusal = refused(&mut session, "finish", json!({}));
+        assert!(
+            refusal.starts_with("not finished: 2 thing(s) are still owed."),
+            "{refusal}"
+        );
+        assert!(
+            refusal.contains("[inventory] classify_package: sigmaker 3.1.0"),
+            "{refusal}"
+        );
+        assert!(!out.exists());
+        classify(&mut session, "left-pad", "no");
+        classify(&mut session, "sigmaker", "yes");
+        assert_eq!(
+            current(&mut session),
+            (json!("inventory"), vec![1, 0, 0, 0])
+        );
+
+        // Step 2: the use owes a source.
+        call(&mut session, "read_file", json!({"file": "src/sign.rs"}));
+        call(&mut session, "read_file", json!({"file": "src/send.rs"}));
+        call(
+            &mut session,
+            "declare_use",
+            json!({
+                "package": "sigmaker", "algorithm": "Ed25519", "role": "signature",
+                "operation": "Signs the body of outgoing requests",
+                "cite": {"file": "src/sign.rs", "line_start": 1, "quote": "extern crate sigmaker as sm"},
+            }),
+        );
+        assert_eq!(current(&mut session), (json!("sources"), vec![0, 1, 0, 0]));
+        let made = call(
+            &mut session,
+            "add_site",
+            json!({
+                "object": "signature", "action": "create", "encoding": "raw", "use": "U-1",
+                "today": {"bytes": 64, "algorithm": "Ed25519"},
+                "cite": {"file": "src/sign.rs", "line_start": 4, "quote": "sm::sign_detached(key, body)"},
+                "shows": "The signature over the body is made by the library here.",
+            }),
+        )["recorded"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Step 3: the source owes a place it goes to.
+        assert_eq!(current(&mut session), (json!("trace"), vec![0, 0, 1, 0]));
+        let sent = facts::header(&mut session, &made);
+
+        // Step 4: that place owes a limit.
+        assert_eq!(current(&mut session), (json!("limits"), vec![0, 0, 0, 1]));
+        let refusal = refused(&mut session, "finish", json!({}));
+        assert!(
+            refusal.contains(&format!("[limits] add_limit: {sent} (src/send.rs:9)")),
+            "{refusal}"
+        );
+        call(
+            &mut session,
+            "add_limit",
+            json!({"site": sent, "default_row": "http/header", "why": "Proxies commonly limit a header line."}),
+        );
+        let status = call(&mut session, "assessment_status", json!({}));
+        assert_eq!(
+            (status["current_step"].clone(), status["can_finish"].clone()),
+            (Value::Null, json!(true))
+        );
+        assert_eq!(
+            status["stated_by_you"],
+            json!({"uses": 1, "sites": 2, "limits": 1, "stops": 0, "no_limit_found_at": 0})
+        );
+
+        let answer = call(&mut session, "finish", json!({}));
+        assert_eq!(answer["finished"], true);
+        assert_eq!(answer["assisted"], true);
+        // The record on disk is valid, and the documents say what it is.
+        assert_eq!(qs_cli::check_dir(&out).unwrap(), Vec::<String>::new());
+        let report = fs::read_to_string(out.join("06-impact-report.md")).unwrap();
+        assert!(report.contains("**assisted: some facts were stated by an AI assistant"));
+        assert!(
+            report.contains("3,352"),
+            "the margin under the header default"
+        );
+        // Nothing was written into the examined system.
+        assert_eq!(fs::read_dir(scratch.0.join("system")).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn a_stop_meets_an_obligation_and_stays_in_the_record() {
+        let scratch = system("stopped");
+        let mut session = open(&scratch);
+        classify(&mut session, "left-pad", "no");
+        classify(&mut session, "sigmaker", "not_determined");
+        // Not determined is a stop: the inventory owes nothing more.
+        assert_eq!(current(&mut session), (Value::Null, vec![0, 0, 0, 0]));
+        let made = facts::source(&mut session);
+        assert_eq!(current(&mut session).1, vec![0, 0, 1, 0]);
+        call(
+            &mut session,
+            "add_stop",
+            json!({"reason": "effort_limit", "site": made, "note": "The callers of sign were not read in this session."}),
+        );
+        assert_eq!(current(&mut session).1, vec![0, 0, 0, 0]);
+        let answer = call(&mut session, "finish", json!({}));
+        // No output directory was set: nothing is written, and it says so.
+        assert_eq!(answer["written"], Value::Null);
+        assert_eq!(
+            answer["stops"].as_u64().unwrap() as usize,
+            session.record().stops.len()
+        );
+        assert!(session
+            .record()
+            .stops
+            .iter()
+            .any(|s| s.note.contains("The callers of sign were not read")));
+    }
+
+    #[test]
+    fn a_use_with_no_source_can_be_met_by_a_stop_that_names_it() {
+        let scratch = system("no-source");
+        let mut session = open(&scratch);
+        classify(&mut session, "left-pad", "no");
+        call(
+            &mut session,
+            "search_text",
+            json!({"text": "sigmaker", "under": "src/"}),
+        );
+        call(
+            &mut session,
+            "declare_use",
+            json!({
+                "package": "sigmaker", "algorithm": "Ed25519", "role": "signature",
+                "operation": "Named in src/sign.rs; calls not located",
+                "cite": {"file": "src/sign.rs", "line_start": 1, "quote": "extern crate sigmaker"},
+            }),
+        );
+        assert_eq!(current(&mut session), (json!("sources"), vec![0, 1, 0, 0]));
+        call(
+            &mut session,
+            "add_stop",
+            json!({"reason": "not_attempted", "use": "U-1", "note": "Where the library is called was not looked for."}),
+        );
+        assert_eq!(current(&mut session), (Value::Null, vec![0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn the_output_directory_must_be_outside_the_system() {
+        let scratch = system("inside");
+        let mut session = open(&scratch);
+        let refusal = session.write_to(&scratch.0.join("system/out")).unwrap_err();
+        assert!(
+            refusal.contains("is inside the system being examined"),
+            "{refusal}"
+        );
+    }
+}

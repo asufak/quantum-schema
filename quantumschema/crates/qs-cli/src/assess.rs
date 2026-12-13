@@ -311,22 +311,28 @@ fn describe_system(root: &Path, ledger: &qs_model::Ledger, given: Option<&str>) 
 /// output would then be counted in the next run's ledger, and the engine
 /// must not write into what it examines.
 pub fn write_record(record: &Record, root: &Path, out: &Path) -> Result<(), String> {
+    // Decide before creating anything, so that a refused run leaves the
+    // examined system untouched.
+    refuse_inside(root, out)?;
+    fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    let mut text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
+    text.push('\n');
+    let path = out.join(RECORD_FILE);
+    fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// Refuses an output directory that is, or would be, inside the system.
+pub fn refuse_inside(root: &Path, out: &Path) -> Result<(), String> {
     let root_abs = root
         .canonicalize()
         .map_err(|e| format!("{}: {e}", root.display()))?;
-    // Decide before creating anything, so that a refused run leaves the
-    // examined system untouched.
     if resolve_existing_part(out)?.starts_with(&root_abs) {
         return Err(format!(
             "the output directory {} is inside the system being examined; choose one outside it with --out",
             out.display()
         ));
     }
-    fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
-    let mut text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
-    text.push('\n');
-    let path = out.join(RECORD_FILE);
-    fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    Ok(())
 }
 
 /// The absolute path `out` will have once created: its nearest existing
