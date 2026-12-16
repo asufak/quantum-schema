@@ -199,7 +199,11 @@ fn a_constraint_is_cited_or_is_a_named_default() {
     let mut work = open(&dir);
     read_all(&mut work);
     let id = signing_use(&mut work);
-    let stated = json!({ "kind": "constraint", "use": id, "operator": "at_most", "value": 512, "unit": "characters" });
+    let step = add(
+        &mut work,
+        json!({ "kind": "step", "use": id, "object": "signature", "step": "persistence", "happens": "stored", "encoding": "base64url", "cite": cite("db/schema.sql", 3, "token VARCHAR(512)") }),
+    );
+    let stated = json!({ "kind": "constraint", "use": id, "step": step, "operator": "at_most", "value": 512, "unit": "characters" });
     assert!(record(&mut work, stated.clone())
         .unwrap_err()
         .contains("needs cite"));
@@ -209,20 +213,34 @@ fn a_constraint_is_cited_or_is_a_named_default() {
     let row = &qs_data::default_limits().limits[0].id;
     add(
         &mut work,
-        json!({ "kind": "constraint", "use": id, "default_row": row }),
+        json!({ "kind": "constraint", "use": id, "step": step, "default_row": row }),
     );
     assert!(record(
         &mut work,
-        json!({ "kind": "constraint", "use": id, "default_row": "no-such-row" })
+        json!({ "kind": "constraint", "use": id, "step": step, "default_row": "no-such-row" })
     )
     .unwrap_err()
     .contains("no default limit has the id"));
     assert!(record(
         &mut work,
-        json!({ "kind": "constraint", "use": id, "default_row": row, "value": 9 })
+        json!({ "kind": "constraint", "use": id, "step": step, "default_row": row, "value": 9 })
     )
     .unwrap_err()
     .contains("leave operator, value and unit out"));
+    // That none was found is said, and said alone.
+    let none = json!({ "kind": "constraint", "use": id, "step": step, "none_found": "Read every file; the column is the only limit" });
+    let mut both = none.clone();
+    both["value"] = json!(512);
+    assert!(record(&mut work, both)
+        .unwrap_err()
+        .contains("none_found says there is no limit; leave value out"));
+    add(&mut work, none);
+    assert!(record(
+        &mut work,
+        json!({ "kind": "constraint", "use": id, "default_row": "http/cookie" })
+    )
+    .unwrap_err()
+    .contains("constraint needs step"));
 }
 
 #[test]

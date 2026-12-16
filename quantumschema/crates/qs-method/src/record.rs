@@ -245,6 +245,13 @@ fn rules(
         }
         "constraint" => {
             let stated = has("operator") && has("value") && has("unit");
+            if has("none_found") {
+                let other = ["operator", "value", "unit", "condition", "default_row"];
+                return match other.iter().find(|name| has(name)) {
+                    Some(name) => Err(format!("constraint: none_found says there is no limit; leave {name} out")),
+                    None => Ok(()),
+                };
+            }
             match (has("default_row"), stated) {
                 (true, false) if has("operator") || has("value") || has("unit") => Err("constraint: with default_row, leave operator, value and unit out; the row gives them".to_string()),
                 (true, false) => {
@@ -257,7 +264,7 @@ fn rules(
                 }
                 (false, true) if cited => Ok(()),
                 (false, true) => Err("constraint: a limit the system states needs cite, the lines that state it. For a limit the system does not state, name a default_row".to_string()),
-                _ => Err("constraint needs operator, value, unit and cite; or default_row alone".to_string()),
+                _ => Err("constraint needs operator, value, unit and cite; or default_row; or none_found".to_string()),
             }
         }
         "priority" => {

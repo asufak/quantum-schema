@@ -164,11 +164,15 @@ fn every_impact_class_is_owed_and_a_finding_is_challenged() {
     let mut work = open(&dir);
     read_all(&mut work);
     let id = signing_use(&mut work);
-    trace(&mut work, &id);
+    let (traced, limit) = trace(&mut work, &id);
     finish(&mut work, 3, &id).unwrap();
     add(
         &mut work,
         json!({ "kind": "working_assumption", "use": id, "target": "ML-DSA-44" }),
+    );
+    add(
+        &mut work,
+        json!({ "kind": "size_finding", "use": id, "step": traced, "constraint": limit, "class": "I3", "party": "own_system" }),
     );
     for class in qs_method::IMPACT_CLASSES.iter().skip(1) {
         add(
@@ -238,11 +242,15 @@ fn planning_waits_for_the_person_s_stages_and_no_regret_work_does_not() {
         refusal.contains("stage 3 (Trace) is not complete for token-signing"),
         "{refusal}"
     );
-    trace(&mut work, &id);
+    let (traced, limit) = trace(&mut work, &id);
     finish(&mut work, 3, &id).unwrap();
     add(
         &mut work,
         json!({ "kind": "working_assumption", "use": id, "target": "ML-DSA-44" }),
+    );
+    add(
+        &mut work,
+        json!({ "kind": "size_finding", "use": id, "step": traced, "constraint": limit, "class": "I3", "party": "own_system" }),
     );
     for class in qs_method::IMPACT_CLASSES {
         add(
@@ -317,4 +325,60 @@ fn complete_stage_asks_for_what_the_stage_is_completed_by() {
         json!({ "stage": 9, "use": id, "rollout_step": "R1" })
     )
     .contains("R1 is not recorded as deployed"));
+}
+
+#[test]
+fn a_step_without_a_limit_and_a_limit_without_a_sum_are_owed() {
+    let dir = system("silence");
+    let mut work = open(&dir);
+    read_all(&mut work);
+    let id = signing_use(&mut work);
+    let (step, limit) = trace(&mut work, &id);
+    let second = add(
+        &mut work,
+        json!({
+            "kind": "step", "use": id, "object": "signature", "step": "verification", "happens": "the token's signature is verified",
+            "encoding": "base64url", "cite": cite("app/tokens.py", 9, "jwt.decode(token, key"),
+        }),
+    );
+    let refusal = finish(&mut work, 3, &id).unwrap_err();
+    assert!(
+        refusal.contains(&format!("where you looked): {second}")),
+        "{refusal}"
+    );
+    let none = add(
+        &mut work,
+        json!({ "kind": "constraint", "use": id, "step": second, "none_found": "The call takes a token of any length in the files read" }),
+    );
+    finish(&mut work, 3, &id).unwrap();
+    add(
+        &mut work,
+        json!({ "kind": "working_assumption", "use": id, "target": "ML-DSA-44" }),
+    );
+    let refusal = finish(&mut work, 6, &id).unwrap_err();
+    assert!(
+        refusal.contains(&format!("with the limit's own step): {limit}")),
+        "{refusal}"
+    );
+    let finding = |step: &str, limit: &str| json!({ "kind": "size_finding", "use": id, "step": step, "constraint": limit, "class": "I1", "party": "own_system" });
+    assert!(record(&mut work, finding(&second, &limit))
+        .unwrap_err()
+        .contains(&format!(
+            "{limit} is a limit at step {step}, not at {second}"
+        )));
+    assert!(record(&mut work, finding(&second, &none))
+        .unwrap_err()
+        .contains("says that no limit was found"));
+    add(&mut work, finding(&step, &limit));
+    assert!(!finish(&mut work, 6, &id)
+        .unwrap_err()
+        .contains("limits the new size"));
+}
+
+#[test]
+fn the_upkeep_of_a_migrated_system_is_not_asked_for_at_the_start() {
+    let dir = system("upkeep");
+    let work = open(&dir);
+    let said = status(&work).to_string();
+    assert!(!said.contains("Stage 10: the schedules"), "{said}");
 }

@@ -279,6 +279,22 @@ fn stage_three(work: &Work, id: &str) -> Vec<Owed> {
     if !state.has("step", Some(id)) && !state.has("no_flow_map", Some(id)) {
         owed.push(assistant("a flow map: the steps each object passes through (kind step), or the reason there is none (kind no_flow_map)"));
     }
+    let unlimited: Vec<&str> = state
+        .of("step", Some(id))
+        .filter(|step| {
+            !state
+                .of("constraint", Some(id))
+                .any(|limit| limit.is("step", &step.id))
+        })
+        .map(|step| step.id.as_str())
+        .collect();
+    if !unlimited.is_empty() {
+        // Principle P1: not having looked is not the same as no limit.
+        owed.push(assistant(format!(
+            "steps with no limit recorded (kind constraint: a cited limit, a default_row, or none_found with where you looked): {}",
+            unlimited.join(", ")
+        )));
+    }
     let unmarked: Vec<&str> = method::SIDE_PATHS
         .iter()
         .filter(|path| {
@@ -320,6 +336,24 @@ fn stage_six(work: &Work, id: &str) -> Vec<Owed> {
             "impact classes not yet checked, marked not applicable or deferred (kind impact, or size_finding for a size against a limit): {}",
             unchecked.join(", ")
         )));
+    }
+    if target.is_some() {
+        let uncompared: Vec<&str> = state
+            .of("constraint", Some(id))
+            .filter(|limit| limit.text("none_found").is_empty())
+            .filter(|limit| {
+                !state
+                    .of("size_finding", Some(id))
+                    .any(|f| f.is("constraint", &limit.id))
+            })
+            .map(|limit| limit.id.as_str())
+            .collect();
+        if !uncompared.is_empty() {
+            owed.push(assistant(format!(
+                "limits the new size has not been compared with (kind size_finding, with the limit's own step): {}",
+                uncompared.join(", ")
+            )));
+        }
     }
     for finding in &findings {
         let computed_for = finding.computed.as_ref().and_then(|c| c["target"].as_str());
@@ -815,7 +849,11 @@ fn next(work: &Work) -> String {
             }
         }
     }
-    if let Some(said) = first(7, None).or_else(|| first(10, None)) {
+    let planned = work.state.of_kind("plan_step").next().is_some();
+    if let Some(said) = planned
+        .then(|| first(7, None).or_else(|| first(10, None)))
+        .flatten()
+    {
         return said;
     }
     "Nothing more can be done without a person. Put what is listed under ask_the_user to the user, write the artefacts with write_artefacts, and say which stages await sign-off.".to_string()
@@ -880,7 +918,12 @@ pub fn status(work: &Work) -> Value {
         })
         .collect();
     let mut for_a_person: Vec<String> = Vec::new();
+    // Stage 10 keeps a migrated system: it is asked for once there is a plan.
+    let planned = state.of_kind("plan_step").next().is_some();
     for stage in [1u8, 10] {
+        if stage == 10 && !planned {
+            continue;
+        }
         for what in listed(&owes(work, stage, None, None), From::Person) {
             for_a_person.push(format!("Stage {stage}: {what}"));
         }

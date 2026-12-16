@@ -538,14 +538,15 @@ pub const KINDS: &[Kind] = &[
         scope: Scope::Use,
         who: Who::Analysis,
         cites: Cites::May,
-        what: "A limit the object meets. Either cite it with value, operator and unit, or name a default row of Annex A; a finding on a default is Conditional. A fixed length and an upper bound are different operators.",
+        what: "A limit the object meets at a step. Cite it with value, operator and unit; or name a default row of Annex A, on which a finding is Conditional; or, when you looked and the files state none, say so with none_found. Every step needs one of these. A fixed length and an upper bound are different operators.",
         fields: &[
-            may("step", Entry(&["step"]), "The step it applies at."),
+            must("step", Entry(&["step"]), "The step it applies at."),
             may("operator", Choice(OPERATORS), "exactly, at_most or at_least."),
             may("value", Number, "The limit."),
             may("unit", Choice(UNITS), "Its unit. Never left to be guessed."),
             may("condition", Text, "When it applies, if not always."),
             may("default_row", Text, "In place of a cited limit: the id of a default limit, as the sizes tool lists them."),
+            may("none_found", Text, "In place of a limit: where you looked for one at this step and found none."),
         ],
     },
     Kind {

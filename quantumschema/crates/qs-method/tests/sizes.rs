@@ -135,7 +135,7 @@ fn on_a_person_s_disposition_a_finding_awaits_only_a_reader() {
 
 #[test]
 fn what_cannot_be_computed_is_unresolved_and_a_default_is_conditional() {
-    let (_dir, mut work, id, _step, limit) = traced("unresolved");
+    let (_dir, mut work, id, _step, _limit) = traced("unresolved");
     add(
         &mut work,
         json!({ "kind": "working_assumption", "use": id, "target": "ML-DSA-44" }),
@@ -146,6 +146,10 @@ fn what_cannot_be_computed_is_unresolved_and_a_default_is_conditional() {
             "kind": "step", "use": id, "object": "public_key", "step": "transport", "happens": "(for the test) the key is sent as PEM",
             "encoding": "pem", "cite": cite("app/tokens.py", 9, "jwt.decode("),
         }),
+    );
+    let limit = add(
+        &mut work,
+        json!({ "kind": "constraint", "use": id, "step": pem, "default_row": "http/header" }),
     );
     // A step recorded after the trace was finished opens it again.
     assert!(record(&mut work, json!({ "kind": "size_finding", "use": id, "step": pem, "constraint": limit, "class": "I4", "party": "own_system" })).unwrap_err().contains("stage 3 (Trace) is not finished"));
@@ -167,7 +171,7 @@ fn what_cannot_be_computed_is_unresolved_and_a_default_is_conditional() {
     );
     let cookie = add(
         &mut work,
-        json!({ "kind": "constraint", "use": id, "default_row": "http/cookie" }),
+        json!({ "kind": "constraint", "use": id, "step": raw, "default_row": "http/cookie" }),
     );
     finish(&mut work, 3, &id).unwrap();
     let answer = record(&mut work, json!({ "kind": "size_finding", "use": id, "step": raw, "constraint": cookie, "class": "I4", "party": "third_party_network" })).unwrap();

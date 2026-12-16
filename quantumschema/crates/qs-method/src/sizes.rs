@@ -164,6 +164,20 @@ pub(crate) fn finding(
     else {
         return Err("size_finding needs a step and a constraint that stand".to_string());
     };
+    if constraint.text("step") != step.id {
+        return Err(format!(
+            "size_finding: {} is a limit at step {}, not at {}",
+            constraint.id,
+            constraint.text("step"),
+            step.id
+        ));
+    }
+    if !constraint.text("none_found").is_empty() {
+        return Err(format!(
+            "size_finding: {} says that no limit was found; there is nothing to compare with. If the growth matters in itself, record it as an impact of class I7",
+            constraint.id
+        ));
+    }
     let Some((target, basis)) = target_of(work, use_id) else {
         return Err("size_finding: the use has no target to compute against".to_string());
     };
