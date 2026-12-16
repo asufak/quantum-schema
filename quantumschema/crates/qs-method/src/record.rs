@@ -54,6 +54,7 @@ pub(crate) fn key_of(kind: &str) -> Option<&'static [&'static str]> {
         "agility" => &["question"],
         "approval" => &["rollout_step"],
         "check" | "check_accepted" => &["rollout_step", "check"],
+        "size_finding" => &["step", "constraint"],
         _ => return None,
     })
 }
@@ -327,7 +328,6 @@ fn rules(
             }
             Ok(())
         }
-        "size_finding" => Err("size_finding: this version of the server does not yet compute sizes, and a size is never taken from an assistant".to_string()),
         "question" => match method::kind(word("about")) {
             Some(asked) if matches!(asked.who, Who::Decision | Who::World) => Ok(()),
             Some(asked) => Err(format!("question: {} is analysis, which is yours to do; a question is for what only a person can decide or report", asked.name)),
@@ -545,6 +545,10 @@ pub fn record(work: &mut Work, arguments: &Map<String, Value>) -> Answer {
         reported_by.is_some(),
     )?;
     crate::gate::may_record(work, kind, use_id.as_deref(), &fields)?;
+    let computed = match (name, use_id.as_deref()) {
+        ("size_finding", Some(id)) => Some(crate::sizes::finding(work, id, &fields)?),
+        _ => None,
+    };
 
     // A correction names what it replaces.
     let replaces = args::text(arguments, "replaces")?;
@@ -632,7 +636,7 @@ pub fn record(work: &mut Work, arguments: &Map<String, Value>) -> Answer {
         cites,
         decided_by,
         reported_by,
-        computed: None,
+        computed: computed.clone(),
         gone: None,
     };
     let evidence = entry.evidence();
@@ -653,6 +657,7 @@ pub fn record(work: &mut Work, arguments: &Map<String, Value>) -> Answer {
         "stage": stage,
         "use": if name == "use" { Some(id.clone()) } else { use_id },
         "evidence": evidence,
+        "computed": computed,
         "reopened": reopened,
     }))
 }

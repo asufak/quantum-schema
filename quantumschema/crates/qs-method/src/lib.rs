@@ -19,6 +19,9 @@ pub use record::{record, withdraw};
 mod gate;
 pub use gate::*;
 
+mod sizes;
+pub use sizes::sizes;
+
 /// Reading the system for an assessment: lines, searches and the check
 /// of a citation, as tools.
 pub mod reading;
