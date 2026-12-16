@@ -1,0 +1,18 @@
+[package]
+name = "qs-method"
+description = "PQ-Trace as data, and the state of one assessment carried out stage by stage."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+qs-model = { path = "../qs-model" }
+qs-data = { path = "../qs-data" }
+qs-ledger = { path = "../qs-ledger" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

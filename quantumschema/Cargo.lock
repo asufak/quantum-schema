@@ -291,6 +291,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "qs-method"
+version = "0.1.0"
+dependencies = [
+ "qs-data",
+ "qs-ledger",
+ "qs-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "qs-model"
 version = "0.1.0"
 dependencies = [
