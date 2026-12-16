@@ -411,7 +411,7 @@ fn reopen(work: &mut Work, stage: u8, use_id: Option<&str>) -> Vec<String> {
     said
 }
 
-fn person(arguments: &Map<String, Value>, name: &str) -> Result<Option<String>, String> {
+pub(crate) fn person(arguments: &Map<String, Value>, name: &str) -> Result<Option<String>, String> {
     match args::text(arguments, name)? {
         Some(given) if given.len() < 2 || given.eq_ignore_ascii_case("user") || given.eq_ignore_ascii_case("the user") => Err(format!(
             "{name} must name the person, as they gave their name; got {given}. Ask who they are"

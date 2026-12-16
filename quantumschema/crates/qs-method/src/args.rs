@@ -82,6 +82,32 @@ pub(crate) fn is_date(text: &str) -> bool {
     (1..=days).contains(&day)
 }
 
+/// The day that is `days` after 1970-01-01, written `YYYY-MM-DD`.
+pub(crate) fn day(days: i64) -> String {
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let of_era = shifted.rem_euclid(146_097);
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Today by the machine's clock, in universal time.
+pub fn today() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    day((seconds / 86_400) as i64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,5 +119,13 @@ mod tests {
         assert!(!is_date("2027-13-01"));
         assert!(!is_date("27-01-01"));
         assert!(!is_date("soon"));
+    }
+
+    #[test]
+    fn a_day_is_counted_from_1970() {
+        assert_eq!(day(0), "1970-01-01");
+        assert_eq!(day(11_016), "2000-02-29");
+        assert_eq!(day(20_803), "2026-12-16");
+        assert_eq!(day(47_541), "2100-03-01");
     }
 }
