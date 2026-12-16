@@ -544,6 +544,7 @@ pub fn record(work: &mut Work, arguments: &Map<String, Value>) -> Answer {
         !cites.is_empty(),
         reported_by.is_some(),
     )?;
+    crate::gate::may_record(work, kind, use_id.as_deref(), &fields)?;
 
     // A correction names what it replaces.
     let replaces = args::text(arguments, "replaces")?;

@@ -90,3 +90,86 @@ pub fn signing_use(work: &mut Work) -> String {
         }),
     )
 }
+
+pub const OWNER: &str = "Amina Yusuf";
+
+/// Everything stage 1 asks for, the person's part as reported by the owner.
+pub fn scope(work: &mut Work) {
+    add(
+        work,
+        json!({ "kind": "system", "name": "tokens", "repositories": "one repository, as given" }),
+    );
+    add(
+        work,
+        json!({ "kind": "component", "name": "app", "boundary": "inside" }),
+    );
+    add(
+        work,
+        json!({ "kind": "external_party", "name": "browsers", "exchanges": "session tokens" }),
+    );
+    for input in qs_method::PROGRAMME_INPUTS {
+        add(
+            work,
+            json!({ "kind": "programme_input", "input": input, "missing": "yes" }),
+        );
+    }
+    add(
+        work,
+        json!({ "kind": "threat_assumption", "assumption": "Quantum and classical advances against elliptic curves", "decided_by": OWNER }),
+    );
+    add(
+        work,
+        json!({ "kind": "reduced_path", "reason": "No defensible year", "decided_by": OWNER }),
+    );
+    add(
+        work,
+        json!({ "kind": "deadline", "applies": "no", "reported_by": OWNER }),
+    );
+}
+
+/// Everything stage 2 asks of the system, after reading every file.
+pub fn inventory(work: &mut Work) {
+    read_all(work);
+    for source in qs_method::ASSET_SOURCES {
+        let examined = if matches!(*source, "dependencies" | "source_code") {
+            "yes"
+        } else {
+            "no"
+        };
+        add(
+            work,
+            json!({ "kind": "asset_source", "source": source, "examined": examined, "note": "as far as three files show" }),
+        );
+    }
+    add(
+        work,
+        json!({ "kind": "completeness_estimate", "estimate": "complete for the three files", "basis": "every file was read in full" }),
+    );
+}
+
+/// A flow map of one step and one limit for the signing use, with every
+/// side path marked. Returns the step and the constraint.
+pub fn trace(work: &mut Work, id: &str) -> (String, String) {
+    let step = add(
+        work,
+        json!({
+            "kind": "step", "use": id, "object": "signature", "step": "persistence", "happens": "the token, which ends in the signature, is stored in sessions.token",
+            "encoding": "base64url", "size_today": 64, "around": 120, "cite": cite("db/schema.sql", 3, "token VARCHAR(512)"),
+        }),
+    );
+    let limit = add(
+        work,
+        json!({ "kind": "constraint", "use": id, "step": step, "operator": "at_most", "value": 512, "unit": "characters", "cite": cite("db/schema.sql", 3, "VARCHAR(512)") }),
+    );
+    for path in qs_method::SIDE_PATHS {
+        add(
+            work,
+            json!({ "kind": "side_path", "use": id, "path": path, "status": "not_applicable", "note": "No such call in the three files" }),
+        );
+    }
+    (step, limit)
+}
+
+pub fn finish(work: &mut Work, stage: u8, id: &str) -> Answer {
+    qs_method::complete_stage(work, &object(json!({ "stage": stage, "use": id })))
+}

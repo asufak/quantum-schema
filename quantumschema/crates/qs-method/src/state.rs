@@ -165,6 +165,10 @@ impl Assessment {
             .filter(move |entry| entry.kind == kind && entry.use_id.as_deref() == use_id)
     }
 
+    pub fn of_kind<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a Entry> {
+        self.live().filter(move |entry| entry.kind == kind)
+    }
+
     pub fn has(&self, kind: &str, use_id: Option<&str>) -> bool {
         self.of(kind, use_id).next().is_some()
     }
