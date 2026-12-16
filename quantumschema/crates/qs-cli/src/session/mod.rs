@@ -50,7 +50,7 @@ pub struct Session {
     target: Target,
     added: Added,
     /// What was served of each file.
-    served: BTreeMap<String, reading::Served>,
+    served: qs_ledger::Reading,
     /// The packages the system depends on directly.
     direct: Vec<packages::Direct>,
     /// What the assistant said of packages the table does not know.
@@ -77,7 +77,7 @@ impl Session {
             gathered: gather(root, name)?,
             target,
             added: Added::default(),
-            served: BTreeMap::new(),
+            served: qs_ledger::Reading::default(),
             direct: Vec::new(),
             classified: BTreeMap::new(),
             stopped_at: BTreeMap::new(),
@@ -209,7 +209,12 @@ impl Session {
             ],
             miss_rate: None,
         });
-        let (full, part, lines, searched) = self.served_counts();
+        let qs_ledger::ServedCounts {
+            files_in_full: full,
+            files_in_part: part,
+            lines,
+            files_searched_only: searched,
+        } = self.served.counts();
         added.notes.push((
             "Source code".to_string(),
             format!(

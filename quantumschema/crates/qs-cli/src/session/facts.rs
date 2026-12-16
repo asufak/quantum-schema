@@ -176,8 +176,7 @@ impl Session {
     /// The text of cited lines, for a check on what they hold.
     fn cited_text(&self, location: &Location) -> String {
         let text = self.text_of(&location.file).unwrap_or_default();
-        super::reading::lines_of(&text)
-            [(location.line_start - 1) as usize..location.line_end as usize]
+        qs_ledger::lines_of(&text)[(location.line_start - 1) as usize..location.line_end as usize]
             .join("\n")
     }
 }
