@@ -19,6 +19,9 @@ pub use record::{record, withdraw};
 mod gate;
 pub use gate::*;
 
+mod urgency;
+pub use urgency::{urgency, Urgency};
+
 mod sizes;
 pub use sizes::sizes;
 

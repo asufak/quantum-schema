@@ -10,9 +10,10 @@
 //! stage is complete only when it owes nothing at all, and planning and
 //! execution wait for that. Complete is never signed: a person signs.
 
-use crate::args::{self, Answer};
+use crate::args::{self, today, Answer};
 use crate::method::{self, Role, Scope};
 use crate::state::{Declared, Entry, Work};
+use crate::urgency::urgency;
 use qs_model::Examined;
 use serde_json::{json, Map, Value};
 
@@ -861,6 +862,7 @@ pub fn status(work: &Work) -> Value {
                     "target": target,
                     "basis": match basis { Basis::Decided => "a person's disposition", Basis::Candidate => "the candidate of an Await disposition", Basis::Assumed => "your working assumption, not a decision" },
                 })),
+                "urgency": urgency(work, id, &today()).map(|u| json!({ "urgent": u.urgent, "tests": u.tests })),
                 "stages": stages,
                 "rollout": steps,
             })

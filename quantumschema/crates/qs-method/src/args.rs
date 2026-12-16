@@ -82,6 +82,23 @@ pub(crate) fn is_date(text: &str) -> bool {
     (1..=days).contains(&day)
 }
 
+/// Days from 1970-01-01 to a day written `YYYY-MM-DD`.
+pub(crate) fn days(date: &str) -> Option<i64> {
+    if !is_date(date) {
+        return None;
+    }
+    let year: i64 = date[0..4].parse().ok()?;
+    let month: i64 = date[5..7].parse().ok()?;
+    let day: i64 = date[8..10].parse().ok()?;
+    // Count years from March, so that the leap day is the last of one.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let of_era = year.rem_euclid(400);
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    Some(era * 146_097 + day_of_era - 719_468)
+}
+
 /// The day that is `days` after 1970-01-01, written `YYYY-MM-DD`.
 pub(crate) fn day(days: i64) -> String {
     let shifted = days + 719_468;
@@ -127,5 +144,9 @@ mod tests {
         assert_eq!(day(11_016), "2000-02-29");
         assert_eq!(day(20_803), "2026-12-16");
         assert_eq!(day(47_541), "2100-03-01");
+        for date in ["1970-01-01", "2000-02-29", "2026-12-16", "2028-12-31"] {
+            assert_eq!(days(date).map(day).as_deref(), Some(date));
+        }
+        assert_eq!(days("2027-02-29"), None);
     }
 }
