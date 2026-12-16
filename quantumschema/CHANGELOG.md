@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The method served to an assistant.** `quantumschema method serve <system> --out <directory>` serves all ten stages of PQ-Trace over the Model Context Protocol, for a system in any language and without the engine's detectors. Twelve tools: where the assessment stands, the guide to a stage, reading, recording, sizes, completing a stage, writing the ten documents. Specification: `docs/method-server.md`.
+- Each use carries its own stage. A stage is completed only when its checkable exit criteria hold; planning waits for a person's stages, and nothing is executed on an unsigned stage.
+- A person's decision is refused unless a person is named; the assistant records a question instead. `quantumschema method sign` is run by a person in a terminal. No tool signs.
+- Size findings are computed from a recorded step and limit. On an assumed target or a default limit they are Conditional.
+- A file changed since the assessment began is neither served nor cited. This holds for `assist` as well.
+- Run by hand on a made-up Python service (`docs/worked-run-sprint-13.md`, `examples/token-service`). Not measured (#156).
 - **An assessment carried out by an assistant and checked by the engine.** `quantumschema assist <system> --target <algorithm> --out <directory>` serves a session over the Model Context Protocol. The engine's own pass runs first. The assistant then reads the system through the server and states uses, sites, routes, limits and stops; the engine checks each against the code, supplies every post-quantum size and does the arithmetic. Protocol: `docs/assisted-assessment.md`.
 - A stated fact must cite lines the server showed in the session and quote text that is on them, or it is refused. The engine hashes the lines itself.
 - Four steps (inventory, sources, trace, limits), each with obligations: every direct dependency the package table does not know is classified, every use has a site or a stop, every source is followed somewhere or stopped, every place reached has a limit or the statement that none was found. `finish` refuses while anything is owed.
