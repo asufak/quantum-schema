@@ -141,7 +141,7 @@ fn every_listed_tool_is_read_only_and_closed_to_unknown_arguments() {
 #[test]
 fn the_summary_counts_what_the_record_holds() {
     let server = server();
-    let record = server.record();
+    let record = server.record().unwrap();
     let summary = call(&server, "record_summary", json!({})).unwrap();
     assert_eq!(summary["system"]["name"], record.system.name.as_str());
     assert_eq!(
@@ -183,7 +183,7 @@ fn a_call_that_cannot_be_made() {
 #[test]
 fn coverage_gives_the_blind_spots_and_the_miss_rate_as_recorded() {
     let server = server();
-    let record = server.record();
+    let record = server.record().unwrap();
     let coverage = call(&server, "coverage", json!({})).unwrap();
     assert_eq!(
         coverage["tools"],
@@ -231,7 +231,7 @@ fn findings_are_listed_and_filtered() {
         (json!(3), json!(0))
     );
     let first = &all["findings"][0];
-    let recorded = &server.record().findings[0];
+    let recorded = &server.record().unwrap().findings[0];
     assert_eq!(first["margin"], recorded.sizes[0].margin);
     assert_eq!(first["location"], "src/event.rs:360");
 
@@ -277,7 +277,7 @@ fn a_filter_that_cannot_be_applied_is_refused_not_dropped() {
 #[test]
 fn a_finding_is_explained_with_all_it_rests_on() {
     let server = server();
-    let record = server.record();
+    let record = server.record().unwrap();
     let explained = call(&server, "explain_finding", json!({"id": "F-3"})).unwrap();
     let finding = record.findings.iter().find(|f| f.id == "F-3").unwrap();
     // The finding itself is the record's, unchanged.
@@ -333,7 +333,7 @@ fn stops_are_listed_with_their_reasons() {
     assert_eq!(stops["by_reason"], json!({"opaque_component": 1}));
     assert_eq!(
         stops["stops"][0]["note"],
-        server.record().stops[0].note.as_str()
+        server.record().unwrap().stops[0].note.as_str()
     );
     let by = |arguments: Value| ids(&call(&server, "list_stops", arguments).unwrap(), "stops");
     assert_eq!(
@@ -349,7 +349,7 @@ fn stops_are_listed_with_their_reasons() {
 #[test]
 fn sites_are_listed_with_their_basis_and_findings() {
     let server = server();
-    let record = server.record();
+    let record = server.record().unwrap();
     let sites = call(&server, "list_sites", json!({})).unwrap();
     assert_eq!(ids(&sites, "sites"), ["S-1", "S-2", "S-3"]);
     assert_eq!(sites["sites"][2]["findings"], json!(["F-3"]));
@@ -463,7 +463,7 @@ fn the_filter_words_are_the_models_words() {
 #[test]
 fn the_inventory_lists_each_use_with_its_package() {
     let server = server();
-    let record = server.record();
+    let record = server.record().unwrap();
     let inventory = call(&server, "inventory", json!({})).unwrap();
     assert_eq!(inventory["matched"], record.uses.len());
     let first = &inventory["uses"][0];

@@ -10,6 +10,7 @@ const EXAMPLE: &str = include_str!("../../../spec/example/record.json");
 /// A workbench with one tool, which removes the record's last finding.
 struct Bench {
     record: Record,
+    keeps_a_record: bool,
     client: Option<(String, String)>,
 }
 
@@ -37,8 +38,8 @@ impl Workbench for Bench {
         Ok(json!({ "left": self.record.findings.len(), "client": self.client }))
     }
 
-    fn record(&self) -> Record {
-        self.record.clone()
+    fn record(&self) -> Option<Record> {
+        self.keeps_a_record.then(|| self.record.clone())
     }
 
     fn client(&mut self, name: &str, version: &str) {
@@ -47,8 +48,13 @@ impl Workbench for Bench {
 }
 
 fn server() -> Server {
+    bench(true)
+}
+
+fn bench(keeps_a_record: bool) -> Server {
     Server::on(Box::new(Bench {
         record: serde_json::from_str(EXAMPLE).unwrap(),
+        keeps_a_record,
         client: None,
     }))
 }
@@ -108,7 +114,7 @@ fn the_reading_tools_answer_from_the_record_as_it_stands() {
         text["result"]["counts"]["findings"].as_u64().unwrap()
     };
     let before = count(&server);
-    assert_eq!(before as usize, server.record().findings.len());
+    assert_eq!(before as usize, server.record().unwrap().findings.len());
     let done = call(&server, "drop_last", json!({"why": "to see"}));
     assert_eq!(done["isError"], false);
     assert_eq!(count(&server), before - 1);
@@ -125,5 +131,26 @@ fn a_refusal_is_a_result_the_assistant_can_read() {
     );
     // Nothing changed.
     let example: Record = serde_json::from_str(EXAMPLE).unwrap();
-    assert_eq!(server.record().findings.len(), example.findings.len());
+    assert_eq!(
+        server.record().unwrap().findings.len(),
+        example.findings.len()
+    );
+}
+
+#[test]
+fn a_workbench_without_a_record_offers_its_own_tools_alone() {
+    let server = bench(false);
+    assert!(server.record().is_none());
+    let none = serde_json::Map::new();
+    let tools: Value = serde_json::from_str(&server.call_once("tools", &none).unwrap()).unwrap();
+    assert_eq!(tools.as_array().unwrap().len(), 1);
+    assert_eq!(tools[0]["name"], "drop_last");
+    assert_eq!(
+        server.call_once("drop_last", &none).unwrap_err(),
+        "drop_last needs the argument why"
+    );
+    assert_eq!(
+        server.call_once("record_summary", &none).unwrap_err(),
+        "tool not known: record_summary"
+    );
 }

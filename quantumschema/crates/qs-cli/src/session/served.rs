@@ -30,8 +30,8 @@ impl Workbench for Session {
         Session::call(self, name, arguments)
     }
 
-    fn record(&self) -> Record {
-        Session::record(self)
+    fn record(&self) -> Option<Record> {
+        Some(Session::record(self))
     }
 
     fn client(&mut self, name: &str, version: &str) {
@@ -47,31 +47,5 @@ pub fn call_once(
     tool: &str,
     arguments: &Map<String, Value>,
 ) -> Result<String, String> {
-    let server = qs_mcp::Server::on(Box::new(session));
-    let request = if tool == "tools" {
-        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-    } else {
-        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})
-    };
-    let line = server.handle_line(&request.to_string()).unwrap_or_default();
-    let answer: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-    if let Some(error) = answer.get("error") {
-        return Err(error["message"]
-            .as_str()
-            .unwrap_or("not answered")
-            .to_string());
-    }
-    let result = &answer["result"];
-    if tool == "tools" {
-        return Ok(serde_json::to_string_pretty(&result["tools"]).unwrap_or_default());
-    }
-    let text = result["content"][0]["text"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    if result["isError"] == true {
-        Err(text.trim_start_matches("Refused: ").to_string())
-    } else {
-        Ok(text)
-    }
+    qs_mcp::Server::on(Box::new(session)).call_once(tool, arguments)
 }

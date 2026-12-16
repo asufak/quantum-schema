@@ -47,8 +47,9 @@ pub trait Workbench {
         name: &str,
         arguments: &serde_json::Map<String, Value>,
     ) -> Result<Value, String>;
-    /// The record as it stands.
-    fn record(&self) -> Record;
+    /// The record as it stands. `None` for a workbench that makes no
+    /// record: the server then offers the workbench's tools alone.
+    fn record(&self) -> Option<Record>;
     /// Who the client says it is.
     fn client(&mut self, name: &str, version: &str);
 }
@@ -75,17 +76,22 @@ impl Server {
     /// A server on a workbench: its tools, and the reading tools on the
     /// record it is making.
     pub fn on(workbench: Box<dyn Workbench>) -> Server {
+        let tools = if workbench.record().is_some() {
+            tools::all()
+        } else {
+            Vec::new()
+        };
         Server {
             source: Source::Live(RefCell::new(workbench)),
-            tools: tools::all(),
+            tools,
         }
     }
 
-    /// The record this server answers from, as it stands.
-    pub fn record(&self) -> Cow<'_, Record> {
+    /// The record this server answers from, as it stands, if it has one.
+    pub fn record(&self) -> Option<Cow<'_, Record>> {
         match &self.source {
-            Source::Fixed(record) => Cow::Borrowed(record),
-            Source::Live(workbench) => Cow::Owned(workbench.borrow().record()),
+            Source::Fixed(record) => Some(Cow::Borrowed(record)),
+            Source::Live(workbench) => workbench.borrow().record().map(Cow::Owned),
         }
     }
 
@@ -199,7 +205,10 @@ impl Server {
         let Some(tool) = self.tools.iter().find(|t| t.name == name) else {
             return Err((INVALID_PARAMS, format!("tool not known: {name}")));
         };
-        Ok(match tool.call(&self.record(), arguments) {
+        let Some(record) = self.record() else {
+            return Err((INVALID_PARAMS, "this server has no record".to_string()));
+        };
+        Ok(match tool.call(&record, arguments) {
             Ok(value) => json!({
                 "content": [{
                     "type": "text",
@@ -226,6 +235,38 @@ impl Server {
             Ok(result) => result_line(&id, result),
             Err((code, message)) => RpcError { id, code, message }.to_line(),
         })
+    }
+
+    /// One call without a client: the answer's text, or the refusal.
+    /// `tools` lists every tool with its arguments.
+    pub fn call_once(
+        &self,
+        tool: &str,
+        arguments: &serde_json::Map<String, Value>,
+    ) -> Result<String, String> {
+        let (method, params) = if tool == "tools" {
+            ("tools/list", json!({}))
+        } else {
+            (
+                "tools/call",
+                json!({ "name": tool, "arguments": arguments }),
+            )
+        };
+        let request = Request {
+            id: Some(json!(1)),
+            method: method.to_string(),
+            params,
+        };
+        let result = self.answer(&request).map_err(|(_, message)| message)?;
+        if tool == "tools" {
+            return Ok(pretty(&result["tools"]));
+        }
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        if result["isError"] == true {
+            Err(text.trim_start_matches("Refused: ").to_string())
+        } else {
+            Ok(text.to_string())
+        }
     }
 
     /// Reads messages until the input ends. Blank lines are skipped.
