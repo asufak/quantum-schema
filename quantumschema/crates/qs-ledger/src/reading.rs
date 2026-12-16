@@ -134,11 +134,21 @@ fn shown(line: &str) -> String {
     format!("{} [line cut: {} bytes in all]", &line[..end], line.len())
 }
 
-/// The text of a file inside the boundary.
+/// The text of a file inside the boundary, as it was when the boundary
+/// was scanned. A file changed since is refused: a citation would be of
+/// something else than the files the assessment is about.
 pub fn text_of(builder: &LedgerBuilder, path: &str) -> Result<String, String> {
     let bytes = builder.read(path).map_err(|_| {
         format!("{path} is not a file of the examined system; list_files gives the paths")
     })?;
+    if builder
+        .file(path)
+        .is_some_and(|file| file.sha256 != crate::sha256_hex(&bytes))
+    {
+        return Err(format!(
+            "{path} has changed since this assessment read the system; an assessment is of the files as they were. Put the file back, or assess the changed system anew in another output directory"
+        ));
+    }
     String::from_utf8(bytes).map_err(|_| format!("{path} is not text and cannot be served"))
 }
 
@@ -472,6 +482,22 @@ mod tests {
         assert_eq!(reading.lines_served("a.py"), 1);
         assert_eq!(builder.file("b.txt").unwrap().examined, Examined::Searched);
         assert_eq!(reading.counts().files_searched_only, 1);
+    }
+
+    #[test]
+    fn a_file_changed_since_the_scan_is_not_served_or_cited() {
+        let (dir, mut builder) = sample("changed");
+        let mut reading = Reading::default();
+        reading.read(&mut builder, "a.py", None, None).unwrap();
+        dir.write("a.py", "import nacl\n\n\n    return key.sign(body)\n");
+        for refusal in [
+            reading
+                .cite(&builder, "a.py", 4, 4, "key.sign(body)", "cite")
+                .unwrap_err(),
+            reading.read(&mut builder, "a.py", None, None).unwrap_err(),
+        ] {
+            assert!(refusal.contains("a.py has changed since"), "{refusal}");
+        }
     }
 
     #[test]
