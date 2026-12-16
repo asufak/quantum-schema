@@ -98,6 +98,15 @@ pub struct ServedCounts {
     pub files_searched_only: u64,
 }
 
+/// What was served of one file, as kept between processes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedFile {
+    pub path: String,
+    /// First and last line of each run of lines served.
+    pub ranges: Vec<(u32, u32)>,
+    pub searched: bool,
+}
+
 /// The lines of a text: split on `\n`, as a citation's hash counts them.
 /// A last line that is empty, after a final newline, is not a line.
 pub fn lines_of(text: &str) -> Vec<&str> {
@@ -343,6 +352,60 @@ impl Reading {
             .ok_or_else(|| format!("{name}: {file} lines {start} to {end} could not be hashed"))
     }
 
+    /// The account in a form that can be kept between processes: for
+    /// each file the ranges of lines served and whether it was searched.
+    pub fn saved(&self) -> Vec<SavedFile> {
+        self.served
+            .iter()
+            .map(|(path, served)| {
+                let mut ranges: Vec<(u32, u32)> = Vec::new();
+                for line in &served.lines {
+                    match ranges.last_mut() {
+                        Some((_, end)) if *end + 1 == *line => *end = *line,
+                        _ => ranges.push((*line, *line)),
+                    }
+                }
+                SavedFile {
+                    path: path.clone(),
+                    ranges,
+                    searched: served.searched,
+                }
+            })
+            .collect()
+    }
+
+    /// Takes up a kept account on the same files and marks the ledger
+    /// from it. A file that is no longer there, or a line past a file's
+    /// end, is left out: it was not served of these files.
+    pub fn restore(builder: &mut LedgerBuilder, saved: &[SavedFile]) -> Reading {
+        let mut reading = Reading::default();
+        for file in saved {
+            let Ok(text) = text_of(builder, &file.path) else {
+                continue;
+            };
+            let total = lines_of(&text).len() as u32;
+            let lines: Vec<u32> = file
+                .ranges
+                .iter()
+                .flat_map(|(from, to)| *from..=(*to).min(total))
+                .collect();
+            if file.searched {
+                let entry = reading.served.entry(file.path.clone()).or_default();
+                entry.total = total;
+                entry.searched = true;
+                builder.mark(
+                    &file.path,
+                    Examined::Searched,
+                    Some("Searched for text at the assistant's request; no line of it was served"),
+                );
+            }
+            if !lines.is_empty() {
+                reading.serve(builder, &file.path, total, lines);
+            }
+        }
+        reading
+    }
+
     pub fn counts(&self) -> ServedCounts {
         let mut counts = ServedCounts::default();
         for served in self.served.values() {
@@ -409,6 +472,30 @@ mod tests {
         assert_eq!(reading.lines_served("a.py"), 1);
         assert_eq!(builder.file("b.txt").unwrap().examined, Examined::Searched);
         assert_eq!(reading.counts().files_searched_only, 1);
+    }
+
+    #[test]
+    fn a_kept_account_is_taken_up_again() {
+        let (_dir, mut builder) = sample("restore");
+        let mut reading = Reading::default();
+        reading
+            .read(&mut builder, "a.py", Some(3), Some(4))
+            .unwrap();
+        reading
+            .search(&mut builder, "nothing at all", "", false, 5)
+            .unwrap();
+        let mut saved = reading.saved();
+        assert_eq!(saved[0].ranges, [(3, 4)]);
+        saved[0].ranges.push((9, 12));
+        let mut again = LedgerBuilder::scan(builder.root()).unwrap();
+        let restored = Reading::restore(&mut again, &saved);
+        assert_eq!(restored.lines_served("a.py"), 2);
+        assert_eq!(restored.counts(), reading.counts());
+        assert_eq!(again.file("a.py").unwrap().examined, Examined::ReadPart);
+        assert_eq!(again.file("b.txt").unwrap().examined, Examined::Searched);
+        assert!(restored
+            .cite(&again, "a.py", 4, 4, "key.sign(body)", "cite")
+            .is_ok());
     }
 
     #[test]
