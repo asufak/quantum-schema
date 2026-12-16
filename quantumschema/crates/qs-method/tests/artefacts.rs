@@ -92,3 +92,39 @@ fn text_from_the_system_cannot_become_markup() {
         "{text}"
     );
 }
+
+#[test]
+fn a_condition_stands_beside_its_sum_and_an_incidental_finding_is_listed_once() {
+    let dir = system("condition");
+    let mut work = open(&dir);
+    read_all(&mut work);
+    let id = signing_use(&mut work);
+    let (step, _) = trace(&mut work, &id);
+    let limit = add(
+        &mut work,
+        json!({ "kind": "constraint", "use": id, "step": step, "operator": "at_most", "value": 512, "unit": "characters", "condition": "strict mode only", "cite": cite("db/schema.sql", 3, "VARCHAR(512)") }),
+    );
+    finish(&mut work, 3, &id).unwrap();
+    add(
+        &mut work,
+        json!({ "kind": "working_assumption", "use": id, "target": "ML-DSA-44" }),
+    );
+    add(
+        &mut work,
+        json!({ "kind": "size_finding", "use": id, "step": step, "constraint": limit, "class": "I1", "party": "own_system" }),
+    );
+    add(
+        &mut work,
+        json!({ "kind": "incidental", "use": id, "defect": "the key is never rotated", "cite": cite("app/tokens.py", 6, "jwt.encode(") }),
+    );
+    let report = document(&work, 6);
+    assert!(
+        report.contains("- the limit applies when: strict mode only"),
+        "{report}"
+    );
+    assert_eq!(
+        report.matches("the key is never rotated").count(),
+        1,
+        "{report}"
+    );
+}

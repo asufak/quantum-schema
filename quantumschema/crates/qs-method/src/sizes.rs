@@ -246,6 +246,9 @@ pub(crate) fn finding(
         "limit": { "operator": limit.operator, "value": limit.value, "unit": limit.unit },
         "lines_to_read": lines,
     });
+    if !constraint.text("condition").is_empty() {
+        computed["condition"] = json!(constraint.text("condition"));
+    }
     let unresolved = |mut computed: Value, missing: String, assumptions: &[String]| {
         computed["result"] = json!("not_computed");
         computed["status"] = json!("Unresolved");

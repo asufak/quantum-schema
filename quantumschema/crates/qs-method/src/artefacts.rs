@@ -404,6 +404,9 @@ fn findings(out: &mut String, work: &Work) {
                     shown(&c["size_before_is"])
                 );
             }
+            if let Some(when) = c["condition"].as_str() {
+                let _ = writeln!(out, "- the limit applies when: {}", plain(when));
+            }
             if let Some(missing) = c["missing"].as_str() {
                 let _ = writeln!(out, "- missing: {}", plain(missing));
             }
@@ -434,7 +437,7 @@ fn findings(out: &mut String, work: &Work) {
             );
         }
     }
-    each_use(out, work, 6, &["size_finding"]);
+    each_use(out, work, 6, &["size_finding", "incidental"]);
     line(out, "## Incidental findings\n");
     let incidental: Vec<&Entry> = work.state.of_kind("incidental").collect();
     if incidental.is_empty() {
