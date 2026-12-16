@@ -90,6 +90,32 @@ What the server does and does not do:
 - **A record quotes the system it describes**: paths, names, code, SQL. Such text could be written to look like an instruction to the assistant. The server says that it is data, in the instructions it gives when a session starts and in a notice on every result. That lowers the risk and does not remove it: treat an assistant's account of a record from a system you do not trust as you would treat the system.
 - The transport is written here on `serde_json`: one JSON-RPC message per line, no batches. Protocol versions 2024-11-05, 2025-03-26 and 2025-06-18 are answered as asked; a client that asks for another is offered the newest of these.
 
+## The method, followed by an assistant
+
+`quantumschema method serve <system> --out <directory>` serves PQ-Trace itself: all ten stages, on a system in any language. The assistant asks what the current stage requires, reads the system through the server, records what it finds, and cannot move a use on until the stage's exit criteria hold. It does not use the engine's detectors. Specification: `docs/method-server.md`.
+
+With Claude Code:
+
+```
+claude mcp add pq-trace -- /path/to/quantumschema method serve /path/to/system --out /path/to/output
+```
+
+Other clients:
+
+```
+{ "mcpServers": { "pq-trace": { "command": "/path/to/quantumschema", "args": ["method", "serve", "/path/to/system", "--out", "/path/to/output"] } } }
+```
+
+Then ask the assistant to assess the system by the method. `examples/token-service` is a small made-up system to try it on.
+
+- The server serves the files, checks that each cited line says what is quoted, supplies every post-quantum size and does the sums. It finds nothing by itself: what the assistant does not look for is not found.
+- **Decisions are yours.** The planning horizon, priorities, dispositions and accepted risks are refused unless a person is named. The assistant records a question and asks you. It can still write down a name you did not give; every decision in the documents says "as told to the assistant", so check them.
+- **You sign, in your own terminal:** `quantumschema method sign <system> --out <directory> --stage 1 --role system_owner`. No tool signs. Until stages 1 to 6 are signed the documents say "Draft".
+- `quantumschema method call <system> --out <directory> <tool> '<json>'` makes one call, for an agent with a shell.
+- The assessment is kept in `assessment.json` and continues where it stopped. It is of the files as they were: if they change, start in a new directory.
+
+How well an assistant does with it has not been measured.
+
 ## Exports
 
 ```
@@ -131,8 +157,9 @@ Both exports were checked against the schemas their maintainers publish, with `s
 | `qs-calc` | Stage 6 arithmetic: sizes, margins, index entries, URLs, list capacity, findings |
 | `qs-report` | The five documents, from the record and `decisions.toml` |
 | `qs-mcp` | Serves a record to an assistant: JSON-RPC over standard input and output, and the tools |
+| `qs-method` | PQ-Trace as a table, the state of one assessment, stage gating, sign-off, the ten documents, and the tools that serve them |
 | `qs-export` | CycloneDX 1.6 and SARIF 2.1.0, written from the record |
-| `qs-cli` | The `quantumschema` command: `assess`, `render`, `check`, `selftest`, `mcp`, `export` |
+| `qs-cli` | The `quantumschema` command: `assess`, `render`, `check`, `selftest`, `mcp`, `assist`, `call`, `method`, `export` |
 
 Before committing: `./check.sh` (format, lint with warnings as errors, tests).
 
