@@ -28,6 +28,9 @@ pub use sizes::sizes;
 mod sign;
 pub use sign::{sign, Signing};
 
+mod artefacts;
+pub use artefacts::*;
+
 /// Reading the system for an assessment: lines, searches and the check
 /// of a citation, as tools.
 pub mod reading;
