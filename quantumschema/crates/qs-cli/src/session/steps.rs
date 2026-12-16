@@ -160,7 +160,12 @@ fn assessment_status(session: &mut Session, _: &Map<String, Value>) -> Answer {
         })
         .collect();
     let record = session.record();
-    let (full, part, lines, searched) = session.served_counts();
+    let qs_ledger::ServedCounts {
+        files_in_full: full,
+        files_in_part: part,
+        lines,
+        files_searched_only: searched,
+    } = session.served.counts();
     Ok(json!({
         "system": record.system,
         "target": record.target,

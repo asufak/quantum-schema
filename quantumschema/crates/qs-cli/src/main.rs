@@ -112,6 +112,10 @@ enum Command {
         /// The tool's arguments as a JSON object. Default: none.
         arguments: Option<String>,
     },
+    /// The methodology itself, all ten stages, for an assistant to follow
+    /// on a system in any language.
+    #[command(subcommand)]
+    Method(qs_cli::MethodCommand),
     /// Serve the record in an output directory to an assistant, over the
     /// Model Context Protocol on standard input and output. Reads the
     /// record once when it starts; examines nothing and writes nothing.
@@ -246,12 +250,7 @@ fn main() -> ExitCode {
         } => {
             let session = qs_cli::resolve_target(&target, &also)
                 .and_then(|target| qs_cli::Session::resume(&path, target, name.as_deref(), &out));
-            let arguments = match arguments.as_deref().map(serde_json::from_str) {
-                None => Ok(serde_json::Map::new()),
-                Some(Ok(serde_json::Value::Object(arguments))) => Ok(arguments),
-                Some(Ok(other)) => Err(format!("the arguments must be a JSON object; got {other}")),
-                Some(Err(e)) => Err(format!("the arguments are not JSON: {e}")),
-            };
+            let arguments = qs_cli::json_arguments(arguments.as_deref());
             match (session, arguments) {
                 (Err(message), _) | (_, Err(message)) => {
                     eprintln!("error: {message}");
@@ -272,6 +271,7 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Command::Method(command) => qs_cli::method(command),
         Command::Mcp { dir } => match qs_cli::read_record(&dir) {
             Ok(record) => {
                 // Standard output carries the protocol and nothing else.

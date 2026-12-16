@@ -238,6 +238,7 @@ dependencies = [
  "qs-inventory",
  "qs-ledger",
  "qs-mcp",
+ "qs-method",
  "qs-model",
  "qs-report",
  "qs-rust",
@@ -285,6 +286,18 @@ dependencies = [
 name = "qs-mcp"
 version = "0.1.0"
 dependencies = [
+ "qs-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "qs-method"
+version = "0.1.0"
+dependencies = [
+ "qs-data",
+ "qs-ledger",
+ "qs-mcp",
  "qs-model",
  "serde",
  "serde_json",
