@@ -31,6 +31,12 @@ pub use sign::{sign, Signing};
 mod artefacts;
 pub use artefacts::*;
 
+mod guide;
+pub use guide::stage_guide;
+
+mod served;
+pub use served::INSTRUCTIONS;
+
 /// Reading the system for an assessment: lines, searches and the check
 /// of a citation, as tools.
 pub mod reading;

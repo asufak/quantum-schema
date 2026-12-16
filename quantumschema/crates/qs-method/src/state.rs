@@ -214,6 +214,20 @@ pub struct Work {
     pub builder: LedgerBuilder,
     pub reading: Reading,
     out: Option<PathBuf>,
+    /// The state file as this process last read or wrote it.
+    on_disk: Option<String>,
+}
+
+fn saved(state: &Assessment) -> Vec<SavedFile> {
+    state
+        .served
+        .iter()
+        .map(|served| SavedFile {
+            path: served.path.clone(),
+            ranges: served.ranges.clone(),
+            searched: served.searched,
+        })
+        .collect()
 }
 
 fn boundary_hash(builder: &LedgerBuilder) -> (String, u64) {
@@ -258,6 +272,7 @@ impl Work {
                 builder,
                 reading: Reading::default(),
                 out: out.map(Path::to_path_buf),
+                on_disk: None,
             });
         };
         let text =
@@ -282,22 +297,43 @@ impl Work {
                 kept.display()
             ));
         }
-        let saved: Vec<SavedFile> = state
-            .served
-            .iter()
-            .map(|served| SavedFile {
-                path: served.path.clone(),
-                ranges: served.ranges.clone(),
-                searched: served.searched,
-            })
-            .collect();
-        let reading = Reading::restore(&mut builder, &saved);
+        let reading = Reading::restore(&mut builder, &saved(&state));
         Ok(Work {
             state,
             builder,
             reading,
             out: out.map(Path::to_path_buf),
+            on_disk: Some(text),
         })
+    }
+
+    /// Takes up what another process wrote since this one last did: a
+    /// person signs with the command while the server runs, and the
+    /// server must not write its older state over the signature.
+    pub fn refresh(&mut self) -> Result<(), String> {
+        let Some(file) = self.out.as_ref().map(|out| out.join(STATE_FILE)) else {
+            return Ok(());
+        };
+        if !file.exists() {
+            return Ok(());
+        }
+        let text =
+            std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        if self.on_disk.as_ref() == Some(&text) {
+            return Ok(());
+        }
+        let state: Assessment =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+        if state.boundary_sha256 != self.state.boundary_sha256 {
+            return Err(format!(
+                "{} now holds an assessment of other files; start the server again",
+                file.display()
+            ));
+        }
+        self.reading = Reading::restore(&mut self.builder, &saved(&state));
+        self.state = state;
+        self.on_disk = Some(text);
+        Ok(())
     }
 
     /// Writes the state, whole, beside the old one and then in its place.
@@ -316,10 +352,15 @@ impl Work {
             })
             .collect();
         std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-        let text = serde_json::to_string_pretty(&self.state).map_err(|e| e.to_string())?;
+        let text = serde_json::to_string_pretty(&self.state).map_err(|e| e.to_string())? + "\n";
+        if self.on_disk.as_ref() == Some(&text) {
+            return Ok(());
+        }
         let partial = out.join(format!("{STATE_FILE}.partial"));
-        std::fs::write(&partial, text + "\n").map_err(|e| format!("{}: {e}", partial.display()))?;
-        std::fs::rename(&partial, out.join(STATE_FILE)).map_err(|e| e.to_string())
+        std::fs::write(&partial, &text).map_err(|e| format!("{}: {e}", partial.display()))?;
+        std::fs::rename(&partial, out.join(STATE_FILE)).map_err(|e| e.to_string())?;
+        self.on_disk = Some(text);
+        Ok(())
     }
 
     pub fn out(&self) -> Option<&Path> {

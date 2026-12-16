@@ -296,6 +296,7 @@ version = "0.1.0"
 dependencies = [
  "qs-data",
  "qs-ledger",
+ "qs-mcp",
  "qs-model",
  "serde",
  "serde_json",

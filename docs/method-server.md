@@ -66,12 +66,25 @@ When the next thing a stage needs is a person's decision, the status says so in 
 | `stage_guide` | The method's text for one stage: purpose, activities, what to record and how, exit criteria, sign-off |
 | `list_files`, `read_file`, `search_text`, `check_citation` | Reading the system through the server |
 | `record` | Adds one entry to a stage's artefact. The kinds of entry and their fields come from `stage_guide` |
+| `withdraw_entry` | Marks an entry as withdrawn, with the reason. Nothing is deleted; refused while other entries rest on it |
 | `list_entries` | What has been recorded, by stage, kind or use |
 | `sizes` | The size of a target algorithm's object in an encoding, with what surrounds it, against a limit; the targets and default limits the tables hold |
 | `complete_stage` | Checks a stage's exit criteria for a use or for the system. Refused with the list of what is missing |
 | `write_artefacts` | Writes the documents from the state |
 
-Sign-off is `quantumschema method … sign`, run by the person. It is not in this list.
+### The command
+
+| Command | What it does |
+|---|---|
+| `quantumschema method serve <system> --out <dir>` | Serves the tools over the Model Context Protocol on standard input and output |
+| `quantumschema method call <system> --out <dir> <tool> [arguments]` | One call, for an agent with a shell and no protocol client. `tools` lists the tools, `instructions` prints what a protocol client is told at the start |
+| `quantumschema method sign <system> --out <dir> --stage <n> --role <role> [--use <id>] [--step <R0…R8>]` | A person signs a stage |
+
+Sign-off is not among the tools. The command writes the documents, says which to read, and asks the person to type their name. It runs only in a terminal, so that an assistant that runs shell commands does not sign by accident or on request. That is a guard and not a proof: a program that imitates a terminal would pass it, and the server does not verify who is typing.
+
+A signature lapses when something is recorded in the stage after it. The server takes up a signature given while it is running.
+
+The assessment is of the files as they were when it began. A file changed since is neither served nor cited, and an assessment is not taken up again on changed files; the changed system is assessed in a new directory.
 
 ## 7. What a result may be called
 
