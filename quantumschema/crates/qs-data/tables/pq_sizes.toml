@@ -6,8 +6,13 @@
 # person. The ML-KEM and SLH-DSA rows have not been checked. A finding that
 # uses an unverified row is Conditional. To verify a row, check it against
 # the standard, set verified = true and record the table in `source`.
+#
+# private_key_seed is the form a private key may be kept in instead of the
+# expanded one: 32 bytes for ML-DSA (RFC 9881, section 6) and 64 bytes for
+# ML-KEM (RFC 9935, section 6). Both were read in the RFCs on 2026-12-17 by
+# the assistant that wrote the engine. `verified` speaks of the other sizes.
 
-version = "annex-c-2-2026-12-08"
+version = "annex-c-3-2026-12-17"
 
 [[algorithm]]
 name = "ML-KEM-512"
@@ -15,6 +20,7 @@ kind = "kem"
 standard = "FIPS 203"
 public_key = 800
 private_key = 1632
+private_key_seed = 64
 ciphertext = 768
 verified = false
 
@@ -24,6 +30,7 @@ kind = "kem"
 standard = "FIPS 203"
 public_key = 1184
 private_key = 2400
+private_key_seed = 64
 ciphertext = 1088
 verified = false
 
@@ -33,6 +40,7 @@ kind = "kem"
 standard = "FIPS 203"
 public_key = 1568
 private_key = 3168
+private_key_seed = 64
 ciphertext = 1568
 verified = false
 
@@ -42,6 +50,7 @@ kind = "signature"
 standard = "FIPS 204"
 public_key = 1312
 private_key = 2560
+private_key_seed = 32
 signature = 2420
 verified = true
 source = 'FIPS 204, Table 2 "Sizes (in bytes) of keys and signatures of ML-DSA", page 16; NIST.FIPS.204.pdf from nvlpubs.nist.gov, sha256 57239b9f...6b6b'
@@ -52,6 +61,7 @@ kind = "signature"
 standard = "FIPS 204"
 public_key = 1952
 private_key = 4032
+private_key_seed = 32
 signature = 3309
 verified = true
 source = 'FIPS 204, Table 2 "Sizes (in bytes) of keys and signatures of ML-DSA", page 16; NIST.FIPS.204.pdf from nvlpubs.nist.gov, sha256 57239b9f...6b6b'
@@ -62,6 +72,7 @@ kind = "signature"
 standard = "FIPS 204"
 public_key = 2592
 private_key = 4896
+private_key_seed = 32
 signature = 4627
 verified = true
 source = 'FIPS 204, Table 2 "Sizes (in bytes) of keys and signatures of ML-DSA", page 16; NIST.FIPS.204.pdf from nvlpubs.nist.gov, sha256 57239b9f...6b6b'

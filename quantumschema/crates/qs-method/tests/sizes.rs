@@ -107,7 +107,7 @@ fn on_a_person_s_disposition_a_finding_awaits_only_a_reader() {
     );
     let entry = work.state.entry(&found).unwrap();
     assert_eq!(qs_method::finding_status(&work, entry), "Provisional");
-    assert!(qs_method::is_violation(entry));
+    assert!(qs_method::is_violation(&work, entry));
     assert!(owes(&work, 6, Some(&id), None).iter().any(|owed| owed
         .what
         .contains(&format!("{found} (Provisional) has no recorded challenge"))));
@@ -185,4 +185,44 @@ fn what_cannot_be_computed_is_unresolved_and_a_default_is_conditional() {
         .starts_with(
             "The limit is the default http/cookie (HTTP cookie), not one the system states"
         )));
+}
+
+#[test]
+fn a_private_key_is_also_worked_out_as_its_seed() {
+    let said = sizes(&object(json!({ "target": "ML-DSA-44", "object": "private_key", "encoding": "base64", "around": 52, "limit": 1023 }))).unwrap();
+    assert_eq!(said["size"], 3468);
+    assert_eq!(said["fits"], false);
+    assert_eq!(said["as_seed"]["arithmetic"], "ML-DSA-44 private key as a seed, 32 bytes → base64 44 characters + 52 around it = 96 characters");
+    assert_eq!(said["as_seed"]["margin"], 927);
+    assert_eq!(said["as_seed"]["fits"], true);
+    for (target, what) in [("ML-DSA-44", "signature"), ("SLH-DSA-128s", "private_key")] {
+        let said = sizes(&object(json!({ "target": target, "object": what }))).unwrap();
+        assert!(said["as_seed"].is_null(), "{target} {what}: {said}");
+    }
+}
+
+#[test]
+fn a_finding_on_a_private_key_keeps_its_result_and_shows_the_seed_beside_it() {
+    let (_dir, mut work, id, _step, _limit) = traced("seed");
+    add(
+        &mut work,
+        json!({ "kind": "working_assumption", "use": id, "target": "ML-DSA-44" }),
+    );
+    let step = add(
+        &mut work,
+        json!({
+            "kind": "step", "use": id, "object": "private_key", "step": "persistence", "happens": "(for the test) the key is stored in the column",
+            "encoding": "hex", "cite": cite("db/schema.sql", 3, "token VARCHAR(512)"),
+        }),
+    );
+    let limit = add(
+        &mut work,
+        json!({ "kind": "constraint", "use": id, "step": step, "operator": "at_most", "value": 512, "unit": "characters", "cite": cite("db/schema.sql", 3, "VARCHAR(512)") }),
+    );
+    finish(&mut work, 3, &id).unwrap();
+    let answer = record(&mut work, json!({ "kind": "size_finding", "use": id, "step": step, "constraint": limit, "class": "I1", "party": "own_system" })).unwrap();
+    assert_eq!(answer["computed"]["result"], "violated");
+    assert_eq!(answer["computed"]["as_seed"]["fits"], true);
+    let report = qs_method::document(&work, 6);
+    assert!(report.contains("- if the key is kept as its seed instead: ML-DSA-44 private key as a seed, 32 bytes → hex 64 characters; it satisfies the limit"), "{report}");
 }

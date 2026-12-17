@@ -7,10 +7,11 @@
 //! every entry.
 
 use crate::args::{self, today, Answer};
+use crate::asking::open_questions;
 use crate::gate::{
-    finding_status, level, open_questions, owes, planned_steps, state_of, uses_in_order, From,
-    State,
+    finding_status, level, overtaken_by, owes, planned_steps, state_of, uses_in_order, From, State,
 };
+use crate::limits::broken;
 use crate::method::{self, Scope, METHOD};
 use crate::state::{Entry, Work};
 use crate::urgency::urgency;
@@ -77,6 +78,13 @@ fn entry_block(out: &mut String, work: &Work, entry: &Entry) {
     }
     if matches!(entry.kind.as_str(), "impact") {
         let _ = writeln!(out, "- status: {}", finding_status(work, entry));
+        if let Some(corrected) = overtaken_by(work, entry) {
+            let _ = writeln!(
+                out,
+                "- a challenge changed it: {} holds in its place",
+                corrected.id
+            );
+        }
     }
     let _ = writeln!(out, "- basis: {}", plain(&entry.evidence()));
     if !entry.cites.is_empty() {
@@ -229,7 +237,7 @@ fn standing(out: &mut String, work: &Work, stage: u8) {
         for q in questions {
             let _ = writeln!(
                 out,
-                "- **{}**{}: {} Found: {}{}",
+                "- **{}**{}: {} Found: {}{}{}",
                 q.id,
                 q.use_id
                     .as_deref()
@@ -240,6 +248,11 @@ fn standing(out: &mut String, work: &Work, stage: u8) {
                     String::new()
                 } else {
                     format!(" The assistant proposes: {}", plain(q.text("proposal")))
+                },
+                if q.is("asked", "yes") {
+                    " Asked, and not answered yet."
+                } else {
+                    ""
                 }
             );
         }
@@ -357,6 +370,47 @@ fn priorities(out: &mut String, work: &Work) {
     each_use(out, work, 4, &[]);
 }
 
+/// The size findings again, by the limit they break.
+fn limits_that_break(out: &mut String, work: &Work) {
+    let groups = broken(work);
+    if groups.is_empty() {
+        return;
+    }
+    let findings: usize = groups.iter().map(|group| group.findings.len()).sum();
+    line(out, "## Limits that break\n");
+    let _ = writeln!(
+        out,
+        "{findings} size finding{} on {} limit{}. Findings are put together when they break the same limit in the same place; the sums are further down. One limit is not always one change: every place that depends on it has to follow. Impacts that are not a matter of size are not in this list.\n",
+        if findings == 1 { " rests" } else { "s rest" },
+        groups.len(),
+        if groups.len() == 1 { "" } else { "s" },
+    );
+    for (n, group) in groups.iter().enumerate() {
+        let places: Vec<String> = group.places().iter().map(|place| plain(place)).collect();
+        let _ = writeln!(
+            out,
+            "{}. **{}** ({}), broken by: {}. Furthest off: {}.{} Uses: {}. Findings: {}.",
+            n + 1,
+            group.limit(),
+            if places.is_empty() {
+                "no lines cited".to_string()
+            } else {
+                places.join(", ")
+            },
+            group.objects().join(", "),
+            plain(group.worst()),
+            match group.seed_fits() {
+                Some(true) => " A private key kept as its seed would satisfy it.",
+                Some(false) => " A private key kept as its seed would not satisfy it either.",
+                None => "",
+            },
+            group.uses().join(", "),
+            group.ids().join(", "),
+        );
+    }
+    line(out, "");
+}
+
 fn findings(out: &mut String, work: &Work) {
     let mut counts: BTreeMap<String, u64> = BTreeMap::new();
     for entry in work
@@ -375,6 +429,7 @@ fn findings(out: &mut String, work: &Work) {
         }
         line(out, "\nNothing is Established: an assessment by an AI agent alone can reach Provisional and no further (method 4.2).\n");
     }
+    limits_that_break(out, work);
     for u in uses_in_order(work) {
         let sizes: Vec<&Entry> = work.state.of("size_finding", Some(&u.id)).collect();
         if sizes.is_empty() {
@@ -390,11 +445,19 @@ fn findings(out: &mut String, work: &Work) {
                 f.text("class"),
                 finding_status(work, f),
                 match c["result"].as_str() {
+                    _ if overtaken_by(work, f).is_some() => "see the corrected finding",
                     Some("violated") => "**the object does not satisfy the limit**",
                     Some("fits") => "the object satisfies the limit",
                     _ => "could not be computed",
                 }
             );
+            if let Some(corrected) = overtaken_by(work, f) {
+                let _ = writeln!(
+                    out,
+                    "- a challenge changed it: {} holds in its place",
+                    corrected.id
+                );
+            }
             if let Some(sum) = c["arithmetic"].as_str() {
                 let _ = writeln!(out, "- {}", plain(sum));
                 let _ = writeln!(
@@ -402,6 +465,18 @@ fn findings(out: &mut String, work: &Work) {
                     "- before: {} ({})",
                     shown(&c["size_before"]),
                     shown(&c["size_before_is"])
+                );
+            }
+            if let Some(sum) = c["as_seed"]["arithmetic"].as_str() {
+                let _ = writeln!(
+                    out,
+                    "- if the key is kept as its seed instead: {}; it {} the limit",
+                    plain(sum),
+                    if c["as_seed"]["fits"] == true {
+                        "satisfies"
+                    } else {
+                        "does not satisfy"
+                    }
                 );
             }
             if let Some(when) = c["condition"].as_str() {
@@ -618,6 +693,7 @@ pub fn write_artefacts(work: &mut Work, arguments: &Map<String, Value>) -> Answe
     Ok(json!({
         "written": written,
         "result": level(work).1,
-        "tell_the_user": "Where the documents are, what the result may be called, the open questions, and which stages await a signature.",
+        "limits_that_break": broken(work).iter().map(|group| group.said()).collect::<Vec<_>>(),
+        "tell_the_user": "Which limits break, from limits_that_break: every one of them, counted as limits and not as findings. Then the impacts that are not a matter of size, what could not be determined, where the documents are, what the result may be called, how many questions are open, and which stages await a signature. Then ask only what method_status gives under ask_now.",
     }))
 }

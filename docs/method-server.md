@@ -52,11 +52,13 @@ An entry that names a person records that the assistant was told so in the conve
 
 Completing a stage for a use requires the checkable exit criteria to hold. It records "complete, unsigned". A stage is signed only by the sign-off command. The assistant may carry a use forward on unsigned stages, as the method allows analysis to run unattended; the artefacts and the status say which stages are unsigned, and a result with unsigned stages is a draft (method 8: "pqtrace-Assessed (unreviewed)").
 
+A challenge (stage 6) has an effect. Where it changed a finding it must name the corrected finding, and the one challenged no longer counts; where the finding did not survive, the server withdraws it.
+
 A use cannot enter stage 6 without a disposition or a working assumption, and cannot enter stage 8 for a rollout step beyond R2 without a signed stage 7 and, for R6 and R8, the system owner's recorded approval (method stage 8, section 7).
 
 ## 5. Stopping for a person
 
-When the next thing a stage needs is a person's decision, the status says so in its first line and lists the questions. The assistant is told to put them to the user and wait, and to go on only with work that does not depend on the answer. Questions stay in the state until answered, and appear in the artefacts as open.
+When the next thing a stage needs is a person's decision, the status says so in its first line and gives the next questions: at most three at a time, the earliest stage first, and how many are still to come. The assistant is told to put only those to the user and wait, and to go on only with work that does not depend on the answer. A question the person cannot answer yet is marked as asked and waits behind the others. Questions stay in the state until answered, and appear in the artefacts as open.
 
 ## 6. Tools
 
@@ -68,9 +70,9 @@ When the next thing a stage needs is a person's decision, the status says so in 
 | `record` | Adds one entry to a stage's artefact. The kinds of entry and their fields come from `stage_guide` |
 | `withdraw_entry` | Marks an entry as withdrawn, with the reason. Nothing is deleted; refused while other entries rest on it |
 | `list_entries` | What has been recorded, by stage, kind or use |
-| `sizes` | The size of a target algorithm's object in an encoding, with what surrounds it, against a limit; the targets and default limits the tables hold |
+| `sizes` | The size of a target algorithm's object in an encoding, with what surrounds it, against a limit, and for a private key the same as its seed; the targets and default limits the tables hold |
 | `complete_stage` | Checks a stage's exit criteria for a use or for the system. Refused with the list of what is missing |
-| `write_artefacts` | Writes the documents from the state |
+| `write_artefacts` | Writes the documents from the state, and returns the limits that break, each with the findings under it |
 
 ### The command
 

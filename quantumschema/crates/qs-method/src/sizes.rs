@@ -15,7 +15,7 @@ use qs_model::{Encoding, Object, Unit};
 use serde_json::{json, Map, Value};
 
 /// `1234567` as `1,234,567`.
-fn grouped(n: u64) -> String {
+pub(crate) fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {
@@ -107,6 +107,30 @@ fn sized(what: &str, raw: u64, encoding: &str, count: u64, around: u64) -> Optio
     })
 }
 
+/// The same place with the private key kept as its seed, for a scheme
+/// that allows it. Beside a finding and never in place of one: whether
+/// the implementation and its peers take the seed is a choice to make.
+fn as_seed(
+    algorithm: &PqAlgorithm,
+    object: &str,
+    encoding: &str,
+    (count, around): (u64, u64),
+    limit: Option<&Limit>,
+) -> Option<Value> {
+    if object != "private_key" {
+        return None;
+    }
+    let what = format!("{} private key as a seed,", algorithm.name);
+    let size = sized(&what, algorithm.private_key_seed?, encoding, count, around)?;
+    let mut said = json!({ "size": size.total, "unit": size.unit, "arithmetic": size.arithmetic });
+    if let Some(limit) = limit {
+        let (margin, violated) = against(limit, size.total);
+        said["margin"] = json!(margin as i64);
+        said["fits"] = json!(!violated);
+    }
+    Some(said)
+}
+
 /// Why the table has no size for this object under this target.
 fn no_size(algorithm: &PqAlgorithm, object: &str) -> String {
     match object {
@@ -143,7 +167,7 @@ fn against(limit: &Limit, total: u64) -> (i128, bool) {
     }
 }
 
-fn operator_words(operator: &str) -> &'static str {
+pub(crate) fn operator_words(operator: &str) -> &'static str {
     match operator {
         "exactly" => "exactly",
         "at_least" => "at least",
@@ -337,6 +361,9 @@ pub(crate) fn finding(
         (false, false) => "No impact found (conditional)",
     });
     computed["assumptions"] = json!(assumptions);
+    if let Some(seed) = as_seed(algorithm, object, encoding, (count, around), Some(&limit)) {
+        computed["as_seed"] = seed;
+    }
     Ok(computed)
 }
 
@@ -356,6 +383,7 @@ pub fn sizes(arguments: &Map<String, Value>) -> Answer {
                 json!({
                     "target": a.name, "standard": a.standard,
                     "public_key": a.public_key, "private_key": a.private_key,
+                    "private_key_as_seed": a.private_key_seed,
                     "signature": a.signature, "ciphertext": a.ciphertext,
                     "checked_against_the_standard": a.verified,
                 })
@@ -417,13 +445,16 @@ pub fn sizes(arguments: &Map<String, Value>) -> Answer {
         "arithmetic": size.arithmetic,
         "checked_against_the_standard": algorithm.verified,
     });
-    if let Some(limit) = args::number(arguments, "limit")? {
-        let limit = Limit {
-            operator: "at_most".to_string(),
-            value: limit,
-            unit: size.unit.to_string(),
-        };
-        let (margin, violated) = against(&limit, size.total);
+    let limit = args::number(arguments, "limit")?.map(|value| Limit {
+        operator: "at_most".to_string(),
+        value,
+        unit: size.unit.to_string(),
+    });
+    if let Some(seed) = as_seed(algorithm, object, encoding, (count, around), limit.as_ref()) {
+        said["as_seed"] = seed;
+    }
+    if let Some(limit) = &limit {
+        let (margin, violated) = against(limit, size.total);
         said["margin"] = json!(margin as i64);
         said["fits"] = json!(!violated);
         said["note"] = json!("This is a sum, not a finding. A finding is recorded with size_finding from a step and a constraint that cite the system.");
