@@ -1,11 +1,11 @@
 # QuantumSchema engine — implementation plan
 
 Draft 2, 8 December 2026. Replaces draft 1. Status: sprint 0 complete except the LICENSE file; no engine code exists.
-Implements PQ-Trace v0.4 (`docs/PQ-Trace-v0.4.md`).
+Implements pqtrace v0.4 (`docs/pqtrace-v0.4.md`).
 
 ## 1. Goal
 
-A tool that takes a codebase and a target algorithm and reports, for every place a key, signature or key share travels, the limit at that place, the size before and after, the margin, and what it could not determine. It automates the mechanical parts of PQ-Trace stages 2, 3 and 6 and writes the coverage statement. It decides nothing and changes no code.
+A tool that takes a codebase and a target algorithm and reports, for every place a key, signature or key share travels, the limit at that place, the size before and after, the margin, and what it could not determine. It automates the mechanical parts of pqtrace stages 2, 3 and 6 and writes the coverage statement. It decides nothing and changes no code.
 
 **Version 0.1 is done when** it runs on nostr-rs-relay at `dbf922f` and passes the acceptance tests in section 8.
 
@@ -17,7 +17,7 @@ A tool that takes a codebase and a target algorithm and reports, for every place
 | Inventory from `Cargo.toml` and `Cargo.lock` | Binaries, network observation |
 | Direct limits: fixed-size library types, length checks, numeric constants, configuration defaults, SQL column and index definitions | Following values through arbitrary function calls (milestone 6) |
 | Impact classes I1 capacity, I2 length representation, I3 encoding, I4 transport, I13 multiplicity | I5–I12, I14: reported as "deferred: not checked by the engine" |
-| Targets from the built-in size table (PQ-Trace Annex C) | Custom algorithms |
+| Targets from the built-in size table (pqtrace Annex C) | Custom algorithms |
 | JSON record, Markdown documents | CycloneDX, SARIF, MCP (milestone 7) |
 
 ## 3. What the user sees
@@ -45,12 +45,12 @@ quantumschema selftest <path>         planted controls: measure the engine's mis
 ```
 
 - `record.json` is produced only by the engine. Same input and engine version give a byte-identical file.
-- `decisions.toml` holds what PQ-Trace reserves for people: boundary notes, protection lifetime X, migration time Y, class, disposition, target, review dates, sign-offs, and checks of Provisional findings (who read the lines, when, agreed or not).
+- `decisions.toml` holds what pqtrace reserves for people: boundary notes, protection lifetime X, migration time Y, class, disposition, target, review dates, sign-offs, and checks of Provisional findings (who read the lines, when, agreed or not).
 - `render` merges the two. A human check recorded in `decisions.toml` is what moves a finding from Provisional to Established; the engine never does that itself.
 
-## 4. How the engine maps to PQ-Trace v0.4
+## 4. How the engine maps to pqtrace v0.4
 
-| PQ-Trace rule | Engine behaviour |
+| pqtrace rule | Engine behaviour |
 |---|---|
 | Text and meaning graded separately (4.1 rule 6) | "This file has this text at this line" is E1 with a content hash. "This is a signature parse" is a located E3 assertion |
 | Status (4.2) | Engine findings are **Provisional** at best. **Conditional** when a limit or size comes from a default table. **Contradictory** when two sources give different values. **Unresolved** where it stopped. Never Established |
@@ -221,7 +221,7 @@ Each milestone ends with: tests passing, a short note of what was built and what
 
 | Task | State |
 |---|---|
-| PQ-Trace v0.4 with the pilot's changes | Done, unreviewed |
+| pqtrace v0.4 with the pilot's changes | Done, unreviewed |
 | JSON schema for `record.json` | Done: `quantumschema/spec/record.schema.json` |
 | Layout of `decisions.toml` | Done: `quantumschema/spec/decisions.example.toml` |
 | Markdown template for each of the five documents | Done: `quantumschema/spec/templates/` |
@@ -236,7 +236,7 @@ Each milestone ends with: tests passing, a short note of what was built and what
 
 1. Create the workspace, licence file, and continuous test command.
 2. `qs-model`: types from 5.3 with serialisation; record validation.
-3. `qs-data`: tables from PQ-Trace Annexes A, B, C as TOML, each row with a "verified" flag.
+3. `qs-data`: tables from pqtrace Annexes A, B, C as TOML, each row with a "verified" flag.
 4. `qs-ledger`: walk a folder, respect an ignore list, hash each file, record the revision if it is a git checkout.
 5. `qs-cli`: `assess` that writes a record containing only the ledger; `check`.
 
@@ -337,7 +337,7 @@ A4, A5, A7 and A9 need the engine to know which message or column a key sits in.
 | Default limits or sizes are wrong | Every such finding is Conditional and names its table row; tables carry a verified flag |
 | Scope creep | Section 2 is the contract for 0.1 |
 | Method changes after engine work starts | The vocabulary lives only in `qs-model` and `qs-data` |
-| Provisional status proves unworkable (PQ-Trace O-12) | Status logic is one function in `qs-calc` |
+| Provisional status proves unworkable (pqtrace O-12) | Status logic is one function in `qs-calc` |
 
 ## 10. Decisions needed from the owner
 

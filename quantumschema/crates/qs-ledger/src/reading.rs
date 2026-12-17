@@ -4,7 +4,7 @@
 //! lines of which file were shown. The ledger's states (read in full, in
 //! part, searched) are then set from that account and not from what the
 //! reader says it read, and a citation can be held to lines that were
-//! shown (PQ-Trace 4.4 and 4.1, rule 6).
+//! shown (pqtrace 4.4 and 4.1, rule 6).
 //!
 //! Nothing is built, run, changed or fetched. A path that is not in the
 //! ledger is refused, which keeps every read inside the boundary.

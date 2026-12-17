@@ -1,4 +1,4 @@
-//! `decisions.toml`: everything PQ-Trace reserves for people.
+//! `decisions.toml`: everything pqtrace reserves for people.
 //!
 //! The engine writes this file once with the ids filled in and the values
 //! blank. People fill it in. It is read here and never rewritten.

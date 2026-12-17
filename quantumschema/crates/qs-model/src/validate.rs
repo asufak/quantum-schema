@@ -1,7 +1,7 @@
 //! Checks a record for the things its JSON schema cannot express.
 //!
 //! A record that fails any check is invalid and must not be rendered
-//! (PQ-Trace 4.4: "a coverage statement whose numbers do not add up is
+//! (pqtrace 4.4: "a coverage statement whose numbers do not add up is
 //! invalid").
 
 use crate::{impact_class_names, Examined, LedgerTotals, Record, Status, StatusCounts};
@@ -235,7 +235,7 @@ fn check_origins(record: &Record, problems: &mut Vec<String>) {
     }
 }
 
-/// The rules of PQ-Trace 4.2 that a record can be held to.
+/// The rules of pqtrace 4.2 that a record can be held to.
 fn check_statuses(record: &Record, problems: &mut Vec<String>) {
     let mut counted = StatusCounts::default();
     for finding in &record.findings {

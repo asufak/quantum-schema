@@ -27,7 +27,7 @@ def pg_entry(hexlen):
 def fits(limit, base, per): return (limit + 1 - base)//per
 rec = {
  "schema_version":"0.1",
- "method":{"name":"PQ-Trace","version":"0.4"},
+ "method":{"name":"pqtrace","version":"0.4"},
  "tool":{"name":"hand-written example","version":"0","data_tables":{"pq_sizes":"annex-c-unverified-2026-12-08","classical_sizes":"annex-b-2026-12-08","default_limits":"annex-a-unverified-2026-12-08","known_types":"draft-0"}},
  "system":{"name":"nostr-rs-relay","revision_kind":"git","revision":"dbf922f5c13b44e96b8509e111a96db37784b9e1"},
  "target":{"algorithm":"ML-DSA-44","also":["ML-DSA-65","ML-DSA-87"]},

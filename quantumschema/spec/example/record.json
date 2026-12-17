@@ -764,7 +764,7 @@
     }
   },
   "method": {
-    "name": "PQ-Trace",
+    "name": "pqtrace",
     "version": "0.4"
   },
   "schema_version": "0.1",

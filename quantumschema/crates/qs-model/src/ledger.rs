@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// How a file was examined (PQ-Trace 4.4).
+/// How a file was examined (pqtrace 4.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Examined {

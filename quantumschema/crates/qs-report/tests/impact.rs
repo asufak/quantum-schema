@@ -39,7 +39,7 @@ fn the_first_lines_state_revision_method_and_static_only() {
         format!("# Stage 6: Impact report: {}", record.system.name)
     );
     let header = lines.nth(1).unwrap();
-    assert!(header.contains(&record.system.revision) && header.contains("PQ-Trace 0.4"));
+    assert!(header.contains(&record.system.revision) && header.contains("pqtrace 0.4"));
     assert!(header.ends_with("**from static sources only**"));
 }
 

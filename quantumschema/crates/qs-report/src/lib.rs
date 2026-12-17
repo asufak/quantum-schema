@@ -1,4 +1,4 @@
-//! Renders the PQ-Trace documents.
+//! Renders the pqtrace documents.
 //!
 //! Input is the record the engine wrote and the decisions file people
 //! filled in. Nothing appears in a document that is not in one of the two.

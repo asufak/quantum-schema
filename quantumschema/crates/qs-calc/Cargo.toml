@@ -1,6 +1,6 @@
 [package]
 name = "qs-calc"
-description = "The arithmetic of PQ-Trace stage 6: sizes, margins and findings."
+description = "The arithmetic of pqtrace stage 6: sizes, margins and findings."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

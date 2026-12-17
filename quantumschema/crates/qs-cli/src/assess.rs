@@ -16,10 +16,10 @@ use std::path::{Path, PathBuf};
 
 /// Name under which the engine records itself.
 pub const TOOL_NAME: &str = "quantumschema";
-/// The PQ-Trace version this engine implements.
+/// The pqtrace version this engine implements.
 pub const METHOD_VERSION: &str = "0.4";
 
-/// The asset sources of PQ-Trace stage 2, in the order the method lists them.
+/// The asset sources of pqtrace stage 2, in the order the method lists them.
 pub const ASSET_SOURCES: &[&str] = &[
     "Dependencies",
     "Source code",
@@ -218,7 +218,7 @@ pub fn conclude(gathered: &Gathered, target: Target, added: &Added) -> Record {
     Record {
         schema_version: SCHEMA_VERSION.to_string(),
         method: Method {
-            name: "PQ-Trace".to_string(),
+            name: "pqtrace".to_string(),
             version: METHOD_VERSION.to_string(),
         },
         tool: Tool {

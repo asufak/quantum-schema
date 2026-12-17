@@ -1,6 +1,6 @@
 //! Sizes and sums.
 //!
-//! Every post-quantum size comes from the table (PQ-Trace Annex C) and
+//! Every post-quantum size comes from the table (pqtrace Annex C) and
 //! every sum is done here. An assistant names a step and a constraint;
 //! it never supplies a new size, a margin or a status (method, stage 6:
 //! sizes are taken "from the defining standard or from Annex C, not

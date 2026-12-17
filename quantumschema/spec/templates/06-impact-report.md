@@ -1,6 +1,6 @@
 # Stage 6 — Impact report: {{R.system.name}}
 
-Revision `{{R.system.revision}}` · PQ-Trace {{R.method.version}} · {{R.tool.name}} {{R.tool.version}} · **from static sources only**
+Revision `{{R.system.revision}}` · pqtrace {{R.method.version}} · {{R.tool.name}} {{R.tool.version}} · **from static sources only**
 
 Target {{R.target.algorithm}}; also {{R.target.also}}. Sizes from table `{{R.tool.data_tables.pq_sizes}}`.
 
@@ -48,7 +48,7 @@ Not about migration. Passed to the system owner.
 | Item | Value |
 |---|---|
 | Revision | `{{R.system.revision}}` |
-| Method | PQ-Trace {{R.method.version}} |
+| Method | pqtrace {{R.method.version}} |
 | Observed sources examined | None: static only |
 | Files | {{in_scope}} in scope = {{read_full}} read in full + {{read_part}} in part + {{searched}} searched + {{skipped}} skipped + {{not_examined}} not examined |
 | Findings | {{established}} established · {{provisional}} provisional · {{conditional}} conditional · {{unresolved}} unresolved · {{contradictory}} contradictory · {{no_impact_found}} no impact found |

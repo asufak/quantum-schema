@@ -1,4 +1,4 @@
-# Classical object sizes in bytes, as search leads. PQ-Trace Annex B.
+# Classical object sizes in bytes, as search leads. pqtrace Annex B.
 # A match is a lead to investigate, never a finding on its own.
 
 version = "annex-b-2026-12-08"

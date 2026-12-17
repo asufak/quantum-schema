@@ -79,7 +79,7 @@ fn a_client_is_told_the_method_and_goes_by_its_status() {
         .collect();
     assert_eq!(answers.len(), 3);
     let told = answers[0]["result"]["instructions"].as_str().unwrap();
-    assert!(told.starts_with("This server holds PQ-Trace"));
+    assert!(told.starts_with("This server holds pqtrace"));
     assert_eq!(answers[1]["result"]["tools"].as_array().unwrap().len(), 12);
     let text = answers[2]["result"]["content"][0]["text"].as_str().unwrap();
     let status: Value = serde_json::from_str(text).unwrap();

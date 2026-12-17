@@ -1,12 +1,12 @@
-# PQ-Trace v0.4 — a method for migrating software to post-quantum cryptography
+# pqtrace v0.4 — a method for migrating software to post-quantum cryptography
 
 **Status:** working draft, 8 December 2026. Supersedes v0.3. Stages 1–6 have been applied once, to one small system, by two AI assessors working from source code only; no finding from that pilot has been confirmed by running the system. Stages 7–10 have not been applied. Not a recognised standard. No endorsement by any body cited here is implied.
 **Basis for this revision:** v0.3, plus the results of the first pilot (`pilots/nostr-rs-relay/`, in particular the comparison of the two assessors). Section 13.3 lists what changed and why.
-**Name:** renamed from "QMAP" to "PQ-Trace" on 7 December 2026 (Open issue O-1, closed). Versions 0.1 and 0.2, the comparison report, the research notes and the second assessor's pilot output keep the old name.
+**Name:** renamed from "QMAP" to "PQ-Trace" on 7 December 2026, and to "pqtrace" on 17 December 2026 (Open issue O-1, closed). Version 0.3 and the reports of earlier runs keep the name PQ-Trace. Versions 0.1 and 0.2, the comparison report, the research notes and the second assessor's pilot output keep the old name.
 
 ---
 
-## 0. PQ-Trace at a glance
+## 0. pqtrace at a glance
 
 ```
  FROM THE PROGRAMME   deadlines · algorithm profile · who accepts risk · suppliers
@@ -61,7 +61,7 @@ Three ideas carry the whole method:
 
 ## 1. Purpose and scope
 
-PQ-Trace is a repeatable procedure for moving a software system from quantum-vulnerable public-key cryptography to post-quantum cryptography (PQC) without breaking it and without leaving unexamined gaps.
+pqtrace is a repeatable procedure for moving a software system from quantum-vulnerable public-key cryptography to post-quantum cryptography (PQC) without breaking it and without leaving unexamined gaps.
 
 It answers four questions:
 
@@ -70,9 +70,9 @@ It answers four questions:
 3. What will break when it moves?
 4. How do we move it safely, prove that we did, and keep it that way?
 
-### 1.1 What PQ-Trace adds, and what it does not replace
+### 1.1 What pqtrace adds, and what it does not replace
 
-Existing frameworks (section 10) share one skeleton: prepare, inventory, prioritise, plan, execute, monitor. They are programme-level. PQ-Trace is engineering-level and adds what they leave out:
+Existing frameworks (section 10) share one skeleton: prepare, inventory, prioritise, plan, execute, monitor. They are programme-level. pqtrace is engineering-level and adds what they leave out:
 
 - tracing each cryptographic object to every limit it meets (stage 3);
 - a checklist of every way a substitution can break a system (section 5, stage 6);
@@ -80,17 +80,17 @@ Existing frameworks (section 10) share one skeleton: prepare, inventory, priorit
 - a fixed, reversible rollout sequence per change (section 7);
 - exit criteria and a named sign-off for each stage.
 
-**These elements have no external authority.** No published framework found in the comparison defines them, so they rest on this specification alone until PQ-Trace has been applied to real systems (Open issue O-4). Individual practices do have precedents in open-source tools, which section 10.1 credits; a weakest-link verdict, for example, is used by at least one of them. What has no precedent is the combination, and the tracing, impact checklist, dispositions, rollout sequence and conformance levels.
+**These elements have no external authority.** No published framework found in the comparison defines them, so they rest on this specification alone until pqtrace has been applied to real systems (Open issue O-4). Individual practices do have precedents in open-source tools, which section 10.1 credits; a weakest-link verdict, for example, is used by at least one of them. What has no precedent is the combination, and the tracing, impact checklist, dispositions, rollout sequence and conformance levels.
 
-PQ-Trace does not replace an organisation's migration programme. It plugs into one (section 1.3).
+pqtrace does not replace an organisation's migration programme. It plugs into one (section 1.3).
 
 ### 1.2 Tool independence
 
-Every stage can be carried out by hand. Software may automate parts; section 11 states which. Rule identifiers, graph formats and report schemas belong to tools, not to PQ-Trace.
+Every stage can be carried out by hand. Software may automate parts; section 11 states which. Rule identifiers, graph formats and report schemas belong to tools, not to pqtrace.
 
 ### 1.3 Programme interface
 
-PQ-Trace needs these inputs from the surrounding programme. If one is missing, record it as such in the scope record.
+pqtrace needs these inputs from the surrounding programme. If one is missing, record it as such in the scope record.
 
 | Input | Used in |
 |---|---|
@@ -100,7 +100,7 @@ PQ-Trace needs these inputs from the surrounding programme. If one is missing, r
 | Who may accept risk | All sign-offs |
 | Supplier and vendor roadmaps and contract dates | Stages 2, 7 |
 
-PQ-Trace gives the programme: a status and disposition per cryptographic use, counts of findings by status, the conformance level reached, and the adoption measurements from rollout step R5.
+pqtrace gives the programme: a status and disposition per cryptographic use, counts of findings by status, the conformance level reached, and the adoption measurements from rollout step R5.
 
 ### 1.4 Out of scope
 
@@ -108,7 +108,7 @@ Designing or evaluating cryptographic primitives; certifying that a system is qu
 
 ### 1.5 Conformance language
 
-**MUST**, **SHOULD** and **MAY** are used as in RFC 2119. A PQ-Trace result conforms only if every MUST in the stages it claims is met and its coverage statement (section 4.4) is published with it.
+**MUST**, **SHOULD** and **MAY** are used as in RFC 2119. A pqtrace result conforms only if every MUST in the stages it claims is met and its coverage statement (section 4.4) is published with it.
 
 ---
 
@@ -124,7 +124,7 @@ Designing or evaluating cryptographic primitives; certifying that a system is qu
 | P6 | **Nothing is produced until it can be consumed.** | For stored and non-negotiated objects, every reader accepts the new form before any writer produces it. For negotiated protocols, the real network path is shown to tolerate the new offer before it is offered, and the offer falls back safely. |
 | P7 | **Every step can be undone until it is deliberately made final.** | Each rollout step has a measurable rollback trigger and a rehearsed rollback. |
 | P8 | **Replaceability is an outcome; negotiation is not.** | The migrated system must make the next algorithm change cheaper. Adding run-time negotiation is not required and is a risk in itself. |
-| P9 | **Authority is stated precisely.** | Each requirement cites its source and says whether that source is normative, informative, or project policy, and how it was verified. The same marking applies to every rule, threshold and default limit in a profile or tool: **standard** (required by the cited source), **guidance** (recommended by it) or **project** (PQ-Trace's or the tool's own judgement). |
+| P9 | **Authority is stated precisely.** | Each requirement cites its source and says whether that source is normative, informative, or project policy, and how it was verified. The same marking applies to every rule, threshold and default limit in a profile or tool: **standard** (required by the cited source), **guidance** (recommended by it) or **project** (pqtrace's or the tool's own judgement). |
 | P10 | **Gate each use, not the whole system.** | A use may advance as soon as its own earlier stages are complete. An unfinished inventory elsewhere does not block it. |
 | P11 | **Silence is not success.** | A change is not working until measurement shows it is. Silent fallback, silent truncation and silent drops are failures. |
 
@@ -203,7 +203,7 @@ Every finding names who can fix it: **own system**, **peer or supplier**, or **t
 
 ### 4.4 Coverage statement
 
-Every PQ-Trace result MUST include a coverage statement listing:
+Every pqtrace result MUST include a coverage statement listing:
 
 - the exact system revision(s) examined;
 - what was inside the boundary and what was excluded, with reasons;
@@ -218,7 +218,7 @@ Every PQ-Trace result MUST include a coverage statement listing:
 
 ### 4.5 Sensitivity
 
-PQ-Trace artefacts describe where a system's cryptography is weak. They MUST be protected as sensitive information.
+pqtrace artefacts describe where a system's cryptography is weak. They MUST be protected as sensitive information.
 
 ### 4.6 Evidence record
 
@@ -310,7 +310,7 @@ Ten stages. Each has a purpose, required activities, a required artefact, exit c
 - the **threat assumption**, which MUST NOT be limited to quantum computers alone: record what advances (quantum or classical) the organisation plans against;
 - the **planning horizon Z**, recorded as four things: a year, the probability assumed for that year, the source and edition it was taken from, and who chose it.
 
-PQ-Trace recommends no default Z. Published estimates are probabilities per horizon, not a date, and they move. **A mandated deadline is recorded separately, as D.** It sets a latest completion date for the uses it covers. It never relaxes Z: stage 4 tests each use against both.
+pqtrace recommends no default Z. Published estimates are probabilities per horizon, not a date, and they move. **A mandated deadline is recorded separately, as D.** It sets a latest completion date for the uses it covers. It never relaxes Z: stage 4 tests each use against both.
 
 **Artefact.** Scope record.
 
@@ -464,7 +464,7 @@ For **Await**, also record: the outside body and the specific thing awaited; who
 For **Migrate**, also record:
 
 - the target algorithm and parameter set, with the standard that defines it, chosen from the required profile (section 1.3);
-- whether the target is **hybrid** or post-quantum only, and why. Hybrid is an acceptable end state for a PQ-Trace migration;
+- whether the target is **hybrid** or post-quantum only, and why. Hybrid is an acceptable end state for a pqtrace migration;
 - for hybrid: the registered combination used and its specification; whether both parts are always required ("AND") or the peer may choose ("OR"), since "OR" permits downgrade; and the **hybrid exit policy** — the condition under which the classical part would later be removed, or a statement that none is planned;
 - for a chain of objects (for example a certificate chain), the choice at each position, since they need not be the same;
 - the assurance route required for the implementation (impact class I11);
@@ -644,7 +644,7 @@ Notes:
 
 - R0–R2 are done while the system is still classical. They are where most structural breakage is prevented and may start early.
 - R6 is the first step that is hard to undo and MUST have explicit system-owner approval, given against the measured adoption gate.
-- A system that has completed R7 with a hybrid target is fully migrated under PQ-Trace. R8 is not required.
+- A system that has completed R7 with a hybrid target is fully migrated under pqtrace. R8 is not required.
 - The R3/R4 split reflects deployment experience: in negotiated protocols the breakage came from equipment that could not handle the larger message, not from peers lacking the algorithm.
 
 ### 7.1 Other dispositions
@@ -696,24 +696,24 @@ A single pass does not show tolerance for all paths; the coverage statement reco
 
 ## 8. Conformance levels
 
-A PQ-Trace result states the highest level reached and the coverage it applies to. Levels are cumulative: each requires the one before it.
+A pqtrace result states the highest level reached and the coverage it applies to. Levels are cumulative: each requires the one before it.
 
 | Level | Requirement | What may be claimed |
 |---|---|---|
-| **PQ-Trace-Assessed** | Stages 1–6 complete for all class A, B and C uses | "The impact of migrating the quantum-vulnerable public-key uses of this system has been analysed within the stated coverage." |
-| **PQ-Trace-Planned** | Stage 7 complete for the same uses | "A reviewed migration plan exists." |
-| **PQ-Trace-Migrated** | Every class A and B use has its disposition carried out and validated: Migrate uses have passed R6; Retire, Isolate, Delegate and Redesign uses meet their "done when" condition in section 7.1. Every class C use is at least Planned. | "Priority uses have been migrated and validated." |
-| **PQ-Trace-Migrated-All** | The same, for class C uses as well | "All quantum-vulnerable public-key uses have been migrated and validated." |
-| **PQ-Trace-Sustained** | PQ-Trace-Migrated or PQ-Trace-Migrated-All, and the stage 10 schedule is being met | "The migration is being maintained." |
+| **pqtrace-Assessed** | Stages 1–6 complete for all class A, B and C uses | "The impact of migrating the quantum-vulnerable public-key uses of this system has been analysed within the stated coverage." |
+| **pqtrace-Planned** | Stage 7 complete for the same uses | "A reviewed migration plan exists." |
+| **pqtrace-Migrated** | Every class A and B use has its disposition carried out and validated: Migrate uses have passed R6; Retire, Isolate, Delegate and Redesign uses meet their "done when" condition in section 7.1. Every class C use is at least Planned. | "Priority uses have been migrated and validated." |
+| **pqtrace-Migrated-All** | The same, for class C uses as well | "All quantum-vulnerable public-key uses have been migrated and validated." |
+| **pqtrace-Sustained** | pqtrace-Migrated or pqtrace-Migrated-All, and the stage 10 schedule is being met | "The migration is being maintained." |
 
 Rules for claiming a level:
 
-- **Accept and Await are not migration.** If any class A or B use has disposition Accept or Await, the level MUST be claimed as "PQ-Trace-Migrated with exceptions", and each such use listed with its reason, its awaited condition where there is one, and its review date.
-- **Static-only results say so.** A result with no observed source can reach PQ-Trace-Assessed and PQ-Trace-Planned and no higher, and the claim MUST read "from static sources only".
-- **Provisional findings are counted.** A claim of PQ-Trace-Assessed states how many findings are Provisional. A result in which no person has checked any finding is "PQ-Trace-Assessed (unreviewed)" and is a draft, not a result.
+- **Accept and Await are not migration.** If any class A or B use has disposition Accept or Await, the level MUST be claimed as "pqtrace-Migrated with exceptions", and each such use listed with its reason, its awaited condition where there is one, and its review date.
+- **Static-only results say so.** A result with no observed source can reach pqtrace-Assessed and pqtrace-Planned and no higher, and the claim MUST read "from static sources only".
+- **Provisional findings are counted.** A claim of pqtrace-Assessed states how many findings are Provisional. A result in which no person has checked any finding is "pqtrace-Assessed (unreviewed)" and is a draft, not a result.
 - Every Migrated claim MUST give the number of uses under each disposition and state, per migrated use, whether the target is hybrid or post-quantum only.
 - A Migrated claim MUST state the status of class C uses.
-- **PQ-Trace-Sustained lapses** when a scheduled review is missed, or an Accept or Await review date or a Retire date passes without action. The result then reverts to the Migrated level until the schedule is restored.
+- **pqtrace-Sustained lapses** when a scheduled review is missed, or an Accept or Await review date or a Retire date passes without action. The result then reverts to the Migrated level until the schedule is restored.
 
 No level is a claim of quantum resistance.
 
@@ -749,7 +749,7 @@ Verification codes: **P** primary text read; **P-sum** official page read throug
 | CISA, NSA, NIST, *Quantum-Readiness: Migration to PQC* | 17 Aug 2023 | Informative | P | Stage 2 |
 | NSA CNSA 2.0 and FAQ | 2022; FAQ update reported Oct 2026 | Mandatory for US national security systems | **S** | Stage 5 profile |
 | ETSI TR 103 619, *Migration strategies and recommendations to Quantum Safe schemes* | July 2020 | Informative | P | Stages 2, 7, 8 |
-| **ETSI TR 104 016, *A Repeatable Framework for Quantum-Safe Migrations*** | Oct 2024 | Informative; **closest analogue to PQ-Trace** | P (part) | Stages 1–2, 4–5, 7–8, 10 |
+| **ETSI TR 104 016, *A Repeatable Framework for Quantum-Safe Migrations*** | Oct 2024 | Informative; **closest analogue to pqtrace** | P (part) | Stages 1–2, 4–5, 7–8, 10 |
 | UK NCSC, *Timelines for migration to post-quantum cryptography* | 20 Mar 2025 | Informative | P | Stages 1, 9; R5 gate |
 | EU NIS Cooperation Group, *Coordinated Implementation Roadmap for the Transition to PQC*, Part 1 v1.1 | 11 June 2025 | Informative | P (mirror) | Stage 4; P8, R2 |
 | AIVD, CWI, TNO, *The PQC Migration Handbook*, 2nd ed. | Dec 2024 | Informative | P (part) | Stages 2, 4, 5; hybrid AND/OR |
@@ -764,13 +764,15 @@ Verification codes: **P** primary text read; **P-sum** official page read throug
 | Hohm, Heinemann, Wiesmaier, crypto-agility maturity model (CAMM) | 2022 | Informative | P | Stage 10 |
 | PQCC, *PQC Migration Roadmap* | May 2025 | Informative | **S — primary not read** | Not mapped |
 
-Where PQ-Trace departs from a source, it is deliberate: PQ-Trace keeps signed exit criteria where most frameworks have none, but gates per use because every detailed framework says stages overlap.
+The research papers are listed in the repository's `README.md`, each with the part of pqtrace it bears on.
+
+Where pqtrace departs from a source, it is deliberate: pqtrace keeps signed exit criteria where most frameworks have none, but gates per use because every detailed framework says stages overlap.
 
 ### 10.1 Practices adopted from open-source tools
 
-The practices below were observed in open-source projects and restated here in PQ-Trace's own terms. No code or text was copied. Each is marked **project** under principle P9: PQ-Trace adopts it on its own judgement, and the tool is credited as the place the idea was seen, not cited as an authority. The repositories were read on 7 December 2026; none of the tools was run.
+The practices below were observed in open-source projects and restated here in pqtrace's own terms. No code or text was copied. Each is marked **project** under principle P9: pqtrace adopts it on its own judgement, and the tool is credited as the place the idea was seen, not cited as an authority. The repositories were read on 7 December 2026; none of the tools was run.
 
-| Practice in PQ-Trace | Section | Seen in |
+| Practice in pqtrace | Section | Seen in |
 |---|---|---|
 | Planted controls to measure a tool's miss rate | 4.7 | qrp-mcp |
 | Coverage figures that must add up | 4.4 | qrp-mcp |
@@ -819,7 +821,7 @@ CycloneDX can carry the stage 2 inventory. It has no field for constraints, flow
 
 | ID | Issue |
 |---|---|
-| O-1 | **Name. Closed 7 December 2026.** The working name "QMAP" collided with an existing quantum-computing tool, and "Quantum Migration" could be read as migrating *to* quantum computing. Renamed "PQ-Trace". A web search found no project or package with that exact name; the nearest is an unrelated .NET tool called PqcTracer. No trademark search was done. |
+| O-1 | **Name. Closed 7 December 2026.** The working name "QMAP" collided with an existing quantum-computing tool, and "Quantum Migration" could be read as migrating *to* quantum computing. Renamed "PQ-Trace", then "pqtrace" on 17 December 2026 to match the package name. A web search for "PQ-Trace" found no project or package with that exact name, and npm had no package called "pqtrace" on 17 December 2026; the nearest is an unrelated .NET tool called PqcTracer. No trademark search was done. |
 | O-2 | **Reference verification.** Section 10 is corrected but not complete: every row marked S or P-sum, and exact clause numbers for all rows, still need checking against the primary text. The PQCC roadmap and CNSA 2.0 have not been read at all. ISO/IEC work has not been researched. |
 | O-4 | **Validation of the method.** Partly addressed. Stages 1–6 were applied to one small system by two AI assessors (`pilots/nostr-rs-relay/`). Their size arithmetic agreed; their coverage and their finding statuses did not, which v0.4 addresses. Still needed: a ground-truth run to score the predictions; stages 7–10 on a real change; a person, not a model, as assessor; a second system. |
 | O-5 | **Artefact templates and formats.** Templates for each artefact; a format for flow maps and impact reports. The two pilot outputs differ four-fold in length for the same content, which shows the need. To be derived from them, together with a JSON schema. |
@@ -850,9 +852,9 @@ Closed since v0.1: O-3 (no default Z; section 6, stage 1) and O-7 (proportionali
 
 | # | Problem | Fix |
 |---|---|---|
-| 1 | PQ-Trace-Migrated could be reached by marking every use Accept | Accept forces "with exceptions" and a listed reason; dispositions counted in the claim (section 8) |
+| 1 | pqtrace-Migrated could be reached by marking every use Accept | Accept forces "with exceptions" and a listed reason; dispositions counted in the claim (section 8) |
 | 2 | Class C was outside every conformance level | Assessed and Planned cover class C; Migrated requires C to be Planned; new level Migrated-All (section 8) |
-| 3 | PQ-Trace-Sustained did not require Migrated and could not lapse | Levels are cumulative; lapse rule added (section 8) |
+| 3 | pqtrace-Sustained did not require Migrated and could not lapse | Levels are cumulative; lapse rule added (section 8) |
 | 4 | Stage 3 traced every use before stage 4 set any priority, defeating per-use gating | Provisional class recorded in stage 2 orders stages 3–6 (section 6, stages 2, 3) |
 | 5 | "Deadline overrides Z" could make a use less urgent, and X + Y ≥ T was the wrong test for a deadline | Separate risk test and deadline test; urgent if either (stages 1, 4) |
 | 6 | Dispositions other than Migrate had no execution or validation path | Section 7.1; stages 7, 8, 9 refer to it |
@@ -899,7 +901,7 @@ From the first pilot. "V" numbers refer to `pilots/nostr-rs-relay/comparison-cla
 
 | Area | Change | Reason |
 |---|---|---|
-| Name | QMAP renamed PQ-Trace | Open issue O-1 |
+| Name | QMAP renamed PQ-Trace (since 17 December 2026: pqtrace) | Open issue O-1 |
 | Evidence (4.1) | Rule 6: text is graded apart from its meaning; "located" assertions. Rule 5 ranks deployed configuration, code and lock file, sample configuration, documentation | V-1, V-7 |
 | Status (4.2) | New status Provisional, between Established and Conditional; order of precedence stated | V-1: one assessor graded ten findings Established, the other none |
 | Coverage (4.4) | Files counted as read in full, in part, searched only; static-only results flagged | V-2 |

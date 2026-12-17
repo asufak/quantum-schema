@@ -12,7 +12,7 @@ Answer sheet of the places where replacing today's public-key cryptography with 
 | Scope | The Rust workspace (`crates/*`, root `Cargo.toml`, `Cargo.lock`) and the SQL schema and migration files in it |
 | Out of scope | `build/`, `scripts/`, `simulation/`, nix files, man pages, test code (the few places where a test was used as evidence are marked "test evidence") |
 | Date | 2026-12-08 |
-| How it was written | By reading the source by hand. Nothing in the target was built, run, tested or installed. It was written before the tool was run on this system, and without reading the tool, other pilots, or any other file under `docs/` except `docs/PQ-Trace-v0.4.md` (section 5, Annexes A to C) |
+| How it was written | By reading the source by hand. Nothing in the target was built, run, tested or installed. It was written before the tool was run on this system, and without reading the tool, other pilots, or any other file under `docs/` except `docs/pqtrace-v0.4.md` (section 5, Annexes A to C) |
 | Impact classes | I1 to I14 as named in PQ-Trace v0.4 section 5 |
 | Target sizes | ML-DSA-44: public key 1,312, signature 2,420. ML-DSA-65: 1,952 and 3,309. ML-DSA-87: 2,592 and 4,627 (bytes). Annex C gives the same figures and marks them unverified |
 

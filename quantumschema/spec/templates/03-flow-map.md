@@ -1,6 +1,6 @@
 # Stage 3 — Flow map: {{R.system.name}}
 
-Revision `{{R.system.revision}}` · PQ-Trace {{R.method.version}} · from static sources only
+Revision `{{R.system.revision}}` · pqtrace {{R.method.version}} · from static sources only
 
 {{#each R.uses that have sites}}
 ## {{id}} — {{operation}}

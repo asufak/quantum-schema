@@ -353,7 +353,7 @@ fn list_findings(record: &Record, arguments: &Map<String, Value>) -> Outcome {
     Ok(cut("findings", entries, limit))
 }
 
-/// What a status says about a finding, in the method's terms (PQ-Trace
+/// What a status says about a finding, in the method's terms (pqtrace
 /// 4.2). Given with each explanation so that a status is not read as a
 /// grade of severity, which it is not.
 fn status_meaning(status: qs_model::Status) -> &'static str {

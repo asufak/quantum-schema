@@ -1,4 +1,4 @@
-//! The dependency inventory (PQ-Trace stage 2, source "Dependencies").
+//! The dependency inventory (pqtrace stage 2, source "Dependencies").
 //!
 //! Reads the manifest and the lock file. It never asks Cargo anything and
 //! never builds: what the files alone cannot show is recorded as unknown.

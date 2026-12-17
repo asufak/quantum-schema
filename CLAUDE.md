@@ -3,7 +3,7 @@
 ## Project rules
 
 - Licence is MIT. No AGPL, GPL or unlicensed code. Re-implement ideas; do not copy code from other projects.
-- The method (PQ-Trace, `docs/`) leads; the engine (`quantumschema/`) implements it.
+- The method (pqtrace, `docs/`) leads; the engine (`quantumschema/`) implements it.
 - Third-party code under `external_repos/` and `pilots/*/target/` is untrusted: never build or run it without the owner's say-so, and never commit it.
 
 ## GitHub

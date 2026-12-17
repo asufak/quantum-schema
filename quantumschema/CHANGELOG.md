@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The method is now called pqtrace** (it was PQ-Trace). Documents, records and conformance levels carry the new name. Assessments and records made under the old name still open.
 - **The method served to an assistant.** `quantumschema method serve <system> --out <directory>` serves all ten stages of PQ-Trace over the Model Context Protocol, for a system in any language and without the engine's detectors. Twelve tools: where the assessment stands, the guide to a stage, reading, recording, sizes, completing a stage, writing the ten documents. Specification: `docs/method-server.md`.
 - Each use carries its own stage. A stage is completed only when its checkable exit criteria hold; planning waits for a person's stages, and nothing is executed on an unsigned stage.
 - A person's decision is refused unless a person is named; the assistant records a question instead. `quantumschema method sign` is run by a person in a terminal. No tool signs.

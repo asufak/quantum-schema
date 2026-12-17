@@ -1,6 +1,6 @@
 # Document templates
 
-One template per PQ-Trace artefact. `{{name}}` is a value from `record.json` (R) or `decisions.toml` (D). `{{#each list}} … {{/each}}` repeats a row. A blank decision renders as **not decided**.
+One template per pqtrace artefact. `{{name}}` is a value from `record.json` (R) or `decisions.toml` (D). `{{#each list}} … {{/each}}` repeats a row. A blank decision renders as **not decided**.
 
 Rules for every document:
 

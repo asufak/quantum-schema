@@ -1,9 +1,9 @@
-//! Findings (PQ-Trace stage 6): one site and one constraint each.
+//! Findings (pqtrace stage 6): one site and one constraint each.
 
 use crate::{Location, Unit};
 use serde::{Deserialize, Serialize};
 
-/// Status the engine can give a finding (PQ-Trace 4.2).
+/// Status the engine can give a finding (pqtrace 4.2).
 ///
 /// `Established` is deliberately absent: only a person's recorded check,
 /// in the decisions file, can establish a finding.

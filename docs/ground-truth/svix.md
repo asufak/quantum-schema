@@ -7,7 +7,7 @@
 | Scope | `server/` only: source, migrations, configuration, `Cargo.toml`, `Cargo.lock`, `openapi.json`, `Dockerfile`. Client libraries in other directories are out of scope. |
 | Date | 2026-12-08 |
 | How written | By reading the source by hand (file reading and text search only). Nothing was built, run, tested or installed. Written before the automated tool was run on this system and without reading the tool, other pilots, or their documents. |
-| Method vocabulary | Impact classes I1..I14 and default limits from `docs/PQ-Trace-v0.4.md` (section 5, Annex A, Annex C). |
+| Method vocabulary | Impact classes I1..I14 and default limits from `docs/pqtrace-v0.4.md` (section 5, Annex A, Annex C). |
 
 **Thoroughness of the read.**
 

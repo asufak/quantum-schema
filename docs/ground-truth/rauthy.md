@@ -6,7 +6,7 @@
 | Commit | `c653a2932c8bcb2e82a76dd03960b9ae2ac03214` |
 | Copy read | `pilots/rauthy/target` |
 | Date | 2026-12-08 |
-| Method | Written by reading the source by hand. Nothing was built, run, tested or installed. The engine's source and its output on this system were not read. The only other document used was `docs/PQ-Trace-v0.4.md` (section 5, Annexes A to C). |
+| Method | Written by reading the source by hand. Nothing was built, run, tested or installed. The engine's source and its output on this system were not read. The only other document used was `docs/pqtrace-v0.4.md` (section 5, Annexes A to C). |
 | Scope | The Rust workspace (`src/*`, root `Cargo.toml`, `Cargo.lock`), `migrations/` (both `postgres/` and `hiqlite/`), `config.toml`. |
 | Out of scope | `frontend/`, `book/`, `docs/`, `rauthy-client/`, test code under `src/bin/tests/`, and the source of third-party crates (none of it is in the tree). |
 

@@ -16,7 +16,7 @@ fn quoted(text: &str) -> String {
 pub fn blank_decisions(record: &Record) -> String {
     let mut out = String::new();
     out.push_str(
-        "# decisions.toml: everything PQ-Trace reserves for people.\n\
+        "# decisions.toml: everything pqtrace reserves for people.\n\
          #\n\
          # Written once by the engine with the values blank. It is never overwritten.\n\
          # Fill it in, then run `quantumschema render <this directory>`.\n\

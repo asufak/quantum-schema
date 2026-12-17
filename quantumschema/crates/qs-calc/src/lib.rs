@@ -1,4 +1,4 @@
-//! The arithmetic of PQ-Trace stage 6.
+//! The arithmetic of pqtrace stage 6.
 //!
 //! Everything here is a pure function of the record so far and the built-in
 //! tables. Each result carries the calculation written out in words, so

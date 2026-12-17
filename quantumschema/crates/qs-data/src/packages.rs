@@ -28,7 +28,7 @@ impl PackageClass {
     }
 
     /// True when the package's main operations are broken by a quantum
-    /// computer (PQ-Trace priority classes A to C).
+    /// computer (pqtrace priority classes A to C).
     pub fn quantum_vulnerable(self) -> bool {
         matches!(
             self,

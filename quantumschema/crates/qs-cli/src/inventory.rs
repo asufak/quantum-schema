@@ -1,4 +1,4 @@
-//! Stage 2 of PQ-Trace, as far as files alone allow: which packages that
+//! Stage 2 of pqtrace, as far as files alone allow: which packages that
 //! perform cryptography the system depends on.
 
 use qs_data::{crypto_packages, feature_gates};

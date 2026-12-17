@@ -1,4 +1,4 @@
-//! The coverage statement (PQ-Trace 4.4).
+//! The coverage statement (pqtrace 4.4).
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ pub enum SourceState {
     NotExamined,
 }
 
-/// One of the asset sources of PQ-Trace stage 2.
+/// One of the asset sources of pqtrace stage 2.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetSource {
@@ -32,7 +32,7 @@ pub struct StatusCounts {
     pub no_impact_found: u64,
 }
 
-/// A miss rate measured with planted controls (PQ-Trace 4.7).
+/// A miss rate measured with planted controls (pqtrace 4.7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MissRate {

@@ -1,4 +1,4 @@
-//! Inventory entries (PQ-Trace stage 2): one per operation and per side.
+//! Inventory entries (pqtrace stage 2): one per operation and per side.
 
 use crate::{Evidence, Location};
 use serde::{Deserialize, Serialize};

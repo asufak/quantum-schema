@@ -136,8 +136,8 @@ fn the_reviewer_is_not_the_assessor_and_a_level_needs_every_signature() {
     assert_eq!(
         level(&work),
         (
-            Some("PQ-Trace-Assessed"),
-            "PQ-Trace-Assessed, from static sources only".to_string()
+            Some("pqtrace-Assessed"),
+            "pqtrace-Assessed, from static sources only".to_string()
         )
     );
 
@@ -181,7 +181,7 @@ fn the_reviewer_is_not_the_assessor_and_a_level_needs_every_signature() {
         };
         sign(&mut work, &signing(7, None, role, name)).unwrap();
     }
-    assert_eq!(level(&work).0, Some("PQ-Trace-Planned"));
+    assert_eq!(level(&work).0, Some("pqtrace-Planned"));
 }
 
 #[test]

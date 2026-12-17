@@ -1,4 +1,4 @@
-//! Common default limits (PQ-Trace Annex A).
+//! Common default limits (pqtrace Annex A).
 
 use qs_model::Unit;
 use serde::Deserialize;

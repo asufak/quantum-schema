@@ -1,4 +1,4 @@
-# decisions.toml — everything PQ-Trace reserves for people.
+# decisions.toml — everything pqtrace reserves for people.
 #
 # The engine creates this file once, with the ids filled in and the values blank,
 # and never overwrites it. `quantumschema render` merges it with record.json.
@@ -14,7 +14,7 @@ record_revision = "dbf922f5c13b44e96b8509e111a96db37784b9e1"   # must match reco
 [scope]
 boundary_notes   = "The relay's own repository. Reverse proxy, database server, payment processors and clients are outside."
 external_parties = ["Nostr clients", "operator's reverse proxy", "PostgreSQL server", "payment API", "NIP-05 hosts"]
-planning_year    = ""            # Z; empty = reduced path (PQ-Trace section 9)
+planning_year    = ""            # Z; empty = reduced path (pqtrace section 9)
 deadline         = ""            # D; empty = none applies
 read_all_threshold_files = 300   # stage 2: below this, every file is read
 miss_rate_threshold      = 0.10  # section 4.7

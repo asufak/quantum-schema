@@ -1,4 +1,4 @@
-//! Builds findings from sites and constraints (PQ-Trace stage 6).
+//! Builds findings from sites and constraints (pqtrace stage 6).
 //!
 //! One finding per site and constraint. A finding is never established
 //! here: the best it can be is provisional, and it is conditional as soon

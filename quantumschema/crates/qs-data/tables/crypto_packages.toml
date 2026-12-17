@@ -9,7 +9,7 @@
 #   tls            TLS implementations
 #   pki            certificate verification
 #   pq             post-quantum algorithms
-#   hash, symmetric, mac_kdf, rng   PQ-Trace priority class D
+#   hash, symmetric, mac_kdf, rng   pqtrace priority class D
 #   protocol_auth  login exchanges inside a protocol driver
 #   tls_adapter    glue between a runtime and a TLS implementation
 #   support        traits, encodings and helpers; recognised but not a use

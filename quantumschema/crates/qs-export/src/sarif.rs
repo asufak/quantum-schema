@@ -22,7 +22,7 @@ pub const SARIF_SCHEMA: &str =
 /// examined system. Its own address is not given; the record has none.
 const ROOT: &str = "SRCROOT";
 
-/// The fourteen impact classes of PQ-Trace (section 5): number, name
+/// The fourteen impact classes of pqtrace (section 5): number, name
 /// for a rule, and the question the class asks.
 const CLASSES: &[(&str, &str, &str)] = &[
     ("I1", "Capacity", "Does every buffer, field, column, cache entry, queue message and file format that holds the object have room for the new size?"),
@@ -128,7 +128,7 @@ fn rules(classes: &[String]) -> Vec<Value> {
             let mut rule = json!({ "id": rule_id(class) });
             if let Some((id, name, question)) = known {
                 rule["name"] = json!(name);
-                rule["shortDescription"] = json!({ "text": format!("PQ-Trace impact class {id}") });
+                rule["shortDescription"] = json!({ "text": format!("pqtrace impact class {id}") });
                 rule["fullDescription"] = json!({ "text": question });
             }
             rule

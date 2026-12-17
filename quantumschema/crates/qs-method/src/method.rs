@@ -1,4 +1,4 @@
-//! PQ-Trace v0.4 as a table.
+//! pqtrace v0.4 as a table.
 //!
 //! One row per stage (section 6 of the method) and one per kind of
 //! entry an artefact holds. The wording of purposes and exit criteria
@@ -7,7 +7,11 @@
 //! right.
 
 /// The edition of the method this table was taken from.
-pub const METHOD: &str = "PQ-Trace 0.4";
+pub const METHOD: &str = "pqtrace 0.4";
+
+/// The same edition under the name the method had until 17 December 2026.
+/// Work saved under it is opened and carries the new name from then on.
+pub const FORMER_NAME: &str = "PQ-Trace 0.4";
 
 /// Who signs a stage (method, section 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -988,15 +988,12 @@ pub fn level(work: &Work) -> (Option<&'static str>, String) {
         ", from static sources only"
     };
     if signed_through(7) && is_signed(work, 7, None, None) {
-        return (
-            Some("PQ-Trace-Planned"),
-            format!("PQ-Trace-Planned{sources}"),
-        );
+        return (Some("pqtrace-Planned"), format!("pqtrace-Planned{sources}"));
     }
     if signed_through(6) {
         return (
-            Some("PQ-Trace-Assessed"),
-            format!("PQ-Trace-Assessed{sources}"),
+            Some("pqtrace-Assessed"),
+            format!("pqtrace-Assessed{sources}"),
         );
     }
     let any = state.signed.iter().any(|signed| !signed.lapsed);

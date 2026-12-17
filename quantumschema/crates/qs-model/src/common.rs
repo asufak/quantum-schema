@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// A place in a pinned file.
 ///
 /// `text_sha256` covers exactly the cited lines, so that anyone can
-/// recompute the citation (PQ-Trace 4.1, rule 6).
+/// recompute the citation (pqtrace 4.1, rule 6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Location {
@@ -27,7 +27,7 @@ impl Location {
     }
 }
 
-/// PQ-Trace evidence class (section 4.1).
+/// pqtrace evidence class (section 4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum EvidenceClass {
     /// Unknown.
@@ -119,7 +119,7 @@ impl Evidence {
     }
 }
 
-/// Unit of a size or a limit. Always explicit (PQ-Trace stage 3).
+/// Unit of a size or a limit. Always explicit (pqtrace stage 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {

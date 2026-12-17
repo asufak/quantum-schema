@@ -1,4 +1,4 @@
-//! Post-quantum object sizes (PQ-Trace Annex C).
+//! Post-quantum object sizes (pqtrace Annex C).
 
 use qs_model::Object;
 use serde::Deserialize;

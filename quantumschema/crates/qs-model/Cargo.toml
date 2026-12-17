@@ -1,6 +1,6 @@
 [package]
 name = "qs-model"
-description = "Data types of the QuantumSchema record (PQ-Trace v0.4). No analysis logic."
+description = "Data types of the QuantumSchema record (pqtrace v0.4). No analysis logic."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

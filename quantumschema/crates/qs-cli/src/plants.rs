@@ -1,4 +1,4 @@
-//! Planted cases for the self-test (PQ-Trace 4.7).
+//! Planted cases for the self-test (pqtrace 4.7).
 //!
 //! Each case is a small file, added to a copy of the system, that holds
 //! one thing the engine ought to report. Half are written in the form the

@@ -1,4 +1,4 @@
-//! Sites (PQ-Trace stage 3): places a cryptographic object is parsed,
+//! Sites (pqtrace stage 3): places a cryptographic object is parsed,
 //! stored, indexed, embedded, queued or sent.
 
 use crate::{Evidence, Location};
@@ -69,7 +69,7 @@ pub enum BoundedBy {
     Unknown,
 }
 
-/// How many of the object occur together (PQ-Trace stage 3).
+/// How many of the object occur together (pqtrace stage 3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Multiplicity {

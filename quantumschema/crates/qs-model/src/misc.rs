@@ -3,7 +3,7 @@
 use crate::{Evidence, Location, Unit};
 use serde::{Deserialize, Serialize};
 
-/// A size match from PQ-Trace Annex B that is not tied to a cryptographic
+/// A size match from pqtrace Annex B that is not tied to a cryptographic
 /// object. A lead to investigate, not a finding.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -15,7 +15,7 @@ pub struct Lead {
     pub note: String,
 }
 
-/// A defect unrelated to migration (PQ-Trace stage 6).
+/// A defect unrelated to migration (pqtrace stage 6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Incidental {
@@ -25,7 +25,7 @@ pub struct Incidental {
     pub evidence: Evidence,
 }
 
-/// Why tracing stopped (PQ-Trace stage 3). A fixed list.
+/// Why tracing stopped (pqtrace stage 3). A fixed list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {

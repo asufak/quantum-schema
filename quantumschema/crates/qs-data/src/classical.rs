@@ -1,4 +1,4 @@
-//! Classical object sizes as search leads (PQ-Trace Annex B).
+//! Classical object sizes as search leads (pqtrace Annex B).
 
 use crate::encoded_len;
 use qs_model::{Encoding, Unit};

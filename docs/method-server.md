@@ -1,6 +1,6 @@
-# The method server: PQ-Trace served to an AI assistant, stage by stage
+# The method server: pqtrace served to an AI assistant, stage by stage
 
-**Status:** draft 1, 16 December 2026. Specification of a tool. It adds nothing to PQ-Trace v0.4 and changes nothing in it: every requirement below is the method's, with the section it comes from. Where this document and the method disagree, the method is right and this document is wrong.
+**Status:** draft 1, 16 December 2026. Specification of a tool. It adds nothing to pqtrace v0.4 and changes nothing in it: every requirement below is the method's, with the section it comes from. Where this document and the method disagree, the method is right and this document is wrong.
 
 ## 1. What it is for
 
@@ -50,7 +50,7 @@ An entry that names a person records that the assistant was told so in the conve
 - **Stages 8 and 9 repeat** for every rollout step (R0 to R8) of every use.
 - **Stage 10** has no exit; the server records the schedule, the reviews and the agility check.
 
-Completing a stage for a use requires the checkable exit criteria to hold. It records "complete, unsigned". A stage is signed only by the sign-off command. The assistant may carry a use forward on unsigned stages, as the method allows analysis to run unattended; the artefacts and the status say which stages are unsigned, and a result with unsigned stages is a draft (method 8: "PQ-Trace-Assessed (unreviewed)").
+Completing a stage for a use requires the checkable exit criteria to hold. It records "complete, unsigned". A stage is signed only by the sign-off command. The assistant may carry a use forward on unsigned stages, as the method allows analysis to run unattended; the artefacts and the status say which stages are unsigned, and a result with unsigned stages is a draft (method 8: "pqtrace-Assessed (unreviewed)").
 
 A use cannot enter stage 6 without a disposition or a working assumption, and cannot enter stage 8 for a rollout step beyond R2 without a signed stage 7 and, for R6 and R8, the system owner's recorded approval (method stage 8, section 7).
 
@@ -88,7 +88,7 @@ The assessment is of the files as they were when it began. A file changed since 
 
 ## 7. What a result may be called
 
-The artefacts carry, under every title: the revision; "PQ-Trace 0.4"; "from static sources only" unless an observed source was recorded as examined; "carried out by an AI assistant"; and the stages that are unsigned. The conformance level (method 8) is computed from the signed stages only. With none signed there is no level, and the documents say "draft".
+The artefacts carry, under every title: the revision; "pqtrace 0.4"; "from static sources only" unless an observed source was recorded as examined; "carried out by an AI assistant"; and the stages that are unsigned. The conformance level (method 8) is computed from the signed stages only. With none signed there is no level, and the documents say "draft".
 
 ## 8. Not in this draft
 

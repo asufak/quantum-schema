@@ -12,7 +12,7 @@ pub enum Operator {
 }
 
 /// A fixed-length requirement and an upper bound are never confused
-/// (PQ-Trace stage 3).
+/// (pqtrace stage 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConstraintKind {

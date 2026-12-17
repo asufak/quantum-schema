@@ -1,6 +1,6 @@
 # Stage 2 — Cryptographic inventory: {{R.system.name}}
 
-Revision `{{R.system.revision}}` · PQ-Trace {{R.method.version}} · from static sources only. Every use is **capable**; none is observed.
+Revision `{{R.system.revision}}` · pqtrace {{R.method.version}} · from static sources only. Every use is **capable**; none is observed.
 
 ## Asset sources
 

@@ -447,3 +447,22 @@ fn the_state_is_kept_and_taken_up_on_the_same_files_only() {
         "{refusal}"
     );
 }
+
+#[test]
+fn work_saved_under_the_methods_former_name_still_opens() {
+    let dir = system("former-name");
+    let mut work = open(&dir);
+    scope(&mut work);
+    work.save().unwrap();
+    let entries = work.state.entries.len();
+    drop(work);
+
+    let kept = dir.path("out/assessment.json");
+    let text = std::fs::read_to_string(&kept).unwrap();
+    assert!(text.contains("\"pqtrace 0.4\""));
+    std::fs::write(&kept, text.replace("\"pqtrace 0.4\"", "\"PQ-Trace 0.4\"")).unwrap();
+
+    let work = open(&dir);
+    assert_eq!(work.state.method, "pqtrace 0.4");
+    assert_eq!(work.state.entries.len(), entries);
+}

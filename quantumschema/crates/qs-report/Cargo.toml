@@ -1,6 +1,6 @@
 [package]
 name = "qs-report"
-description = "Renders the PQ-Trace documents from a record and the decisions people made."
+description = "Renders the pqtrace documents from a record and the decisions people made."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

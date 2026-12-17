@@ -23,22 +23,22 @@ struct Step {
 const STEPS: [Step; 4] = [
     Step {
         name: "inventory",
-        stage: "PQ-Trace stage 2",
+        stage: "pqtrace stage 2",
         about: "Which packages perform cryptography. The engine knows only the packages in its table. list_packages gives the direct dependencies it does not know: search the system for how each is used, then classify_package, and declare_use for each that performs cryptography.",
     },
     Step {
         name: "sources",
-        stage: "PQ-Trace stage 3",
+        stage: "pqtrace stage 3",
         about: "Where keys and signatures are made, parsed or verified. For each use with the role signature or key establishment (inventory lists them), find the calls and record each with add_site, giving the use and the size today. Where a use's objects cannot be located, add_stop with the use.",
     },
     Step {
         name: "trace",
-        stage: "PQ-Trace stage 3",
+        stage: "pqtrace stage 3",
         about: "Where each object goes. From every source follow the value through the system's functions to each place it is sent, stored, indexed, logged, queued, cached or put inside a larger value, and record each with add_site, giving from and the route line by line. Look for lists of the object and say what bounds them. Where a path cannot be followed, add_stop with the site.",
     },
     Step {
         name: "limits",
-        stage: "PQ-Trace stages 3 and 6",
+        stage: "pqtrace stages 3 and 6",
         about: "What limit the object meets at each place it goes to. Record it with add_limit: a limit written in the system, a row of the default-limits table where the limit is another party's, or none_found with what you searched. The engine then computes the size after the change and the margin.",
     },
 ];

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 /// Traces cryptographic objects to the limits they meet, for migration to
-/// post-quantum cryptography. Implements PQ-Trace v0.4. Reads only: it never
+/// post-quantum cryptography. Implements pqtrace v0.4. Reads only: it never
 /// builds or runs the system it examines.
 #[derive(Parser)]
 #[command(name = "quantumschema", version)]

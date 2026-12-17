@@ -7,7 +7,7 @@
 //!
 //! The state is one file in a directory outside the examined system.
 
-use crate::method::{kind, METHOD};
+use crate::method::{kind, FORMER_NAME, METHOD};
 use qs_ledger::{git_revision_above, sha256_hex, LedgerBuilder, Reading, SavedFile};
 use qs_model::Location;
 use serde::{Deserialize, Serialize};
@@ -277,12 +277,15 @@ impl Work {
         };
         let text =
             std::fs::read_to_string(&kept).map_err(|e| format!("{}: {e}", kept.display()))?;
-        let state: Assessment = serde_json::from_str(&text).map_err(|e| {
+        let mut state: Assessment = serde_json::from_str(&text).map_err(|e| {
             format!(
                 "{} is not an assessment this version reads: {e}",
                 kept.display()
             )
         })?;
+        if state.method == FORMER_NAME {
+            state.method = METHOD.to_string();
+        }
         if state.method != METHOD {
             return Err(format!(
                 "{} was made with {}; this server holds {METHOD}",

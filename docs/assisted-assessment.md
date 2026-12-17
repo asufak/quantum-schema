@@ -1,6 +1,6 @@
 # Assisted assessment: a protocol between an AI assistant and a checking tool
 
-**Status:** draft 1, 8 December 2026. Companion to PQ-Trace v0.4. It adds no rule to the method; it says how sections 3.1, 4.1 and 4.2 are applied when an AI assistant carries out stages 2, 3 and 6 and a tool checks and records what it states. The key words MUST, MUST NOT, SHOULD and MAY are used as in the method (section 1.5).
+**Status:** draft 1, 8 December 2026. Companion to pqtrace v0.4. It adds no rule to the method; it says how sections 3.1, 4.1 and 4.2 are applied when an AI assistant carries out stages 2, 3 and 6 and a tool checks and records what it states. The key words MUST, MUST NOT, SHOULD and MAY are used as in the method (section 1.5).
 
 ## 1. Why
 

@@ -1,6 +1,6 @@
 # Stage 6 — Impact report: nostr-rs-relay
 
-Revision `dbf922f5c13b44e96b8509e111a96db37784b9e1` · PQ-Trace 0.4 · hand-written example 0 · **from static sources only**
+Revision `dbf922f5c13b44e96b8509e111a96db37784b9e1` · pqtrace 0.4 · hand-written example 0 · **from static sources only**
 
 Target ML-DSA-44; also ML-DSA-65, ML-DSA-87. Sizes from table `annex-c-unverified-2026-12-08`.
 
@@ -55,7 +55,7 @@ Rests on: the default-limits row for the PostgreSQL index entry is not verified;
 | Item | Value |
 |---|---|
 | Revision | `dbf922f5c13b44e96b8509e111a96db37784b9e1` |
-| Method | PQ-Trace 0.4 |
+| Method | pqtrace 0.4 |
 | Observed sources examined | None: static only |
 | Files | 57 in scope = 0 read in full + 7 in part + 0 searched + 0 skipped + 50 not examined |
 | Findings | 0 established · 0 provisional · 2 conditional · 0 unresolved · 1 contradictory · 0 no impact found |

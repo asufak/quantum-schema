@@ -1,6 +1,6 @@
 # Stages 4 and 5 — Priorities and dispositions: {{R.system.name}}
 
-Revision `{{R.system.revision}}` · PQ-Trace {{R.method.version}}
+Revision `{{R.system.revision}}` · pqtrace {{R.method.version}}
 
 Everything on this page comes from `decisions.toml`. The engine supplies only the list of uses.
 

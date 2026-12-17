@@ -1,8 +1,8 @@
 # QuantumSchema
 
-Engine for PQ-Trace (`../docs/PQ-Trace-v0.4.md`). Plan: `../docs/engine-implementation-plan.md`.
+Engine for pqtrace (`../docs/pqtrace-v0.4.md`). Plan: `../docs/engine-implementation-plan.md`.
 
-State: version 0.1, with the first step of tracing on `main` (see `CHANGELOG.md`, Unreleased). The engine lists and hashes every file, inventories the Rust packages that perform cryptography, finds the limits that are visible in one place, ties keys and signatures to the fields that hold them, computes what the target algorithm's keys and signatures do to them, and writes the PQ-Trace documents.
+State: version 0.1, with the first step of tracing on `main` (see `CHANGELOG.md`, Unreleased). The engine lists and hashes every file, inventories the Rust packages that perform cryptography, finds the limits that are visible in one place, ties keys and signatures to the fields that hold them, computes what the target algorithm's keys and signatures do to them, and writes the pqtrace documents.
 
 | It finds | Recorded as |
 |---|---|
@@ -57,7 +57,7 @@ cargo build --release
 |---|---|
 | `record.json` | Everything the run found. The single source of the documents |
 | `decisions.toml` | Everything the method reserves for people, blank. Written once, never overwritten |
-| `01-scope.md` to `06-impact-report.md` | The five PQ-Trace documents |
+| `01-scope.md` to `06-impact-report.md` | The five pqtrace documents |
 
 Fill in `decisions.toml`, then run `render` to write the documents again. `render` refuses decisions made about another revision, or about a use, finding or assumption the record does not have.
 
@@ -92,7 +92,7 @@ What the server does and does not do:
 
 ## The method, followed by an assistant
 
-`quantumschema method serve <system> --out <directory>` serves PQ-Trace itself: all ten stages, on a system in any language. The assistant asks what the current stage requires, reads the system through the server, records what it finds, and cannot move a use on until the stage's exit criteria hold. It does not use the engine's detectors. Specification: `docs/method-server.md`.
+`quantumschema method serve <system> --out <directory>` serves pqtrace itself: all ten stages, on a system in any language. The assistant asks what the current stage requires, reads the system through the server, records what it finds, and cannot move a use on until the stage's exit criteria hold. It does not use the engine's detectors. Specification: `docs/method-server.md`.
 
 With Claude Code:
 
@@ -157,7 +157,7 @@ Both exports were checked against the schemas their maintainers publish, with `s
 | `qs-calc` | Stage 6 arithmetic: sizes, margins, index entries, URLs, list capacity, findings |
 | `qs-report` | The five documents, from the record and `decisions.toml` |
 | `qs-mcp` | Serves a record to an assistant: JSON-RPC over standard input and output, and the tools |
-| `qs-method` | PQ-Trace as a table, the state of one assessment, stage gating, sign-off, the ten documents, and the tools that serve them |
+| `qs-method` | pqtrace as a table, the state of one assessment, stage gating, sign-off, the ten documents, and the tools that serve them |
 | `qs-export` | CycloneDX 1.6 and SARIF 2.1.0, written from the record |
 | `qs-cli` | The `quantumschema` command: `assess`, `render`, `check`, `selftest`, `mcp`, `assist`, `call`, `method`, `export` |
 
@@ -173,7 +173,7 @@ The acceptance tests in `crates/qs-cli/tests/relay.rs` read a checkout of the pi
 |---|---|
 | `spec/record.schema.json` | Format of `record.json`, the engine's single output |
 | `spec/decisions.example.toml` | Layout of `decisions.toml`, filled in for illustration |
-| `spec/templates/` | The five PQ-Trace documents as templates: the specification `qs-report` follows |
+| `spec/templates/` | The five pqtrace documents as templates: the specification `qs-report` follows |
 | `spec/example/` | A worked example: three relay findings as a record, and one document rendered by hand |
 | `spec/tools/validate.py` | Independent validator of a record against the schema |
 | `spec/tools/build_example.py` | How the example record was produced |

@@ -1,6 +1,6 @@
 # Stage 1 — Scope: {{R.system.name}}
 
-Revision `{{R.system.revision}}` · PQ-Trace {{R.method.version}} · {{R.tool.name}} {{R.tool.version}} · from static sources only
+Revision `{{R.system.revision}}` · pqtrace {{R.method.version}} · {{R.tool.name}} {{R.tool.version}} · from static sources only
 
 ## Boundary
 
