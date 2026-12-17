@@ -992,4 +992,4 @@ Sizes in bytes for use in stage 6. **Status of this table: written from general 
 | SLH-DSA-256f | 64 | 128 | 49,856 | No |
 | X25519MLKEM768 (TLS hybrid) | 1,216 (client key share) | — | 1,120 (server key share) | No |
 
-Private keys may be stored as a short seed instead of in expanded form; check which the implementation uses.
+Private keys may be stored as a short seed instead of in expanded form: 32 bytes for ML-DSA (RFC 9881) and 64 bytes for ML-KEM (RFC 9935). Check which the implementation uses, and where the expanded form does not fit a limit, whether the seed would.

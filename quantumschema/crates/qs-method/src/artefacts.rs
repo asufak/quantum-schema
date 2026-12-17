@@ -404,6 +404,18 @@ fn findings(out: &mut String, work: &Work) {
                     shown(&c["size_before_is"])
                 );
             }
+            if let Some(sum) = c["as_seed"]["arithmetic"].as_str() {
+                let _ = writeln!(
+                    out,
+                    "- if the key is kept as its seed instead: {}; it {} the limit",
+                    plain(sum),
+                    if c["as_seed"]["fits"] == true {
+                        "satisfies"
+                    } else {
+                        "does not satisfy"
+                    }
+                );
+            }
             if let Some(when) = c["condition"].as_str() {
                 let _ = writeln!(out, "- the limit applies when: {}", plain(when));
             }

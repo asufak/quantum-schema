@@ -22,6 +22,9 @@ pub struct PqAlgorithm {
     pub public_key: u64,
     #[serde(default)]
     pub private_key: Option<u64>,
+    /// The short form a private key may be kept in instead.
+    #[serde(default)]
+    pub private_key_seed: Option<u64>,
     #[serde(default)]
     pub signature: Option<u64>,
     #[serde(default)]
@@ -142,5 +145,18 @@ mod tests {
         assert_eq!(a.size_of(Object::Ciphertext), None);
         let h = pq_sizes().find("X25519MLKEM768").unwrap();
         assert_eq!(h.size_of(Object::KeyShare), Some(1216));
+    }
+
+    #[test]
+    fn only_the_lattice_schemes_have_a_seed_and_it_is_the_shorter_form() {
+        for a in &pq_sizes().algorithms {
+            let expected = match a.name.get(..6) {
+                Some("ML-DSA") => Some(32),
+                Some("ML-KEM") => Some(64),
+                _ => None,
+            };
+            assert_eq!(a.private_key_seed, expected, "{}", a.name);
+            assert!(a.private_key_seed < a.private_key || expected.is_none());
+        }
     }
 }
