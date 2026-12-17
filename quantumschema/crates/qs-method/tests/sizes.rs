@@ -107,7 +107,7 @@ fn on_a_person_s_disposition_a_finding_awaits_only_a_reader() {
     );
     let entry = work.state.entry(&found).unwrap();
     assert_eq!(qs_method::finding_status(&work, entry), "Provisional");
-    assert!(qs_method::is_violation(entry));
+    assert!(qs_method::is_violation(&work, entry));
     assert!(owes(&work, 6, Some(&id), None).iter().any(|owed| owed
         .what
         .contains(&format!("{found} (Provisional) has no recorded challenge"))));

@@ -319,6 +319,31 @@ fn rules(
             "finding" if !has("party") => Err("impact: a finding needs party, who can fix it".to_string()),
             _ => Ok(()),
         },
+        "challenge" => {
+            let (finding, corrected) = (word("finding"), word("corrected_by"));
+            if word("outcome") != "changed" {
+                return if has("corrected_by") {
+                    Err("challenge: corrected_by goes with the outcome changed".to_string())
+                } else {
+                    Ok(())
+                };
+            }
+            if !has("corrected_by") {
+                return Err(format!(
+                    "challenge: {finding} changed, so it no longer says what holds. Record the corrected finding first (for a size, a step or limit with the right value and a size_finding on it), then this challenge with corrected_by naming it. If nothing holds in its place, the outcome is withdrawn"
+                ));
+            }
+            let overtaken = work
+                .state
+                .entry(corrected)
+                .is_some_and(|entry| crate::gate::overtaken_by(work, entry).is_some());
+            if corrected == finding || overtaken {
+                return Err(format!(
+                    "challenge: corrected_by must name a finding that holds in place of {finding}; {corrected} does not"
+                ));
+            }
+            Ok(())
+        }
         "deployment" if word("outcome") == "rolled_back" && !has("reason") => {
             Err("deployment: a step rolled back needs the reason".to_string())
         }
@@ -354,10 +379,13 @@ fn rules(
     })
 }
 
-/// Entries of other kinds that name this one.
+/// Entries of other kinds that rest on this one. A challenge names its
+/// finding and does not rest on it: it stays as the record of why the
+/// finding was withdrawn or replaced.
 fn referring(work: &Work, id: &str) -> Vec<String> {
     work.state
         .live()
+        .filter(|entry| entry.kind != "challenge")
         .filter(|entry| {
             let Some(kind) = method::kind(&entry.kind) else {
                 return false;
@@ -557,6 +585,22 @@ pub fn record(work: &mut Work, arguments: &Map<String, Value>) -> Answer {
         _ => None,
     };
 
+    // A challenge that a finding did not survive takes it away.
+    let disproved = (name == "challenge"
+        && fields.get("outcome").and_then(Value::as_str) == Some("withdrawn"))
+    .then(|| fields.get("finding").and_then(Value::as_str))
+    .flatten()
+    .map(str::to_string);
+    if let Some(finding) = &disproved {
+        let held = referring(work, finding);
+        if !held.is_empty() {
+            return Err(format!(
+                "challenge: {finding} does not hold, and {} rest on it. Withdraw them first",
+                held.join(", ")
+            ));
+        }
+    }
+
     // A correction names what it replaces.
     let replaces = args::text(arguments, "replaces")?;
     if let Some(old) = replaces {
@@ -633,6 +677,13 @@ pub fn record(work: &mut Work, arguments: &Map<String, Value>) -> Answer {
             }
         }
     }
+    if let Some(finding) = &disproved {
+        for entry in &mut work.state.entries {
+            if entry.id == *finding {
+                entry.gone = Some(format!("withdrawn: it did not survive challenge {id}"));
+            }
+        }
+    }
     let stage = stage_of(name, fields.get("about").and_then(Value::as_str));
     let entry = Entry {
         id: id.clone(),
@@ -665,6 +716,7 @@ pub fn record(work: &mut Work, arguments: &Map<String, Value>) -> Answer {
         "use": if name == "use" { Some(id.clone()) } else { use_id },
         "evidence": evidence,
         "computed": computed,
+        "withdrew": disproved,
         "reopened": reopened,
     }))
 }

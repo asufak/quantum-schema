@@ -8,8 +8,8 @@
 
 use crate::args::{self, today, Answer};
 use crate::gate::{
-    finding_status, level, open_questions, owes, planned_steps, state_of, uses_in_order, From,
-    State,
+    finding_status, level, open_questions, overtaken_by, owes, planned_steps, state_of,
+    uses_in_order, From, State,
 };
 use crate::method::{self, Scope, METHOD};
 use crate::state::{Entry, Work};
@@ -77,6 +77,13 @@ fn entry_block(out: &mut String, work: &Work, entry: &Entry) {
     }
     if matches!(entry.kind.as_str(), "impact") {
         let _ = writeln!(out, "- status: {}", finding_status(work, entry));
+        if let Some(corrected) = overtaken_by(work, entry) {
+            let _ = writeln!(
+                out,
+                "- a challenge changed it: {} holds in its place",
+                corrected.id
+            );
+        }
     }
     let _ = writeln!(out, "- basis: {}", plain(&entry.evidence()));
     if !entry.cites.is_empty() {
@@ -390,11 +397,19 @@ fn findings(out: &mut String, work: &Work) {
                 f.text("class"),
                 finding_status(work, f),
                 match c["result"].as_str() {
+                    _ if overtaken_by(work, f).is_some() => "see the corrected finding",
                     Some("violated") => "**the object does not satisfy the limit**",
                     Some("fits") => "the object satisfies the limit",
                     _ => "could not be computed",
                 }
             );
+            if let Some(corrected) = overtaken_by(work, f) {
+                let _ = writeln!(
+                    out,
+                    "- a challenge changed it: {} holds in its place",
+                    corrected.id
+                );
+            }
             if let Some(sum) = c["arithmetic"].as_str() {
                 let _ = writeln!(out, "- {}", plain(sum));
                 let _ = writeln!(

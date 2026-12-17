@@ -701,7 +701,8 @@ pub const KINDS: &[Kind] = &[
         fields: &[
             must("finding", Entry(FINDINGS), "The finding challenged."),
             must("attempt", Text, "What was tried."),
-            must("outcome", Choice(&["stands", "changed", "withdrawn"]), "How it came out."),
+            must("outcome", Choice(&["stands", "changed", "withdrawn"]), "How it came out. `changed`: record the corrected finding first and name it in corrected_by. `withdrawn`: the server withdraws the finding."),
+            may("corrected_by", Entry(FINDINGS), "Changed: the finding that now holds in place of the one challenged. For a size, record a step or limit with the right value and a size_finding on it."),
         ],
     },
     Kind {
@@ -1077,6 +1078,7 @@ pub const STAGES: &[Stage] = &[
             "Every Provisional finding lists the lines to be read.",
             "Every Conditional finding lists its assumptions.",
             "Each Established, Provisional and `no impact found` finding has a recorded challenge.",
+            "A finding that its challenge changed is replaced by the corrected one.",
         ],
         exit_system: &[],
         signs: &[Role::Reviewer],

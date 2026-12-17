@@ -110,9 +110,22 @@ pub fn target_of(work: &Work, use_id: &str) -> Option<(String, Basis)> {
         .map(|assumed| (assumed.text("target").to_string(), Basis::Assumed))
 }
 
+/// The finding that holds in place of this one, when a challenge
+/// changed it. The one challenged is kept, and counts for nothing.
+pub fn overtaken_by<'a>(work: &'a Work, entry: &Entry) -> Option<&'a Entry> {
+    work.state
+        .of("challenge", entry.use_id.as_deref())
+        .filter(|c| c.is("finding", &entry.id) && c.is("outcome", "changed"))
+        .find_map(|c| work.state.entry(c.text("corrected_by")))
+        .filter(|corrected| corrected.live())
+}
+
 /// The status of a finding (method 4.2), as far as the server can give
 /// one. It never gives Established.
 pub fn finding_status(work: &Work, entry: &Entry) -> String {
+    if overtaken_by(work, entry).is_some() {
+        return "Overtaken by a corrected finding".to_string();
+    }
     if let Some(status) = entry.computed.as_ref().and_then(|c| c["status"].as_str()) {
         return status.to_string();
     }
@@ -132,8 +145,12 @@ pub fn finding_status(work: &Work, entry: &Entry) -> String {
     .to_string()
 }
 
-/// True for a finding that says something breaks.
-pub fn is_violation(entry: &Entry) -> bool {
+/// True for a finding that says something breaks, and that no
+/// challenge has changed since.
+pub fn is_violation(work: &Work, entry: &Entry) -> bool {
+    if overtaken_by(work, entry).is_some() {
+        return false;
+    }
     match entry.kind.as_str() {
         "size_finding" => entry
             .computed
@@ -356,6 +373,25 @@ fn stage_six(work: &Work, id: &str) -> Vec<Owed> {
         }
     }
     for finding in &findings {
+        if overtaken_by(work, finding).is_some() {
+            continue;
+        }
+        for challenge in state
+            .of("challenge", Some(id))
+            .filter(|c| c.is("finding", &finding.id) && !c.is("outcome", "stands"))
+        {
+            owed.push(assistant(if challenge.is("outcome", "changed") {
+                format!(
+                    "{} says that {} changed, and no corrected finding holds in its place. Record the corrected finding, then the challenge again with replaces: {} and corrected_by",
+                    challenge.id, finding.id, challenge.id
+                )
+            } else {
+                format!(
+                    "{} says that {} does not hold, and it still stands: withdraw it (withdraw_entry)",
+                    challenge.id, finding.id
+                )
+            }));
+        }
         let computed_for = finding.computed.as_ref().and_then(|c| c["target"].as_str());
         if let (Some(was), Some((now, _))) = (computed_for, &target) {
             if was != now {
@@ -412,7 +448,7 @@ fn stage_seven(work: &Work, id: &str) -> Vec<Owed> {
         .collect();
     let violations: Vec<&Entry> = state
         .live()
-        .filter(|entry| entry.use_id.as_deref() == Some(id) && is_violation(entry))
+        .filter(|entry| entry.use_id.as_deref() == Some(id) && is_violation(work, entry))
         .collect();
     for finding in &violations {
         if !covered.contains(&finding.id.as_str()) {
