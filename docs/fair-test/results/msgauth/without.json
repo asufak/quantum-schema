@@ -1,0 +1,94 @@
+{
+ "entries": [
+  {
+   "place": "dkim/sign.go:121-128",
+   "object": "signing key",
+   "breaks": "NewSigner refuses an ML-DSA-44 signer with \"dkim: unsupported key algorithm\", so no message can be signed with the new algorithm. The milter, which calls NewSigner at cmd/dkim-milter/main.go:215, returns this error for every message it should sign.",
+   "because": "The type switch on options.Signer.Public() knows only *rsa.PublicKey and ed25519.PublicKey, and every other type goes to the default error. The same switch supplies the key algorithm part of the a= tag, which has no ML-DSA name."
+  },
+  {
+   "place": "dkim/sign.go:121-125",
+   "object": "signature",
+   "breaks": "The signer goes on producing RSA and Ed25519 signatures after the move, with no error or restriction.",
+   "because": "The *rsa.PublicKey and ed25519.PublicKey cases are accepted unconditionally, and SignOptions has no setting that limits the key algorithm."
+  },
+  {
+   "place": "dkim/sign.go:265-269",
+   "object": "signature",
+   "breaks": "Once ML-DSA is admitted as a key type, signing is still called with crypto.SHA256 as the signer option. A pure ML-DSA signer rejects that option, so Close returns an error and no signature is made.",
+   "because": "The hash option is reset to crypto.Hash(0) only when keyAlgo == \"ed25519\"; every other algorithm gets SHA-256. Pure ML-DSA, like Ed25519, takes a message and not a pre-hashed digest marked as SHA-256."
+  },
+  {
+   "place": "dkim/query.go:129-168",
+   "object": "public key",
+   "breaks": "A DKIM key record that holds an ML-DSA-44 key is rejected with \"unsupported key algorithm\". Every ML-DSA signature is therefore a permanent failure (permerror in the milter) even when it is valid.",
+   "because": "The switch on the k= tag handles only \"rsa\", the empty value and \"ed25519\". Only rsaVerifier (lines 21-31) and ed25519Verifier (lines 33-46) implement the verifier interface, so nothing can hold a 1312-byte ML-DSA-44 key or check a 2420-byte signature."
+  },
+  {
+   "place": "dkim/query.go:130-165; dkim/verify.go:328-331",
+   "object": "signature",
+   "breaks": "The verifier still accepts RSA and Ed25519 signatures as valid after the move. Someone who can forge a classical signature still gets a DKIM pass.",
+   "because": "parsePublicKey builds a verifier for k=rsa (also when k= is missing) and k=ed25519. The only later check is that the a= key algorithm equals the one in the DNS record; there is no list of allowed algorithms."
+  },
+  {
+   "place": "dkim/verify.go:66-84; dkim/verify.go:93-102; cmd/dkim-milter/main.go:316-331; cmd/dkim-verify/main.go:16-18; authres/parse.go:53-74",
+   "object": "verification result",
+   "breaks": "A caller can neither require ML-DSA nor learn that a passing signature used RSA or Ed25519. The milter writes dkim=pass and dkim-verify prints \"Valid signature\" for old algorithms just as for new ones.",
+   "because": "Verification has no algorithm field, and VerifyOptions offers only LookupTXT and MaxVerifications. DKIMResult carries only value, reason, header.d and header.i, so the algorithm is not reported in Authentication-Results either."
+  },
+  {
+   "place": "dkim/verify.go:298-326",
+   "object": "signature algorithm name",
+   "breaks": "An algorithm name that contains hyphens, such as \"ml-dsa-44-sha256\", is split in the wrong place and refused as \"unsupported hash algorithm\". A name without a hash suffix, such as \"mldsa44\", is refused as \"malformed algorithm name\".",
+   "because": "strings.Cut splits the a= tag at the first hyphen, giving \"ml\" and \"dsa-44-sha256\". The second part must then be exactly \"sha256\", so only names of the form <no hyphen>-sha256 can pass."
+  },
+  {
+   "place": "cmd/dkim-keygen/main.go:26; cmd/dkim-keygen/main.go:53-62",
+   "object": "key pair",
+   "breaks": "dkim-keygen cannot create an ML-DSA-44 key: any such -t value ends with \"Unsupported key type\". Run without options, it still creates an RSA key.",
+   "because": "The key type switch has only \"rsa\" and \"ed25519\", and the -t flag defaults to \"rsa\" with 3072 bits."
+  },
+  {
+   "place": "cmd/dkim-keygen/main.go:118-135",
+   "object": "public key",
+   "breaks": "Printing the DNS record for an ML-DSA-44 public key crashes the program with panic(\"unreachable\"). In the generate path this happens after the private key has already been written to disk.",
+   "because": "The type switch in printPubKey covers only *rsa.PublicKey and ed25519.PublicKey, and its default branch panics."
+  },
+  {
+   "place": "cmd/dkim-keygen/main.go:137-141",
+   "object": "public key record",
+   "breaks": "With -y, a record for an ML-DSA key read from a file is labelled k=rsa unless the user also passes the matching -t. Verifiers then try to parse the ML-DSA key as RSA and fail.",
+   "because": "The k= tag is taken from the keyType flag, which defaults to \"rsa\", and not from the type of the key that was read."
+  },
+  {
+   "place": "cmd/dkim-keygen/main.go:140-143",
+   "object": "public key record",
+   "breaks": "The TXT value for an ML-DSA-44 key is printed as one unbroken string of about 1,770 characters. It cannot be stored as a single DNS character-string, so pasting it into a zone as printed is refused or cut short.",
+   "because": "A DNS TXT character-string holds at most 255 bytes, while a 1312-byte key is 1752 base64 characters. The code joins the tags and prints them without splitting; an Ed25519 record, with 44 base64 characters, fits."
+  },
+  {
+   "place": "cmd/dkim-keygen/main.go:82-85; cmd/dkim-keygen/main.go:92-95",
+   "object": "private key",
+   "breaks": "An ML-DSA-44 private key can be neither written to nor read from the key file; the tool stops with \"Failed to marshal private key\" or \"Failed to parse private key\".",
+   "because": "Storage goes through x509.MarshalPKCS8PrivateKey and x509.ParsePKCS8PrivateKey. In the Go 1.26 release named in go.mod these handle RSA, ECDSA, Ed25519 and X25519/ECDH keys but not ML-DSA."
+  },
+  {
+   "place": "cmd/dkim-milter/main.go:355-371",
+   "object": "private key",
+   "breaks": "The milter cannot load an ML-DSA-44 signing key and exits at start-up with \"Failed to load private key\".",
+   "because": "A \"PRIVATE KEY\" block goes to x509.ParsePKCS8PrivateKey, which has no ML-DSA support in Go 1.26. The only other accepted PEM types are \"RSA PRIVATE KEY\" and \"EDDSA PRIVATE KEY\", the latter with a fixed size of 64 bytes; anything else is an unknown key type."
+  },
+  {
+   "place": "cmd/dkim-milter/main.go:356-368; cmd/dkim-milter/main.go:396-402",
+   "object": "private key",
+   "breaks": "The milter still loads an RSA or Ed25519 key without complaint and signs all outgoing mail with it, so an installation whose key was not replaced stays on the old algorithm unnoticed.",
+   "because": "loadPrivateKey accepts PKCS#8 keys of any supported type, PKCS#1 RSA keys and raw Ed25519 keys, and main does not check the key's algorithm before using it."
+  },
+  {
+   "place": "go.mod:3-8",
+   "object": "signature library",
+   "breaks": "The declared dependencies provide no ML-DSA implementation the code can import, so key generation, signing and verification cannot be written without a newer Go version or another library.",
+   "because": "The module declares go 1.26.0, whose standard library has no public ML-DSA package. Its direct dependencies are only go-milter and golang.org/x/crypto, from which the code uses just ed25519."
+  }
+ ]
+}

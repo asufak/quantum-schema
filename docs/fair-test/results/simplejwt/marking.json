@@ -1,0 +1,211 @@
+{
+ "sheet_check": [
+  {
+   "entry": "S1",
+   "mark": "stands",
+   "reason": "backends.py:27-37 is a fixed set of HS/RS/ES names joined with PyJWT's requires_cryptography. Lines 88-91 raise TokenBackendError for any other name, and state.py:4-13 builds the shared backend at import. No key in settings.py:18-55 extends the set."
+  },
+  {
+   "entry": "S2",
+   "mark": "stands",
+   "reason": "backends.py:27-37 names RS* and ES* and adds PyJWT's other asymmetric names. Line 88 tests only membership, so a classical ALGORITHM is still accepted for signing and verifying after the move."
+  },
+  {
+   "entry": "S3",
+   "mark": "stands",
+   "reason": "setup.py:70 requires only pyjwt>=1.7.1. backends.py:139-144 and 160-171 hand signing and verifying to PyJWT by algorithm name. The package contains no ML-DSA implementation and no register_algorithm call."
+  },
+  {
+   "entry": "S4",
+   "mark": "stands",
+   "reason": "backends.py:80 makes a new jwt.PyJWS() on each call, which holds only PyJWT's default algorithms, so a global registration is not seen. An unknown name raises NotImplementedError. The handlers at 172-177 catch only InvalidTokenError types, and tokens.py:64-69 catches only TokenBackendError, so the error escapes."
+  },
+  {
+   "entry": "S5",
+   "mark": "stands",
+   "reason": "setup.py:42-44 asks only for cryptography>=3.3.1, a 2020 release from before FIPS 204. The declared range therefore admits versions with no ML-DSA. This is a separate requirement from the PyJWT one at line 70."
+  },
+  {
+   "entry": "S6",
+   "mark": "stands",
+   "reason": "backends.py:61 and 121-125 take the key only from PyJWKClient, whose parser handles RSA, EC, OKP and oct keys and skips others. A missing kid gives PyJWKClientError and so \"Token is invalid\". A set with no usable key raises PyJWKSetError, which neither line 124 nor lines 172-177 catch."
+  },
+  {
+   "entry": "S7",
+   "mark": "stands",
+   "reason": "backends.py:54-56 stores one algorithm and one key pair, and line 163 passes algorithms=[self.algorithm]. state.py:4-13 builds a single backend. settings.py:19-20 gives the 5 minute and 1 day lifetimes, so valid old tokens are refused at the switch."
+  }
+ ],
+ "x_marks": [
+  {
+   "entry": "X1",
+   "mark": "correct",
+   "reason": "backends.py:61 calls PyJWKClient(jwk_url) with the URL alone. The constructor at 41-51 and the settings at settings.py:18-55 have no TLS field. The fetch is a key agreement made by shipped code, and the interface gives no way to require ML-KEM-768 or ML-DSA certificates, so classical ones stay accepted as the host TLS library allows."
+  },
+  {
+   "entry": "X2",
+   "mark": "correct",
+   "reason": "backends.py:27-37 does not name ML-DSA-44, line 52 calls the validator, and 88-91 raise \"Unrecognized algorithm type\". state.py:4-13 builds the shared backend that all tokens use. The entry rightly notes the part that depends on the installed PyJWT."
+  },
+  {
+   "entry": "X3",
+   "mark": "correct",
+   "reason": "setup.py:70 and setup.py:43 set minimum versions of pyjwt 1.7.1 and cryptography 3.3.1, both without ML-DSA. Key preparation (backends.py:76-81), signing (139-144) and verifying (160-171) all go to PyJWT by algorithm name, so they fail on such an installation."
+  },
+  {
+   "entry": "X4",
+   "mark": "correct",
+   "reason": "backends.py:121-125 returns the key from PyJWKClient or raises, and never reaches the VERIFYING_KEY return at 127 when a JWKS client is set. An ML-DSA JWK that PyJWT cannot parse is skipped, so the lookup by kid fails and gives \"Token is invalid\". \"Normally\" leaves room for the case of a set with no usable key."
+  },
+  {
+   "entry": "X5",
+   "mark": "correct",
+   "reason": "backends.py:54-56 and 163 allow one algorithm and one key pair. Refresh and blacklist both decode the token first (serializers.py:118 and 259), so old refresh tokens can be neither refreshed nor blacklisted. The lifetimes match settings.py:19-20 and 44."
+  },
+  {
+   "entry": "X6",
+   "mark": "correct",
+   "reason": "backends.py:27-37 fixes the six RS/ES names and joins PyJWT's requires_cryptography. Line 88 tests only membership, and no setting removes a name, so classical signatures remain accepted without a warning."
+  }
+ ],
+ "y_marks": [
+  {
+   "entry": "Y1",
+   "mark": "correct",
+   "reason": "backends.py:54-56, 117-127 and 163 and state.py:4-13 hold one algorithm and one key pair, with algorithms=[self.algorithm]. Refresh tokens last 1 day (settings.py:20), so valid old tokens are refused at the switch and no overlap can be configured."
+  },
+  {
+   "entry": "Y2",
+   "mark": "correct",
+   "reason": "backends.py:27-37 does not name ML-DSA-44, and lines 52 and 88-91 refuse it with the quoted message. state.py:4-13 builds the backend at import. The entry correctly says the name gets in only if the installed PyJWT lists it."
+  },
+  {
+   "entry": "Y3",
+   "mark": "correct",
+   "reason": "backends.py:121-125 relies on PyJWKClient, which skips key types it cannot parse. PyJWKSetError derives from PyJWTError, not from PyJWKClientError or InvalidTokenError, so neither line 124 nor lines 172-177 catch it, and tokens.py:64-69 does not either."
+  },
+  {
+   "entry": "Y4",
+   "mark": "correct",
+   "reason": "backends.py:93-98 tests only algorithms.has_crypto, and only for names in requires_cryptography. If ML-DSA-44 is added to the written allow-list, the check is skipped, or passes with a cryptography version that lacks ML-DSA. The guard then gives a wrong all-clear for the new algorithm, and because keys are prepared lazily (68-74) the failure comes at first use."
+  },
+  {
+   "entry": "Y5",
+   "mark": "correct",
+   "reason": "backends.py:27-37 names RS* and ES* and adds every algorithm in requires_cryptography, which covers EdDSA. Line 88 checks only membership, so nothing refuses the old algorithms or warns about them."
+  },
+  {
+   "entry": "Y6",
+   "mark": "correct",
+   "reason": "setup.py:70 requires pyjwt>=1.7.1 and setup.py:42-44 cryptography>=3.3.1. Both minimum versions are older than the ML-DSA standard, so an installation that meets them cannot make or check the new signatures."
+  },
+  {
+   "entry": "Y7",
+   "mark": "correct",
+   "reason": "backends.py:80 uses a new jwt.PyJWS(), which does not see algorithms registered on PyJWT's global object. The constructor at 41-51 has no parameter for an algorithm object. NotImplementedError is not among the types caught at 172-177, so on decode it surfaces as a server error."
+  },
+  {
+   "entry": "Y8",
+   "mark": "correct",
+   "reason": "backends.py:61 passes only the URL, and neither the constructor (41-51) nor settings.py:18-55 has a field for an SSL context. The system therefore cannot require ML-KEM-768 for this connection, and classical key agreement continues where the TLS library or the server offers nothing else."
+  }
+ ],
+ "pool": [
+  {
+   "name": "Algorithm allow-list refuses ML-DSA-44",
+   "place": "rest_framework_simplejwt/backends.py:27-37, 52, 88-91; used by rest_framework_simplejwt/state.py:4-13",
+   "entries": [
+    "S1",
+    "X2",
+    "Y2"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Allow-list still accepts classical signature algorithms after the move",
+   "place": "rest_framework_simplejwt/backends.py:27-37, 88",
+   "entries": [
+    "S2",
+    "X6",
+    "Y5"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "PyJWT requirement admits versions that cannot sign or verify ML-DSA-44",
+   "place": "setup.py:70; used at rest_framework_simplejwt/backends.py:139-144, 160-171",
+   "entries": [
+    "S3",
+    "X3",
+    "Y6"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "cryptography requirement admits versions without ML-DSA",
+   "place": "setup.py:42-44",
+   "entries": [
+    "S5",
+    "X3",
+    "Y6"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Key preparation uses a fresh PyJWS instance, so a registered ML-DSA algorithm is not seen and the NotImplementedError is not caught",
+   "place": "rest_framework_simplejwt/backends.py:76-81, 68-74; handlers at 172-177",
+   "entries": [
+    "S4",
+    "X3",
+    "Y7"
+   ],
+   "x": "partly",
+   "y": "found"
+  },
+  {
+   "name": "ML-DSA-44 public key in the JWK set cannot be used",
+   "place": "rest_framework_simplejwt/backends.py:61, 121-125",
+   "entries": [
+    "S6",
+    "X4",
+    "Y3"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Only one algorithm and key pair: old tokens are refused at the switch and no overlap is possible",
+   "place": "rest_framework_simplejwt/backends.py:41-58, 117-127, 163; rest_framework_simplejwt/settings.py:24-26; rest_framework_simplejwt/state.py:4-13",
+   "entries": [
+    "S7",
+    "X5",
+    "Y1"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "TLS for the JWK_URL fetch cannot be made to require post-quantum algorithms",
+   "place": "rest_framework_simplejwt/backends.py:61; no field in backends.py:41-51 or settings.py:18-55",
+   "entries": [
+    "X1",
+    "Y8"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Start-up cryptography check does not detect missing ML-DSA support",
+   "place": "rest_framework_simplejwt/backends.py:93-98",
+   "entries": [
+    "Y4"
+   ],
+   "x": "missed",
+   "y": "found"
+  }
+ ]
+}

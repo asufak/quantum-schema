@@ -1,0 +1,341 @@
+{
+ "X": "without",
+ "Y": "with",
+ "lists": {
+  "SHEET": [
+   {
+    "entry": "S1",
+    "place": "packages/server/src/helpers/convertCOSEtoPKCS.ts:8-27; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:66-72; packages/server/src/registration/verifications/verifyAttestationApple.ts:78-87; packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:27",
+    "object": "credential public key",
+    "breaks": "An ML-DSA-44 credential public key cannot be converted to raw form: the function throws 'COSE public key was missing x'. Every registration with an ML-DSA-44 credential and android-key, apple or fido-u2f attestation is therefore refused, as is any direct use of the exported helper.",
+    "because": "The function only reads the elliptic-curve members x (-2) and y (-3) and puts the point prefix 0x04 in front. An ML-DSA COSE key (kty 7) has only 'pub' at -1, holding 1312 bytes, and its raw form in a certificate has no 0x04 prefix."
+   },
+   {
+    "entry": "S2",
+    "place": "packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:29-35; packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:69-74",
+    "object": "fido-u2f attestation signature and public key",
+    "breaks": "The fido-u2f attestation format cannot be moved to ML-DSA-44. It can only be dropped, yet the library still accepts it with a classical P-256 key and signature.",
+    "because": "The signed bytes are defined as 0x00, RP ID hash, client data hash, credential ID and a bare 65-byte P-256 point. The statement carries no algorithm field, and the code fixes the algorithm to COSEALG.ES256 at line 73."
+   },
+   {
+    "entry": "S3",
+    "place": "packages/server/src/registration/verifications/tpm/parsePubArea.ts:15; packages/server/src/registration/verifications/tpm/parsePubArea.ts:48-130; packages/server/src/registration/verifications/tpm/parsePubArea.ts:142-164; packages/server/src/registration/verifications/tpm/constants.ts:39-77",
+    "object": "TPM public key (pubArea)",
+    "breaks": "A TPM pubArea describing an ML-DSA-44 key cannot be parsed. The parser throws 'Unexpected type \"undefined\" (TPM)' and the registration fails.",
+    "because": "The TPM_ALG table ends at 0x0044 and has no ML-DSA or ML-KEM identifier, so the type lookup gives undefined. The parser has branches only for TPM_ALG_RSA and TPM_ALG_ECC, and the ParsedPubArea type allows only those two."
+   },
+   {
+    "entry": "S4",
+    "place": "packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:96-192",
+    "object": "credential public key compared with TPM public key",
+    "breaks": "Even with a parser that understood ML-DSA, the check that the credential key equals the TPM key has no ML-DSA path. It ends in 'Unsupported pubArea.type', so TPM attestation of an ML-DSA-44 credential is refused.",
+    "because": "The comparison handles only an RSA key (n and e) or an EC2 key (x, y and curve), and the final else throws. Nothing compares the 1312-byte 'pub' value of a kty 7 key with the pubArea's unique field."
+   },
+   {
+    "entry": "S5",
+    "place": "packages/server/src/helpers/iso/isoCrypto/mapCoseAlgToWebCryptoHashAlgName.ts:10-25; packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:229-237; packages/server/src/helpers/iso/isoCrypto/digest.ts:18; packages/server/src/helpers/toHash.ts:9-19",
+    "object": "attestation statement algorithm used to choose a hash",
+    "breaks": "A TPM attestation signed with ML-DSA-44 fails before its signature is checked, with 'Could not map COSE alg value of -48 to a WebCrypto hash alg name'. The exported toHash() helper fails the same way for -48.",
+    "because": "The TPM verifier hashes attToBeSigned with the hash implied by the statement's signature algorithm. The mapping covers only the RSA, ECDSA and EdDSA identifiers, and ML-DSA-44 (-48) names no separate hash."
+   },
+   {
+    "entry": "S6",
+    "place": "packages/server/src/helpers/mapJWSAlgToCOSEAlg.ts:8-28; packages/server/src/metadata/verifyJWT.ts:28",
+    "object": "JWS algorithm name of the metadata BLOB signature",
+    "breaks": "A FIDO metadata BLOB whose header says alg 'ML-DSA-44' is rejected with 'Unable to map JWS algorithm'. MetadataService and verifyMDSBlob() then cannot load it. When a refresh fails this way, every metadata lookup fails until it succeeds.",
+    "because": "The mapping accepts only ES256, ES384, ES512, RS256, RS384 and RS512 and throws for anything else. verifyJWT calls it before looking at the key type, and MetadataService rethrows refresh failures (metadataService.ts:213-215)."
+   },
+   {
+    "entry": "S7",
+    "place": "packages/server/src/metadata/verifyJWT.ts:30-49; packages/server/src/metadata/verifyMDSBlob.ts:49",
+    "object": "metadata BLOB signature",
+    "breaks": "A metadata BLOB signed by a certificate with an ML-DSA-44 key cannot be verified, even once the JWS name is mapped. It throws 'JWT verification with public key of kty 7 is not supported by this method'.",
+    "because": "verifyJWT calls verifyEC2 or verifyRSA directly and has no branch for AKP keys. The existing verifyAKP function is never reached from here, although convertX509PublicKeyToCOSE does return a kty 7 key."
+   },
+   {
+    "entry": "S8",
+    "place": "packages/server/src/metadata/mdsTypes.ts:212-228; packages/server/src/metadata/verifyAttestationWithMetadata.ts:36-46; packages/server/src/metadata/verifyAttestationWithMetadata.ts:78-129; packages/server/src/metadata/verifyAttestationWithMetadata.ts:185-200",
+    "object": "authentication algorithm names in authenticator metadata",
+    "breaks": "When a metadata statement exists for the authenticator, an ML-DSA-44 credential never matches any listed algorithm. Packed, TPM, android-key and SafetyNet registrations are then refused.",
+    "because": "AlgSign is a closed list of 14 ECDSA, RSA and Ed25519 names, and algSignToCOSEInfoMap has exactly those keys. No entry gives { kty: 7, alg: -48 }, unknown names are skipped, and the code throws when nothing matches."
+   },
+   {
+    "entry": "S9",
+    "place": "packages/server/src/metadata/verifyAttestationWithMetadata.ts:116-118; packages/server/src/metadata/verifyAttestationWithMetadata.ts:209-217",
+    "object": "error report for unmatched metadata algorithms",
+    "breaks": "If the metadata lists an ML-DSA algorithm name the map does not know and the credential key does not match, building the error message itself crashes with a TypeError. The caller never sees the intended explanation of the algorithm mismatch.",
+    "because": "algSignToCOSEInfoMap[algSign] is undefined for an unlisted name. stringifyCOSEInfo destructures kty, alg and crv from that undefined value, although line 43 guards against the same case."
+   },
+   {
+    "entry": "S10",
+    "place": "packages/server/src/registration/generateRegistrationOptions.ts:36-44; packages/server/src/registration/generateRegistrationOptions.ts:97; packages/server/src/registration/verifyRegistrationResponse.ts:82; packages/server/src/registration/verifyRegistrationResponse.ts:225",
+    "object": "accepted credential key algorithms",
+    "breaks": "By default the server still offers classical algorithms and accepts new credentials that use them, so an authenticator can go on registering quantum-vulnerable keys after the move.",
+    "because": "The shared default list always contains ES384, EdDSA, ES256 and RS256. ML-DSA-44 is only added in front of them, and the same list is the default accept list when the response is verified."
+   },
+   {
+    "entry": "S11",
+    "place": "packages/server/src/helpers/iso/isoCrypto/runtimeSupportsWebCryptoKeyAlg.ts:7-19; packages/server/src/services/settingsService.ts:75-78; packages/server/src/registration/generateRegistrationOptions.ts:39-41; packages/server/src/registration/verifyRegistrationResponse.ts:241-243; packages/server/src/authentication/verifyAuthenticationResponse.ts:257-259",
+    "object": "ML-DSA-44 support check",
+    "breaks": "Where the check returns false, ML-DSA-44 silently disappears from the registration options and only classical algorithms are offered. ML-DSA-44 registrations and logins are refused with PQCNotSupportedError, even if the runtime can verify ML-DSA but lacks the probe method.",
+    "because": "The check returns false whenever SubtleCrypto.supports is not a function, without trying a key import. getDefaultSupportedAlgorithmIDs then returns only ES384, EdDSA, ES256 and RS256, with no error or warning."
+   },
+   {
+    "entry": "S12",
+    "place": "packages/server/build_npm.ts:41-43; mise.toml:2; mise.lock:4; .github/workflows/publishServer.yml:15-16; .github/workflows/ciChecks.yml:17-18; packages/server/src/helpers/iso/isoCrypto/verifyAKP.ts:48-60",
+    "object": "runtime cryptography library",
+    "breaks": "The package declares support for, and is built and published on, runtimes that cannot verify ML-DSA-44. On those runtimes every ML-DSA-44 signature check fails, with no fallback implementation.",
+    "because": "The npm package allows Node >=22.0.0 and the project pins Deno 2.4 (2.4.5). ML-DSA arrives in WebCrypto only with Node 24.7 and Deno 2.8.2, and verifyAKP relies solely on the runtime's crypto.subtle."
+   },
+   {
+    "entry": "S13",
+    "place": "packages/server/src/authentication/verifyAuthenticationResponse.ts:43-57; packages/server/src/authentication/verifyAuthenticationResponse.ts:250-268; packages/server/src/helpers/iso/isoCrypto/verify.ts:29-46",
+    "object": "login signature made with a stored classical credential",
+    "breaks": "Logins with previously registered ECDSA, RSA or Ed25519 credentials keep succeeding after the move. The caller has no option to refuse them, and the result does not say which algorithm was used.",
+    "because": "verifyAuthenticationResponse has no supportedAlgorithmIDs option, unlike registration, and only checks that the stored key's alg is a number. The verify function then dispatches on the stored key type and accepts EC2, RSA and OKP keys alongside ML-DSA."
+   },
+   {
+    "entry": "S14",
+    "place": "packages/server/src/registration/verifyRegistrationResponse.ts:224-230; packages/server/src/registration/verifyRegistrationResponse.ts:249-276; packages/server/src/registration/verifications/verifyAttestationPacked.ts:44-48; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:49-53; packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:71-73; packages/server/src/helpers/cose.ts:170-190",
+    "object": "attestation signature",
+    "breaks": "An attestation signed with a classical key is still accepted even when the caller allows only ML-DSA-44. A forged ECDSA or RSA attestation could therefore vouch for an ML-DSA-44 credential.",
+    "because": "supportedAlgorithmIDs is compared only with the credential key's algorithm and is not passed to the attestation verifiers. They check only isCOSEAlg(alg), which accepts every listed identifier, including ES256 (-7), RS256 (-257) and SHA-1 based RS1 (-65535)."
+   },
+   {
+    "entry": "S15",
+    "place": "packages/server/src/helpers/validateCertificatePath.ts:19-22; packages/server/src/helpers/validateCertificatePath.ts:98-126; packages/server/src/helpers/isCertRevoked.ts:117-122",
+    "object": "certificate and revocation list signatures",
+    "breaks": "Certificate chains and revocation lists signed with RSA or ECDSA are still accepted after the move. A chain with an ML-DSA-44 leaf but a classical issuer passes, and the caller cannot forbid it.",
+    "because": "The function takes only the certificates and the trust anchors. The chain builder, the anchor check and the CRL check verify with whatever key the issuer has, and no step looks at the signature algorithm."
+   },
+   {
+    "entry": "S16",
+    "place": "packages/server/src/services/defaultRootCerts/mds.ts:11-75; packages/server/src/services/settingsService.ts:118-124; packages/server/src/metadata/verifyMDSBlob.ts:33-36",
+    "object": "built-in root certificates for the metadata service",
+    "breaks": "A metadata BLOB whose chain ends in an ML-DSA-44 root is refused with 'BLOB certificate path could not be validated'. Chains under the old RSA roots stay trusted by default.",
+    "because": "The only built-in anchors are GlobalSign Root CA R3 (RSA-2048 with SHA-256) and GlobalSign Root R46 (RSA-4096 with SHA-384), fixed as PEM text in the source."
+   },
+   {
+    "entry": "S17",
+    "place": "packages/server/src/services/defaultRootCerts/android-key.ts:12-157; packages/server/src/services/settingsService.ts:98-106; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:159-161",
+    "object": "built-in root certificates for android-key attestation",
+    "breaks": "An android-key chain ending in an ML-DSA-44 root is refused with 'x5c root certificate was not a known root certificate'. Chains under the classical Google roots stay trusted by default.",
+    "because": "The four built-in anchors are three RSA-4096 Google roots and one ECDSA P-384 root. The last certificate in x5c must be text-identical to one of them."
+   },
+   {
+    "entry": "S18",
+    "place": "packages/server/src/services/defaultRootCerts/apple.ts:11-25; packages/server/src/services/settingsService.ts:113-116; packages/server/src/registration/verifications/verifyAttestationApple.ts:32-40",
+    "object": "built-in root certificate for apple attestation",
+    "breaks": "An Apple attestation chain under an ML-DSA-44 root cannot be validated with the default settings, while chains under the ECDSA root stay trusted.",
+    "because": "The only built-in anchor is the Apple WebAuthn Root CA, an ECDSA P-384 certificate valid until 2045 and fixed as PEM text in the source."
+   },
+   {
+    "entry": "S19",
+    "place": "packages/server/src/services/defaultRootCerts/android-safetynet.ts:11-32; packages/server/src/services/settingsService.ts:108-111; packages/server/src/registration/verifications/verifyAttestationAndroidSafetyNet.ts:126-129",
+    "object": "built-in root certificate for android-safetynet attestation",
+    "breaks": "A SafetyNet chain under an ML-DSA-44 root cannot be validated with the default settings, while chains under the old RSA root stay trusted.",
+    "because": "The only built-in anchor is the GlobalSign Root CA, an RSA-2048 certificate self-signed with SHA-1 and valid until January 2028, fixed as PEM text in the source."
+   }
+  ],
+  "X": [
+   {
+    "entry": "X1",
+    "place": "packages/server/src/services/settingsService.ts:98-116; packages/server/src/services/defaultRootCerts/android-key.ts:12-142; packages/server/src/services/defaultRootCerts/android-safetynet.ts:11; packages/server/src/services/defaultRootCerts/apple.ts:11; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:159-161",
+    "object": "attestation root certificates",
+    "breaks": "Attestation chains issued under ML-DSA-44 roots are refused for android-key, android-safetynet and apple by default. The existing RSA and elliptic-curve roots stay trusted.",
+    "because": "The default trust anchors are embedded PEM certificates with classical keys and signatures, and no ML-DSA root is included. Android Key also requires the last x5c certificate to be identical to one of these PEM strings."
+   },
+   {
+    "entry": "X2",
+    "place": "packages/server/build_npm.ts:41-43; mise.toml:2; packages/server/src/helpers/iso/isoCrypto/runtimeSupportsWebCryptoKeyAlg.ts:7-19; packages/server/src/services/settingsService.ts:75-78; packages/server/src/registration/verifyRegistrationResponse.ts:241-243; packages/server/src/authentication/verifyAuthenticationResponse.ts:257-259; packages/server/src/helpers/iso/isoCrypto/verifyAKP.ts:48-60",
+    "object": "runtime cryptography library",
+    "breaks": "On runtimes the package declares as supported, such as Node 22, every ML-DSA-44 registration and login is refused with PQCNotSupportedError. A runtime that can verify ML-DSA but lacks SubtleCrypto.supports() is refused as well.",
+    "because": "ML-DSA verification relies entirely on the runtime's WebCrypto with no fallback library, while the package allows Node >=22.0.0 and the project pins Deno 2.4. WebCrypto ML-DSA arrived in Node only in 24.7, and the support check returns false whenever supports() is not a function."
+   },
+   {
+    "entry": "X3",
+    "place": "packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:230; packages/server/src/helpers/iso/isoCrypto/mapCoseAlgToWebCryptoHashAlgName.ts:10-25; packages/server/src/helpers/iso/isoCrypto/digest.ts:18; packages/server/src/helpers/toHash.ts:9-20",
+    "object": "hash derived from the signature algorithm",
+    "breaks": "A TPM attestation statement signed with ML-DSA-44 throws 'Could not map COSE alg value of -48 to a WebCrypto hash alg name' while extraData is being checked. This happens even when the credential key itself is RSA or ECC.",
+    "because": "The code picks the digest for attToBeSigned from attStmt.alg. The COSE-to-hash map covers only RS, PS, ES and EdDSA identifiers, and ML-DSA-44 (-48) names no separate hash."
+   },
+   {
+    "entry": "X4",
+    "place": "packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:29-35; packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:69-74",
+    "object": "U2F attestation signature and public key",
+    "breaks": "The fido-u2f attestation format cannot be moved to ML-DSA-44. Its signed data needs an elliptic-curve point, and its verification is fixed to ES256.",
+    "because": "The signature base embeds the 65-byte point 0x04||x||y, and the code passes the constant hashAlgorithm COSEALG.ES256. The attestation statement's algorithm is never read, so there is no way to select another one."
+   },
+   {
+    "entry": "X5",
+    "place": "packages/server/src/registration/generateRegistrationOptions.ts:36-44; packages/server/src/registration/generateRegistrationOptions.ts:97; packages/server/src/registration/verifyRegistrationResponse.ts:82; packages/server/src/registration/verifyRegistrationResponse.ts:225",
+    "object": "credential signature algorithm list",
+    "breaks": "By default the server still offers and accepts new ES384, EdDSA, ES256 and RS256 credentials next to ML-DSA-44, so authenticators can keep registering old keys. When the runtime check is false, ML-DSA-44 is silently left out and only the old algorithms are offered.",
+    "because": "The defaults array is [ES384, EdDSA, ES256, RS256], and ML_DSA_44 is only prepended when runtimeSupportsPQC() is true. The same function supplies the allow-list for verifying registrations."
+   },
+   {
+    "entry": "X6",
+    "place": "packages/server/src/helpers/mapJWSAlgToCOSEAlg.ts:8-28; packages/server/src/metadata/verifyJWT.ts:28",
+    "object": "JWT signature algorithm name",
+    "breaks": "A FIDO metadata BLOB whose JWT header says alg 'ML-DSA-44' is rejected with 'Unable to map JWS algorithm', so the metadata cannot be loaded or refreshed.",
+    "because": "The mapping accepts only ES256, ES384, ES512, RS256, RS384 and RS512 and throws for every other name, although COSEALG already defines ML_DSA_44 (-48)."
+   },
+   {
+    "entry": "X7",
+    "place": "packages/server/src/registration/verifications/tpm/parsePubArea.ts:48-130; packages/server/src/registration/verifications/tpm/parsePubArea.ts:142-164; packages/server/src/registration/verifications/tpm/constants.ts:39-77",
+    "object": "TPM public key area",
+    "breaks": "A TPM attestation for an ML-DSA-44 credential key cannot be parsed and is rejected with 'Unexpected type \"undefined\" (TPM)'.",
+    "because": "The TPM_ALG table ends at 0x0044 and has no ML-DSA or ML-KEM identifiers. The parser and the ParsedPubArea type handle only TPM_ALG_RSA and TPM_ALG_ECC, with no parameters or unique field layout for a 1312-byte ML-DSA key."
+   },
+   {
+    "entry": "X8",
+    "place": "packages/server/src/helpers/convertCOSEtoPKCS.ts:12-26; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:66; packages/server/src/registration/verifications/verifyAttestationApple.ts:78; packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:27",
+    "object": "credential public key",
+    "breaks": "An ML-DSA-44 credential public key cannot be converted to raw form, so the function throws 'COSE public key was missing x'. Registration with android-key, apple or fido-u2f attestation fails before any signature or key comparison is made.",
+    "because": "The function reads only the elliptic-curve labels x (-2) and y (-3) and prepends the 0x04 point tag. An ML-DSA (AKP) COSE key holds its 1312-byte key under label pub (-1) and has no x."
+   },
+   {
+    "entry": "X9",
+    "place": "packages/server/src/metadata/verifyJWT.ts:30-49; packages/server/src/metadata/verifyMDSBlob.ts:49",
+    "object": "metadata BLOB signature",
+    "breaks": "Even with the algorithm name mapped, a BLOB signed by an ML-DSA-44 leaf certificate is refused with 'JWT verification with public key of kty 7 is not supported by this method'.",
+    "because": "verifyJWT dispatches only to verifyEC2 and verifyRSA. The certificate converter returns an AKP key (kty 7) for ML-DSA certificates, and there is no branch that calls verifyAKP."
+   },
+   {
+    "entry": "X10",
+    "place": "packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:96-192",
+    "object": "TPM credential public key",
+    "breaks": "Even if the public area could be parsed, an ML-DSA-44 key cannot be compared with the credential public key, and the attestation is refused with 'Unsupported pubArea.type'.",
+    "because": "The check that binds pubArea to the credential key has branches only for RSA (n and e) and ECC (x, y and curve). There is no branch for an AKP key and its pub field."
+   },
+   {
+    "entry": "X11",
+    "place": "packages/server/src/metadata/mdsTypes.ts:212-228; packages/server/src/metadata/verifyAttestationWithMetadata.ts:38-46; packages/server/src/metadata/verifyAttestationWithMetadata.ts:103-129; packages/server/src/metadata/verifyAttestationWithMetadata.ts:185-200; packages/server/src/metadata/verifyAttestationWithMetadata.ts:209-210",
+    "object": "authenticator algorithm in metadata statement",
+    "breaks": "When a metadata statement exists for the authenticator, an ML-DSA-44 credential never matches a listed algorithm and registration fails. If the statement names an ML-DSA algorithm, building the error message itself crashes with a TypeError instead of giving the intended explanation.",
+    "because": "The AlgSign list and algSignToCOSEInfoMap hold 14 entries, all ECDSA, RSA or Ed25519, with none for kty 7 / alg -48. Unknown names are skipped when matching, then looked up again as undefined and destructured in stringifyCOSEInfo."
+   },
+   {
+    "entry": "X12",
+    "place": "packages/server/src/registration/verifications/verifyAttestationPacked.ts:158-163; packages/server/src/helpers/convertX509PublicKeyToCOSE.ts:41-123; packages/server/src/helpers/verifySignature.ts:39-50; packages/server/src/helpers/validateCertificatePath.ts:99-133",
+    "object": "attestation signature and certificate chain",
+    "breaks": "An ML-DSA-44 credential can still be vouched for by an attestation signed with ECDSA or RSA, or by a certificate chain signed with those algorithms. The old algorithms therefore remain accepted for attestation.",
+    "because": "supportedAlgorithmIDs is compared only with the credential key's algorithm and is not passed to the attestation verifiers. The certificate converter and path validation accept P-256, P-384, P-521 and RSA keys with no algorithm restriction."
+   },
+   {
+    "entry": "X13",
+    "place": "packages/server/src/services/settingsService.ts:118-124; packages/server/src/services/defaultRootCerts/mds.ts:11-75; packages/server/src/metadata/verifyMDSBlob.ts:33-45",
+    "object": "metadata service root certificates",
+    "breaks": "A metadata BLOB whose certificate chain is moved to ML-DSA-44 fails with 'BLOB certificate path could not be validated'. BLOBs chained to the old RSA roots are still accepted.",
+    "because": "The only default 'mds' anchors are GlobalSign Root CA R3 (RSA-2048, SHA-256) and GlobalSign Root R46 (RSA-4096, SHA-384), both embedded in the source."
+   },
+   {
+    "entry": "X14",
+    "place": "packages/server/src/authentication/verifyAuthenticationResponse.ts:44-56; packages/server/src/authentication/verifyAuthenticationResponse.ts:250-268; packages/server/src/helpers/iso/isoCrypto/verify.ts:29-47",
+    "object": "authentication signature",
+    "breaks": "Logins signed with stored ECDSA, RSA or Ed25519 credentials are still verified and accepted after the change. A caller has no option to refuse them.",
+    "because": "verifyAuthenticationResponse has no supportedAlgorithmIDs option and uses the key's algorithm only to test for missing post-quantum support. verify() then dispatches on whatever key type was stored, including EC2, RSA and OKP."
+   }
+  ],
+  "Y": [
+   {
+    "entry": "Y1",
+    "place": "packages/server/build_npm.ts:41-43; mise.toml:2; packages/server/src/helpers/iso/isoCrypto/verifyAKP.ts:48-58",
+    "object": "minimum runtime version",
+    "breaks": "On the oldest runtimes the package declares or builds with, ML-DSA-44 signatures cannot be verified, and verification ends in PQCNotSupportedError.",
+    "because": "The package accepts Node 22.0.0 and the toolchain is Deno 2.4, while ML-DSA comes only from the runtime's WebCrypto, with no fallback. Node 22 does not have it, and the project's own tests expect it only from Deno 2.8.2."
+   },
+   {
+    "entry": "Y2",
+    "place": "packages/server/src/helpers/iso/isoCrypto/mapCoseAlgToWebCryptoHashAlgName.ts:11-24; packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:230",
+    "object": "signature algorithm identifier",
+    "breaks": "A TPM attestation statement signed with ML-DSA-44 is refused with an error before its signature is checked.",
+    "because": "The TPM verifier picks a hash from the statement's signature algorithm, and the map from algorithm to hash has no case for ML-DSA-44 (COSE -48), so it throws."
+   },
+   {
+    "entry": "Y3",
+    "place": "packages/server/src/registration/generateRegistrationOptions.ts:36-44; packages/server/src/registration/generateRegistrationOptions.ts:97; packages/server/src/registration/verifyRegistrationResponse.ts:82; packages/server/src/registration/verifyRegistrationResponse.ts:225",
+    "object": "default list of credential signature algorithms",
+    "breaks": "New passkeys with the old algorithms are still offered and accepted by default. Where the runtime check for ML-DSA fails, ML-DSA-44 is left out without any notice and only the old algorithms are offered.",
+    "because": "The default list always holds ES384, EdDSA, ES256 and RS256. ML-DSA-44 is only put in front of them when the runtime reports support."
+   },
+   {
+    "entry": "Y4",
+    "place": "packages/server/src/helpers/convertCOSEtoPKCS.ts:15-20; packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:27; packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:73; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:66; packages/server/src/registration/verifications/verifyAttestationApple.ts:78",
+    "object": "public key",
+    "breaks": "Registration of an ML-DSA-44 credential with FIDO U2F, Android Key or Apple attestation fails with \"COSE public key was missing x\".",
+    "because": "The conversion reads only the elliptic-curve coordinates x (-2) and y (-3), while an ML-DSA key has a single field pub (-1) of 1,312 bytes. The U2F verifier also fixes the signature algorithm to ES256 at line 73."
+   },
+   {
+    "entry": "Y5",
+    "place": "packages/server/src/helpers/cose.ts:170-190; packages/server/src/registration/verifications/verifyAttestationPacked.ts:44; packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:71; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:49; packages/server/src/helpers/iso/isoCrypto/verify.ts:29-44; packages/server/src/helpers/convertX509PublicKeyToCOSE.ts:41-123",
+    "object": "attestation signature",
+    "breaks": "Attestation statements signed with ECDSA, RSA or EdDSA stay accepted, even for an ML-DSA-44 credential and even when the caller allows only ML-DSA-44.",
+    "because": "The statement's algorithm is checked only against the full list of known COSE algorithms, which still holds all the old ones, including RSA with SHA-1 (-65535). The caller's supportedAlgorithmIDs is compared only with the credential key."
+   },
+   {
+    "entry": "Y6",
+    "place": "packages/server/src/helpers/validateCertificatePath.ts:19-22; packages/server/src/helpers/validateCertificatePath.ts:99-101; packages/server/src/helpers/isCertRevoked.ts:117",
+    "object": "certificate and revocation list signatures",
+    "breaks": "Certificates and revocation lists signed with RSA or ECDSA stay accepted anywhere in a chain, and a caller cannot refuse them.",
+    "because": "Path validation checks dates, constraints, key usage and revocation but never the signature algorithm, and it takes no list of allowed algorithms. The revocation list is verified with the issuer's key whatever its type."
+   },
+   {
+    "entry": "Y7",
+    "place": "packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:96-192",
+    "object": "public key",
+    "breaks": "The check that the TPM public area matches the credential key cannot be done for an ML-DSA key and ends in \"Unsupported pubArea.type\".",
+    "because": "The comparison has branches only for TPM_ALG_RSA and TPM_ALG_ECC. There is none for the ML-DSA key type (COSE key type 7), and the final else throws."
+   },
+   {
+    "entry": "Y8",
+    "place": "packages/server/src/services/settingsService.ts:98-124; packages/server/src/services/defaultRootCerts/android-key.ts:12; packages/server/src/services/defaultRootCerts/android-key.ts:55; packages/server/src/services/defaultRootCerts/android-key.ts:99; packages/server/src/services/defaultRootCerts/android-key.ts:142; packages/server/src/services/defaultRootCerts/android-safetynet.ts:11; packages/server/src/services/defaultRootCerts/apple.ts:11; packages/server/src/services/defaultRootCerts/mds.ts:11; packages/server/src/services/defaultRootCerts/mds.ts:44; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:159-161",
+    "object": "built-in root certificates",
+    "breaks": "Attestation chains and metadata blobs issued under new ML-DSA roots are refused, while chains under the old RSA and ECDSA roots stay trusted.",
+    "because": "All 8 built-in roots (4 Android Key, 1 SafetyNet, 1 Apple, 2 metadata service) hold RSA or ECDSA keys, and they apply until a caller replaces them. Android Key also requires an exact match with one of its roots."
+   },
+   {
+    "entry": "Y9",
+    "place": "packages/server/src/helpers/mapJWSAlgToCOSEAlg.ts:11-25; packages/server/src/metadata/verifyJWT.ts:28",
+    "object": "signature algorithm name in the metadata blob",
+    "breaks": "A FIDO metadata blob whose header names ML-DSA-44 is rejected before its signature is checked. Blobs signed with the old algorithms stay accepted, with no option to refuse them.",
+    "because": "The map knows only ES256, ES384, ES512, RS256, RS384 and RS512, and throws for any other name."
+   },
+   {
+    "entry": "Y10",
+    "place": "packages/server/src/authentication/verifyAuthenticationResponse.ts:44-56; packages/server/src/authentication/verifyAuthenticationResponse.ts:250-268",
+    "object": "stored credential public keys and login signatures",
+    "breaks": "Passkeys already stored with ECDSA, RSA or EdDSA keys go on logging in after the move, and the function offers no way to refuse them.",
+    "because": "Login verification uses whatever algorithm the stored key names, and its options contain no list of allowed algorithms, unlike registration."
+   },
+   {
+    "entry": "Y11",
+    "place": "packages/server/src/metadata/mdsTypes.ts:212-228; packages/server/src/metadata/verifyAttestationWithMetadata.ts:40-45; packages/server/src/metadata/verifyAttestationWithMetadata.ts:103-129; packages/server/src/metadata/verifyAttestationWithMetadata.ts:185-200; packages/server/src/metadata/verifyAttestationWithMetadata.ts:209-210",
+    "object": "algorithm names in authenticator metadata",
+    "breaks": "An ML-DSA-44 credential from an authenticator that has a metadata statement is refused, even if the statement lists ML-DSA. With an unlisted name in the statement, building the error message itself fails with a TypeError. This affects packed, TPM, Android Key and SafetyNet attestation.",
+    "because": "AlgSign is a closed list of 14 names without ML-DSA, and the map to COSE algorithms is keyed by it. Unknown names are skipped, so nothing matches algorithm -48, and the error text reads fields of an undefined entry."
+   },
+   {
+    "entry": "Y12",
+    "place": "packages/server/src/registration/verifications/tpm/constants.ts:39-77; packages/server/src/registration/verifications/tpm/parsePubArea.ts:48; packages/server/src/registration/verifications/tpm/parsePubArea.ts:72; packages/server/src/registration/verifications/tpm/parsePubArea.ts:128-130; packages/server/src/registration/verifications/tpm/parsePubArea.ts:143; packages/server/src/registration/verifications/tpm/parsePubArea.ts:159-162",
+    "object": "public key in the TPM public area",
+    "breaks": "A TPM public area that holds an ML-DSA key cannot be parsed, so the registration is refused. The result type cannot represent such a key either.",
+    "because": "The TPM algorithm table has no ML-DSA identifier, and the parser and its result type cover only RSA and ECC. Any other type throws \"Unexpected type\"."
+   },
+   {
+    "entry": "Y13",
+    "place": "packages/server/src/helpers/iso/isoCrypto/runtimeSupportsWebCryptoKeyAlg.ts:10-12; packages/server/src/services/settingsService.ts:75-78; packages/server/src/registration/verifyRegistrationResponse.ts:241-243; packages/server/src/authentication/verifyAuthenticationResponse.ts:257-259",
+    "object": "check for ML-DSA support",
+    "breaks": "On a runtime that can verify ML-DSA but has no SubtleCrypto.supports method, ML-DSA-44 is not offered, and ML-DSA registrations and logins are refused with PQCNotSupportedError.",
+    "because": "Support is judged only by SubtleCrypto.supports, and a missing method counts as no support. The answer is kept for the life of the process."
+   },
+   {
+    "entry": "Y14",
+    "place": "packages/server/src/metadata/verifyJWT.ts:30-49; packages/server/src/metadata/verifyMDSBlob.ts:49; packages/server/src/services/helpers/baseMDSService.ts:80-83; packages/server/src/services/metadataService.ts:143-145",
+    "object": "signature and signing key of the metadata blob",
+    "breaks": "A metadata blob signed by a certificate with an ML-DSA key cannot be verified, so no metadata is loaded from that server. At start-up the error is only logged; in strict mode later lookups then fail with \"No metadata statement found\".",
+    "because": "verifyJWT has branches only for elliptic-curve and RSA keys. An ML-DSA key has COSE key type 7, matches neither and throws."
+   }
+  ]
+ }
+}

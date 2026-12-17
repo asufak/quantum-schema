@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **The method is now called pqtrace** (it was PQ-Trace). Documents, records and conformance levels carry the new name. Assessments and records made under the old name still open.
+- **The method server was tested on three unseen systems and did not pass** (`docs/fair-test/RESULTS.md`): it found 42 of 45 breaks with no wrong claim, and the same assistant without it found 44.
 - **Method server, after its first run on a real system.** The impact report lists the limits that break, each with the findings under it, so that one buffer met by three objects is not read as three problems.
 - A private key is also worked out as its seed (32 bytes for ML-DSA, 64 for ML-KEM), beside the finding on the expanded form.
 - A challenge that changed a finding must name the corrected one, which then holds in its place. A finding that did not survive its challenge is withdrawn. Work saved with such a challenge is told what is missing.

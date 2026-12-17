@@ -13,7 +13,7 @@ Post-quantum keys and signatures are much larger than the ones used today. pqtra
 Working draft. Not a recognised standard, and not independently reviewed.
 
 - The method has been tried on a few small systems, by AI assistants reading source code. No finding has been confirmed by running a system.
-- The method server has not been measured: nobody yet knows what share of the real problems an assistant using it finds.
+- The method server was [tested on three public projects](docs/fair-test/RESULTS.md) and did not pass. An assistant using it found 42 of 45 known breaks and made no wrong claim, but the same assistant without it found 44, in about a fifth of the time. It leaves a fuller record; that it finds more has not been shown.
 - The engine on its own finds little on a system it has not seen. In its last such test it found [none of 29 known impacts](docs/ground-truth/heartwood-grading.md).
 
 ## Research it draws on

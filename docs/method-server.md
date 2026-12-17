@@ -97,4 +97,4 @@ The artefacts carry, under every title: the revision; "pqtrace 0.4"; "from stati
 - Planted controls (4.7). The server does not plant cases; where the assistant searched and did not read, the coverage statement says no miss rate was measured.
 - Evidence records for E1 facts other than citations (4.6).
 - More than one system in one assessment, and more than one assistant.
-- Whether an assistant following the server finds what a careful reader finds. That is to be measured (#156).
+- Whether an assistant following the server finds what a careful reader finds. It was measured on three small systems on 17 December 2026 (`fair-test/RESULTS.md`): it found 42 of 45 breaks, and the same assistant without the server found 44.

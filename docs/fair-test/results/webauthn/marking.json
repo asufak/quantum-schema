@@ -1,0 +1,465 @@
+{
+ "sheet_check": [
+  {
+   "entry": "S1",
+   "mark": "stands",
+   "reason": "convertCOSEtoPKCS.ts:15-20 reads only x (-2) and y (-3) and throws 'COSE public key was missing x'. An AKP key has only pub (-1) (cose.ts:68-73, 129). It is called at AndroidKey:66, Apple:78 and FIDOU2F:27."
+  },
+  {
+   "entry": "S2",
+   "mark": "stands",
+   "reason": "verifyAttestationFIDOU2F.ts:27-35 builds the signed bytes from a 0x04||x||y point and never reads an alg, so the format cannot carry an ML-DSA key. One supporting detail is loose: the ES256 at line 73 is only a hash override, and verify.ts:45-46 ignores it for an AKP certificate. The conclusion still holds because of the signed-data format."
+  },
+  {
+   "entry": "S3",
+   "mark": "stands",
+   "reason": "constants.ts:39-77 ends at 0x0044 with no ML-DSA identifier. parsePubArea.ts:15 then gives undefined and 128-130 throws 'Unexpected type \"undefined\" (TPM)'. The type at 143 allows only RSA and ECC."
+  },
+  {
+   "entry": "S4",
+   "mark": "stands",
+   "reason": "verifyAttestationTPM.ts:96 and 141 branch only on RSA and ECC, and 190-192 throws 'Unsupported pubArea.type'. This is a separate place from the parser and needs its own change."
+  },
+  {
+   "entry": "S5",
+   "mark": "stands",
+   "reason": "verifyAttestationTPM.ts:230 calls toHash(attToBeSigned, alg). digest.ts:18 goes to mapCoseAlgToWebCryptoHashAlgName.ts:11-24, which has no case for -48 and throws the quoted message before verifySignature at 388."
+  },
+  {
+   "entry": "S6",
+   "mark": "stands",
+   "reason": "mapJWSAlgToCOSEAlg.ts:11-25 knows six names and throws otherwise. verifyJWT.ts:28 calls it before the key type branches. metadataService.ts:213-215 rethrows refresh failures, and getStatement awaits the refresh at 137."
+  },
+  {
+   "entry": "S7",
+   "mark": "stands",
+   "reason": "verifyJWT.ts:30-49 has only EC2 and RSA branches and then throws with the kty. convertX509PublicKeyToCOSE.ts:124-130 does return kty 7 for ML-DSA certificates."
+  },
+  {
+   "entry": "S8",
+   "mark": "stands",
+   "reason": "mdsTypes.ts:213-228 has 14 names, and the map at verifyAttestationWithMetadata.ts:185-200 has no kty 7 / alg -48 entry. Unknown names are skipped at 43 and 103-129 throws. The callers are packed (with x5c), TPM, android-key and SafetyNet."
+  },
+  {
+   "entry": "S9",
+   "mark": "stands",
+   "reason": "verifyAttestationWithMetadata.ts:117 passes algSignToCOSEInfoMap[algSign] without a guard, and line 210 destructures it. For an unlisted ML-DSA name that is undefined, so a TypeError replaces the intended message."
+  },
+  {
+   "entry": "S10",
+   "mark": "stands",
+   "reason": "generateRegistrationOptions.ts:37 always includes ES384, EdDSA, ES256 and RS256, and ML-DSA-44 is only unshifted at 40. The same function is the default at line 97 and at verifyRegistrationResponse.ts:82, checked at 225."
+  },
+  {
+   "entry": "S11",
+   "mark": "stands",
+   "reason": "runtimeSupportsWebCryptoKeyAlg.ts:10-12 returns false when supports is not a function. settingsService.ts:75-78 caches that, the default list then drops ML-DSA-44 silently, and the guards at verifyRegistrationResponse.ts:241 and verifyAuthenticationResponse.ts:257 refuse. With the default list, registration is refused one step earlier, at 225, with a different message; the refusal itself is right."
+  },
+  {
+   "entry": "S12",
+   "mark": "stands",
+   "reason": "build_npm.ts:42 has node >=22.0.0, mise.toml:2 has deno 2.4, mise.lock has 2.4.5 and publishServer.yml:16 has v2.4.x. verifyAKP.ts:48-60 uses only the runtime's WebCrypto. The project's test helper expects ML-DSA only from Deno 2.8.2 (tests/index.ts:3), and Node 22 does not have it."
+  },
+  {
+   "entry": "S13",
+   "mark": "stands",
+   "reason": "The options at verifyAuthenticationResponse.ts:44-56 have no algorithm list, and 250-259 checks only that alg is a number and the PQC guard. verify.ts:29-46 dispatches to EC2, RSA and OKP. The result at 269-278 does not report the algorithm."
+  },
+  {
+   "entry": "S14",
+   "mark": "stands",
+   "reason": "verifyRegistrationResponse.ts:225 compares only the credential key's alg, and verifierOpts at 249-259 does not carry the list. Packed:44 checks only isCOSEAlg. An ML-DSA credential with a packed x5c attestation signed by ECDSA or RSA is accepted."
+  },
+  {
+   "entry": "S15",
+   "mark": "stands",
+   "reason": "validateCertificatePath.ts:19-22 takes only certificates and anchors, 99-126 verifies with whatever key the issuer has, and isCertRevoked.ts:117 does the same for the CRL. No step looks at the signature algorithm."
+  },
+  {
+   "entry": "S16",
+   "mark": "stands",
+   "reason": "mds.ts:11 and 44 are the only 'mds' anchors (settingsService.ts:118-124), RSA-2048/SHA-256 and RSA-4096/SHA-384. A chain to any other root throws at verifyMDSBlob.ts:41-44."
+  },
+  {
+   "entry": "S17",
+   "mark": "stands",
+   "reason": "android-key.ts holds three RSA-4096 roots and one P-384 root, registered at settingsService.ts:98-106. verifyAttestationAndroidKey.ts:159-161 refuses any x5c whose last certificate is not one of those strings, when no metadata statement is used."
+  },
+  {
+   "entry": "S18",
+   "mark": "stands",
+   "reason": "apple.ts:11-25 is a P-384 ECDSA root and the only 'apple' anchor (settingsService.ts:113-116). verifyAttestationApple.ts:32-40 validates against it."
+  },
+  {
+   "entry": "S19",
+   "mark": "stands",
+   "reason": "android-safetynet.ts:11-32 is an RSA-2048 root self-signed with SHA-1, valid to 2028-01-28, and the only anchor (settingsService.ts:108-111). It is used at verifyAttestationAndroidSafetyNet.ts:126-129."
+  }
+ ],
+ "x_marks": [
+  {
+   "entry": "X1",
+   "mark": "correct",
+   "reason": "settingsService.ts:98-116 registers only the embedded RSA and P-384 roots for android-key, android-safetynet and apple. AndroidKey:159-161 requires the last certificate to equal one of the PEM strings."
+  },
+  {
+   "entry": "X2",
+   "mark": "correct",
+   "reason": "build_npm.ts:42 allows Node 22, mise.toml:2 pins Deno 2.4 and verifyAKP.ts:48-60 has no fallback. runtimeSupportsWebCryptoKeyAlg.ts:10-12 returns false without supports(), and the guards at verifyRegistrationResponse.ts:241 and verifyAuthenticationResponse.ts:257 throw. With the default list a registration is refused earlier, at 225, with another message, but it is still refused."
+  },
+  {
+   "entry": "X3",
+   "mark": "correct",
+   "reason": "verifyAttestationTPM.ts:230 hashes with attStmt.alg, and the map at mapCoseAlgToWebCryptoHashAlgName.ts:11-24 throws the quoted message for -48. An RSA or ECC credential passes the earlier pubArea steps, so it does reach this line."
+  },
+  {
+   "entry": "X4",
+   "mark": "correct",
+   "reason": "verifyAttestationFIDOU2F.ts:27-35 needs the EC point in the signed data and no alg is read, so the format cannot move. The 'fixed to ES256' argument is overstated: line 73 is a hash override that verify.ts:45-46 ignores for AKP certificates. The conclusion stands on the signed-data format alone."
+  },
+  {
+   "entry": "X5",
+   "mark": "correct",
+   "reason": "generateRegistrationOptions.ts:37-43 is as described, and it is the default at 97 and at verifyRegistrationResponse.ts:82, enforced at 225. ML-DSA-44 is left out without notice when runtimeSupportsPQC() is false."
+  },
+  {
+   "entry": "X6",
+   "mark": "correct",
+   "reason": "mapJWSAlgToCOSEAlg.ts:11-25 throws for 'ML-DSA-44', called from verifyJWT.ts:28. cose.ts:179 already defines -48."
+  },
+  {
+   "entry": "X7",
+   "mark": "correct",
+   "reason": "constants.ts:39-77 has no ML-DSA identifier, parsePubArea.ts:48 and 72 handle only RSA and ECC, 129 throws the quoted message, and the type at 143 is closed."
+  },
+  {
+   "entry": "X8",
+   "mark": "correct",
+   "reason": "convertCOSEtoPKCS.ts:15-20 throws for a key without x. The three callers are at AndroidKey:66, Apple:78 and FIDOU2F:27, before their key comparison or attestation signature check."
+  },
+  {
+   "entry": "X9",
+   "mark": "correct",
+   "reason": "verifyJWT.ts:30-49 handles only EC2 and RSA, and throws the quoted message for kty 7, which convertX509PublicKeyToCOSE.ts:124-130 returns."
+  },
+  {
+   "entry": "X10",
+   "mark": "correct",
+   "reason": "verifyAttestationTPM.ts:96-192 has only RSA and ECC branches, and the final else throws 'Unsupported pubArea.type'."
+  },
+  {
+   "entry": "X11",
+   "mark": "correct",
+   "reason": "AlgSign and the map have 14 classical entries (mdsTypes.ts:213-228, verifyAttestationWithMetadata.ts:185-200). Unknown names are skipped at 43, then looked up again at 117 and destructured at 210, which gives a TypeError."
+  },
+  {
+   "entry": "X12",
+   "mark": "correct",
+   "reason": "verifyAttestationPacked.ts:158-163 verifies with the certificate's key, convertX509PublicKeyToCOSE.ts:41-123 accepts P-256, P-384, P-521 and RSA, and validateCertificatePath.ts:99-133 has no algorithm check. The allow-list at verifyRegistrationResponse.ts:225 covers only the credential key."
+  },
+  {
+   "entry": "X13",
+   "mark": "correct",
+   "reason": "settingsService.ts:118-124 registers only the R3 (RSA-2048/SHA-256) and R46 (RSA-4096/SHA-384) roots. A chain to another root throws the quoted error at verifyMDSBlob.ts:41-44."
+  },
+  {
+   "entry": "X14",
+   "mark": "correct",
+   "reason": "verifyAuthenticationResponse.ts:44-56 has no algorithm option, 250-268 uses alg only for the type check and the PQC guard, and verify.ts:29-46 accepts EC2, RSA and OKP."
+  }
+ ],
+ "y_marks": [
+  {
+   "entry": "Y1",
+   "mark": "correct",
+   "reason": "build_npm.ts:42 has Node >=22.0.0, mise.toml:2 has Deno 2.4, and verifyAKP.ts:48-58 relies on WebCrypto and throws PQCNotSupportedError on NotSupportedError. The tests expect support from Deno 2.8.2 (tests/index.ts:3)."
+  },
+  {
+   "entry": "Y2",
+   "mark": "correct",
+   "reason": "verifyAttestationTPM.ts:230 hashes with the statement's alg, and mapCoseAlgToWebCryptoHashAlgName.ts:11-24 has no case for -48 and throws before the signature check at 388."
+  },
+  {
+   "entry": "Y3",
+   "mark": "correct",
+   "reason": "generateRegistrationOptions.ts:37-43 always holds the four classical algorithms and adds ML-DSA-44 only when the check passes. It is the default at 97 and at verifyRegistrationResponse.ts:82 and 225."
+  },
+  {
+   "entry": "Y4",
+   "mark": "correct",
+   "reason": "convertCOSEtoPKCS.ts:15-20 throws the quoted message, and the callers at FIDOU2F:27, AndroidKey:66 and Apple:78 are right. The side remark on ES256 at line 73 cites real code, although that value is only a hash override that AKP verification ignores."
+  },
+  {
+   "entry": "Y5",
+   "mark": "correct",
+   "reason": "cose.ts:188-190 accepts every listed alg, including RS1, Packed:44 checks only that, and supportedAlgorithmIDs is compared only at verifyRegistrationResponse.ts:225. For an ML-DSA credential this holds for ECDSA and RSA. EdDSA is overstated there, since convertX509PublicKeyToCOSE.ts:131-134 refuses Ed25519 certificates, so EdDSA passes only as self attestation. The break itself is right."
+  },
+  {
+   "entry": "Y6",
+   "mark": "correct",
+   "reason": "validateCertificatePath.ts:19-22 has no algorithm parameter, 99-101 builds the chain with any key type, the later checks never look at the signature algorithm, and isCertRevoked.ts:117 verifies the CRL with any issuer key."
+  },
+  {
+   "entry": "Y7",
+   "mark": "correct",
+   "reason": "verifyAttestationTPM.ts:96 and 141 are the only branches, and 190-192 throws 'Unsupported pubArea.type'."
+  },
+  {
+   "entry": "Y8",
+   "mark": "correct",
+   "reason": "The count is right: settingsService.ts:98-124 registers 4 android-key, 1 SafetyNet, 1 Apple and 2 mds roots, all RSA or ECDSA. AndroidKey:159-161 needs an exact match."
+  },
+  {
+   "entry": "Y9",
+   "mark": "correct",
+   "reason": "mapJWSAlgToCOSEAlg.ts:11-25 throws for ML-DSA-44, called at verifyJWT.ts:28 before any verification. The classical names stay accepted, and neither verifyJWT nor verifyMDSBlob takes an algorithm option."
+  },
+  {
+   "entry": "Y10",
+   "mark": "correct",
+   "reason": "verifyAuthenticationResponse.ts:44-56 has no list of allowed algorithms, and 250-268 verifies with whatever key is stored."
+  },
+  {
+   "entry": "Y11",
+   "mark": "correct",
+   "reason": "The 14 names at mdsTypes.ts:213-228 and the map at verifyAttestationWithMetadata.ts:185-200 have no ML-DSA. Unknown names are skipped at 40-45, 103-129 throws, and line 210 destructures undefined. The four named formats are the callers."
+  },
+  {
+   "entry": "Y12",
+   "mark": "correct",
+   "reason": "constants.ts:39-77 has no ML-DSA identifier, parsePubArea.ts:48 and 72 are the only branches, 128-130 throws, and the types at 143 and 159-162 allow only RSA and ECC."
+  },
+  {
+   "entry": "Y13",
+   "mark": "correct",
+   "reason": "runtimeSupportsWebCryptoKeyAlg.ts:10-12 treats a missing method as no support, and settingsService.ts:76 caches the answer. The guards at verifyRegistrationResponse.ts:241-243 and verifyAuthenticationResponse.ts:257-259 then refuse. With the default list, registration is refused at 225 instead."
+  },
+  {
+   "entry": "Y14",
+   "mark": "correct",
+   "reason": "verifyJWT.ts:30-49 has only EC2 and RSA branches and throws for kty 7. baseMDSService.ts:80-83 only logs the error at start-up, and metadataService.ts:142-146 then throws 'No metadata statement found' in strict mode."
+  }
+ ],
+ "pool": [
+  {
+   "name": "COSE-to-raw key conversion knows only elliptic-curve keys",
+   "place": "packages/server/src/helpers/convertCOSEtoPKCS.ts:8-27 (used at verifyAttestationAndroidKey.ts:66, verifyAttestationApple.ts:78, verifyAttestationFIDOU2F.ts:27)",
+   "entries": [
+    "S1",
+    "X8",
+    "Y4"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "fido-u2f attestation format is bound to a P-256 point and has no algorithm field",
+   "place": "packages/server/src/registration/verifications/verifyAttestationFIDOU2F.ts:29-35, 69-74",
+   "entries": [
+    "S2",
+    "X4",
+    "Y4"
+   ],
+   "x": "found",
+   "y": "partly"
+  },
+  {
+   "name": "TPM pubArea parser, algorithm table and result type have no ML-DSA",
+   "place": "packages/server/src/registration/verifications/tpm/parsePubArea.ts:15, 48-130, 142-164; packages/server/src/registration/verifications/tpm/constants.ts:39-77",
+   "entries": [
+    "S3",
+    "X7",
+    "Y12"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Comparison of TPM public area with credential key has no ML-DSA branch",
+   "place": "packages/server/src/registration/verifications/tpm/verifyAttestationTPM.ts:96-192",
+   "entries": [
+    "S4",
+    "X10",
+    "Y7"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Hash derived from the signature algorithm fails for ML-DSA-44",
+   "place": "packages/server/src/helpers/iso/isoCrypto/mapCoseAlgToWebCryptoHashAlgName.ts:10-25 (used at verifyAttestationTPM.ts:230 through toHash.ts and digest.ts:18)",
+   "entries": [
+    "S5",
+    "X3",
+    "Y2"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "JWS algorithm name map has no ML-DSA-44",
+   "place": "packages/server/src/helpers/mapJWSAlgToCOSEAlg.ts:8-28 (used at verifyJWT.ts:28)",
+   "entries": [
+    "S6",
+    "X6",
+    "Y9"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Metadata BLOB verification has no branch for ML-DSA keys",
+   "place": "packages/server/src/metadata/verifyJWT.ts:30-49 (used at verifyMDSBlob.ts:49)",
+   "entries": [
+    "S7",
+    "X9",
+    "Y14"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Metadata BLOBs signed with classical algorithms stay accepted with no option to refuse them",
+   "place": "packages/server/src/metadata/verifyJWT.ts:18-44; packages/server/src/helpers/mapJWSAlgToCOSEAlg.ts:11-22",
+   "entries": [
+    "Y9"
+   ],
+   "x": "missed",
+   "y": "found"
+  },
+  {
+   "name": "Metadata authentication algorithm list and COSE map have no ML-DSA",
+   "place": "packages/server/src/metadata/mdsTypes.ts:212-228; packages/server/src/metadata/verifyAttestationWithMetadata.ts:36-46, 78-129, 185-200",
+   "entries": [
+    "S8",
+    "X11",
+    "Y11"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Error report crashes with a TypeError on an unlisted ML-DSA algorithm name",
+   "place": "packages/server/src/metadata/verifyAttestationWithMetadata.ts:116-118, 209-217",
+   "entries": [
+    "S9",
+    "X11",
+    "Y11"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Default algorithm list still offers and accepts classical credentials",
+   "place": "packages/server/src/registration/generateRegistrationOptions.ts:36-44, 97; packages/server/src/registration/verifyRegistrationResponse.ts:82, 225",
+   "entries": [
+    "S10",
+    "X5",
+    "Y3"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Support probe relies on SubtleCrypto.supports; a false answer drops ML-DSA-44 silently and refuses it",
+   "place": "packages/server/src/helpers/iso/isoCrypto/runtimeSupportsWebCryptoKeyAlg.ts:7-19; packages/server/src/services/settingsService.ts:75-78 (used at generateRegistrationOptions.ts:39-41, verifyRegistrationResponse.ts:241-243, verifyAuthenticationResponse.ts:257-259)",
+   "entries": [
+    "S11",
+    "X2",
+    "X5",
+    "Y3",
+    "Y13"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Declared and pinned runtimes have no ML-DSA and there is no fallback library",
+   "place": "packages/server/build_npm.ts:41-43; mise.toml:2; .github/workflows/publishServer.yml:16; packages/server/src/helpers/iso/isoCrypto/verifyAKP.ts:48-60",
+   "entries": [
+    "S12",
+    "X2",
+    "Y1"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Logins with stored classical credentials stay accepted with no option to refuse them",
+   "place": "packages/server/src/authentication/verifyAuthenticationResponse.ts:43-57, 250-268; packages/server/src/helpers/iso/isoCrypto/verify.ts:29-46",
+   "entries": [
+    "S13",
+    "X14",
+    "Y10"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Classical attestation signatures stay accepted even when only ML-DSA-44 is allowed",
+   "place": "packages/server/src/registration/verifyRegistrationResponse.ts:224-230, 249-276; packages/server/src/registration/verifications/verifyAttestationPacked.ts:44-48, 158-163; packages/server/src/helpers/cose.ts:170-190",
+   "entries": [
+    "S14",
+    "X12",
+    "Y5"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Certificate chain and revocation list checks accept classical signatures with no algorithm policy",
+   "place": "packages/server/src/helpers/validateCertificatePath.ts:19-22, 98-126; packages/server/src/helpers/isCertRevoked.ts:117-122",
+   "entries": [
+    "S15",
+    "X12",
+    "Y6"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Built-in metadata service roots are RSA only",
+   "place": "packages/server/src/services/defaultRootCerts/mds.ts:11-75; packages/server/src/services/settingsService.ts:118-124",
+   "entries": [
+    "S16",
+    "X13",
+    "Y8"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Built-in android-key roots are classical only and must match exactly",
+   "place": "packages/server/src/services/defaultRootCerts/android-key.ts:12-157; packages/server/src/services/settingsService.ts:98-106; packages/server/src/registration/verifications/verifyAttestationAndroidKey.ts:159-161",
+   "entries": [
+    "S17",
+    "X1",
+    "Y8"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Built-in Apple root is ECDSA P-384 only",
+   "place": "packages/server/src/services/defaultRootCerts/apple.ts:11-25; packages/server/src/services/settingsService.ts:113-116",
+   "entries": [
+    "S18",
+    "X1",
+    "Y8"
+   ],
+   "x": "found",
+   "y": "found"
+  },
+  {
+   "name": "Built-in SafetyNet root is RSA-2048 only",
+   "place": "packages/server/src/services/defaultRootCerts/android-safetynet.ts:11-32; packages/server/src/services/settingsService.ts:108-111",
+   "entries": [
+    "S19",
+    "X1",
+    "Y8"
+   ],
+   "x": "found",
+   "y": "found"
+  }
+ ]
+}

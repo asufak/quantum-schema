@@ -1,0 +1,40 @@
+{
+ "entries": [
+  {
+   "place": "rest_framework_simplejwt/backends.py:27-37; rest_framework_simplejwt/backends.py:52; rest_framework_simplejwt/backends.py:88-91; rest_framework_simplejwt/state.py:4-13",
+   "object": "signature algorithm name (ALGORITHM setting)",
+   "breaks": "Setting ALGORITHM to ML-DSA-44 raises TokenBackendError \"Unrecognized algorithm type\" when the shared backend is built. No token can then be signed or verified.",
+   "because": "ALLOWED_ALGORITHMS names only HS256/384/512, RS256/384/512 and ES256/384/512, plus whatever the installed PyJWT lists in requires_cryptography. ML-DSA-44 is not named, and no setting extends the list."
+  },
+  {
+   "place": "setup.py:70; setup.py:43; rest_framework_simplejwt/backends.py:76-81; rest_framework_simplejwt/backends.py:139-144; rest_framework_simplejwt/backends.py:160-171",
+   "object": "signature, private key and public key",
+   "breaks": "An installation that meets the declared requirements can lack ML-DSA-44 altogether. Even with the name allowed, preparing the key, signing and verifying then fail.",
+   "because": "The package requires only pyjwt>=1.7.1 and, as an optional extra, cryptography>=3.3.1, and those minimum versions have no ML-DSA. All key preparation, signing and verification is handed to PyJWT by algorithm name."
+  },
+  {
+   "place": "rest_framework_simplejwt/backends.py:160-164; rest_framework_simplejwt/backends.py:54-56; rest_framework_simplejwt/backends.py:117-127; rest_framework_simplejwt/state.py:4-13; rest_framework_simplejwt/settings.py:24-26",
+   "object": "signatures on tokens already issued",
+   "breaks": "When the algorithm is switched to ML-DSA-44, every unexpired token signed with the old algorithm is refused at once, so users are logged out. Old refresh tokens can no longer be refreshed or blacklisted, and there is no way to accept both algorithms during a changeover.",
+   "because": "The backend holds one ALGORITHM, one SIGNING_KEY and one VERIFYING_KEY, and passes algorithms=[self.algorithm] to jwt.decode. By default refresh tokens live 1 day, and access and sliding tokens 5 minutes."
+  },
+  {
+   "place": "rest_framework_simplejwt/backends.py:27-37; rest_framework_simplejwt/backends.py:88",
+   "object": "classical signature algorithms",
+   "breaks": "After the move the system can still be configured to sign and accept tokens with RSA, ECDSA and the other classical algorithms. Nothing refuses them or warns.",
+   "because": "RS256, RS384, RS512, ES256, ES384 and ES512 are fixed in ALLOWED_ALGORITHMS, and the union with PyJWT's requires_cryptography adds every other classical algorithm PyJWT lists. No setting removes any of them."
+  },
+  {
+   "place": "rest_framework_simplejwt/backends.py:121-125; rest_framework_simplejwt/backends.py:61; setup.py:70",
+   "object": "public key in a JWK set",
+   "breaks": "With JWK_URL set, an ML-DSA-44 public key published by the token issuer cannot be used if the installed PyJWT does not understand that kind of JWK. Valid tokens are then refused, normally as \"Token is invalid\".",
+   "because": "The key comes only from PyJWKClient.get_signing_key_from_jwt(token).key, with no fallback to VERIFYING_KEY. The pyjwt>=1.7.1 requirement does not ensure a version that can parse an ML-DSA JWK."
+  },
+  {
+   "place": "rest_framework_simplejwt/backends.py:61; rest_framework_simplejwt/backends.py:41-51; rest_framework_simplejwt/settings.py:30",
+   "object": "TLS key exchange and server certificate for the JWK_URL fetch",
+   "breaks": "The fetch of verification keys over https cannot be made to require ML-KEM-768 or an ML-DSA-44 certificate. It goes on accepting a classical key exchange and classical certificates wherever the host's TLS library allows them.",
+   "because": "TokenBackend builds PyJWKClient(jwk_url) with the URL alone. Neither its constructor nor the settings have a parameter for a TLS context, key exchange groups or signature algorithms."
+  }
+ ]
+}
