@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **The method is now called pqtrace** (it was PQ-Trace). Documents, records and conformance levels carry the new name. Assessments and records made under the old name still open.
+- **Method server, after its first run on a real system.** The impact report lists the limits that break, each with the findings under it, so that one buffer met by three objects is not read as three problems.
+- A private key is also worked out as its seed (32 bytes for ML-DSA, 64 for ML-KEM), beside the finding on the expanded form.
+- A challenge that changed a finding must name the corrected one, which then holds in its place. A finding that did not survive its challenge is withdrawn. Work saved with such a challenge is told what is missing.
+- The status gives at most three questions for the person at a time. A question about the planning horizon is answered by the reduced path, and one asked for every use closes when each has its answer.
 - **The method served to an assistant.** `quantumschema method serve <system> --out <directory>` serves all ten stages of PQ-Trace over the Model Context Protocol, for a system in any language and without the engine's detectors. Twelve tools: where the assessment stands, the guide to a stage, reading, recording, sizes, completing a stage, writing the ten documents. Specification: `docs/method-server.md`.
 - Each use carries its own stage. A stage is completed only when its checkable exit criteria hold; planning waits for a person's stages, and nothing is executed on an unsigned stage.
 - A person's decision is refused unless a person is named; the assistant records a question instead. `quantumschema method sign` is run by a person in a terminal. No tool signs.
