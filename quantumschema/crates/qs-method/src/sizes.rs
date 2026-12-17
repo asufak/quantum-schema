@@ -15,7 +15,7 @@ use qs_model::{Encoding, Object, Unit};
 use serde_json::{json, Map, Value};
 
 /// `1234567` as `1,234,567`.
-fn grouped(n: u64) -> String {
+pub(crate) fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {
@@ -167,7 +167,7 @@ fn against(limit: &Limit, total: u64) -> (i128, bool) {
     }
 }
 
-fn operator_words(operator: &str) -> &'static str {
+pub(crate) fn operator_words(operator: &str) -> &'static str {
     match operator {
         "exactly" => "exactly",
         "at_least" => "at least",
