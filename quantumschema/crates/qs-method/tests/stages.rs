@@ -33,12 +33,11 @@ fn a_new_assessment_starts_at_scope_and_says_what_is_a_person_s() {
         owed.iter().filter(|owed| owed.from == From::Person).count(),
         8
     );
-    let asked = said["ask_the_user"]["decisions_and_reports_owed"]
-        .as_array()
-        .unwrap();
-    assert!(asked
-        .iter()
-        .any(|what| what.as_str().unwrap().contains("the planning horizon Z")));
+    assert_eq!(
+        said["ask_the_user"]["ask_now"].as_array().unwrap().len(),
+        qs_method::AT_A_TIME
+    );
+    assert_eq!(said["ask_the_user"]["still_to_come"], 5);
 }
 
 #[test]

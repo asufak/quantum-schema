@@ -939,6 +939,7 @@ pub const QUESTION: Kind = Kind {
         must("question", Text, "The question, as you would put it to the person."),
         must("found", Text, "What the assessment has found that bears on the answer."),
         may("proposal", Text, "What you would propose. It is a proposal and decides nothing."),
+        may("asked", Choice(YES_NO), "yes once it has been put to the person and they could not answer yet. It then waits behind the others."),
     ],
 };
 

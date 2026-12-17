@@ -7,9 +7,9 @@
 //! every entry.
 
 use crate::args::{self, today, Answer};
+use crate::asking::open_questions;
 use crate::gate::{
-    finding_status, level, open_questions, overtaken_by, owes, planned_steps, state_of,
-    uses_in_order, From, State,
+    finding_status, level, overtaken_by, owes, planned_steps, state_of, uses_in_order, From, State,
 };
 use crate::limits::broken;
 use crate::method::{self, Scope, METHOD};
@@ -237,7 +237,7 @@ fn standing(out: &mut String, work: &Work, stage: u8) {
         for q in questions {
             let _ = writeln!(
                 out,
-                "- **{}**{}: {} Found: {}{}",
+                "- **{}**{}: {} Found: {}{}{}",
                 q.id,
                 q.use_id
                     .as_deref()
@@ -248,6 +248,11 @@ fn standing(out: &mut String, work: &Work, stage: u8) {
                     String::new()
                 } else {
                     format!(" The assistant proposes: {}", plain(q.text("proposal")))
+                },
+                if q.is("asked", "yes") {
+                    " Asked, and not answered yet."
+                } else {
+                    ""
                 }
             );
         }
@@ -689,6 +694,6 @@ pub fn write_artefacts(work: &mut Work, arguments: &Map<String, Value>) -> Answe
         "written": written,
         "result": level(work).1,
         "limits_that_break": broken(work).iter().map(|group| group.said()).collect::<Vec<_>>(),
-        "tell_the_user": "Which limits break, from limits_that_break: every one of them, counted as limits and not as findings. Then the impacts that are not a matter of size, what could not be determined, where the documents are, what the result may be called, the open questions, and which stages await a signature.",
+        "tell_the_user": "Which limits break, from limits_that_break: every one of them, counted as limits and not as findings. Then the impacts that are not a matter of size, what could not be determined, where the documents are, what the result may be called, how many questions are open, and which stages await a signature. Then ask only what method_status gives under ask_now.",
     }))
 }
